@@ -13,9 +13,9 @@
 ## 3. AI-Generated UI & Narrative Assets (`3×2` Sprite Atlas Pipeline)
 - **Atlas Geometry Rule:** All portraits and item icons are generated as **`3×2` sprite sheets on a `3:2` canvas** (`x = 1/3, 2/3; y = 1/2` clean slice lines, `12%` inner cell margin, uniform `#14181c` solid charcoal background, **ZERO gutters, borders, frames, text, or numbers**).
 - **Readability Rule:** *"Material volume and broad lit edges must read clearly shrunk to 54px."*
-- **AGY Auto-Slice & Compress (Day 1):** Run a Node/Sharp/Canvas script to slice `raw_assets/sheet_*.png` along exact `1/3` and `1/2` grid coordinates, key out `#14181c` background (or retain clean matte), resize to target px, and quantize to **8-bit PNG** (`< 15 KB` per icon) into `public/assets/`.
+- **AGY Auto-Slice & Compress (Day 1):** Run a Node/Sharp script (`scripts/prepare-assets.mjs`) to slice `raw_assets/sheet_*.png` along exact `1/3` and `1/2` grid coordinates, keeping the uniform `#14181c` dark charcoal background **100% intact** (NO flood-fill or chroma-key removal), resize to target px, and quantize to **8-bit PNG** (`< 15 KB` per icon) into `public/assets/`.
 
-### 3.1 Master Sheet Manifest (5 Sheets = 30 Assets)
+### 3.1 Master Sheet Manifest (6 Sheets = 36 Assets)
 - **`raw_assets/sheet_1_portraits.png` → `public/assets/portraits/` (`256×256`):**
   `[1]` `vanguard.png` | `[2]` `hunter.png` | `[3]` `scout.png` | `[4]` `cook.png` | `[5]` `tinker.png` | `[6]` `herbalist.png`
 - **`raw_assets/sheet_2_supplies.png` → `public/assets/icons/` (`64×64`):**
@@ -24,9 +24,10 @@
   `[1]` `field_bandage.png` | `[2]` `herbal_antidote.png` | `[3]` `bitterleaf_tonic.png` | `[4]` `wild_herbs.png` | `[5]` `pickaxe_hatchet.png` | `[6]` `filter_kettle.png`
 - **`raw_assets/sheet_4_loot_core.png` → `public/assets/icons/` (`64×64`, Core `128×128`):**
   `[1]` `repair_kit.png` | `[2]` `monster_parts_z1.png` | `[3]` `monster_parts_z23.png` | `[4]` `clean_timber.png` | `[5]` `raw_blight_crystal.png` | `[6]` `blight_core_2x2.png`
-- **`raw_assets/sheet_5_war_relics.png` → `public/assets/icons/` (`64×64` — reused with desaturated/cracked CSS filter for `[Broken]`):**
+- **`raw_assets/sheet_5_war_relics.*` → `public/assets/icons/` (`64×64` — reused with desaturated/cracked CSS filter for `[Broken]`):**
   `[1]` `relic_breaching_maul.png` | `[2]` `relic_borderland_crossbow.png` | `[3]` `relic_alchemist_censer.png` | `[4]` `relic_outrider_brigandine.png` | `[5]` `relic_sunfire_halberd.png` | `[6]` `relic_siege_plate.png`
-  *(Relics #7 `relic_lead_coat.png` & #8 `relic_bandolier.png` reuse tinted Armor/Leather icons).*
+- **`raw_assets/sheet_6_relics_gear.*` → `public/assets/icons/` (`64×64`):**
+  `[1]` `relic_lead_coat.png` | `[2]` `relic_bandolier.png` | `[3]` `gear_iron_weapon.png` | `[4]` `gear_iron_armor.png` | `[5]` `gear_blight_weapon.png` | `[6]` `gear_blight_armor.png`
 - **Prologue Panels (`public/assets/prologue/panel_{1,2,3,4}.png`, `960×540` 16:9):** 4 dark painterly post-war narrative panels.
 
 ## 4. Neutral Tint-Ready Assets (For Tier-2 Polish: Expedition Heraldry)

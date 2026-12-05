@@ -8,4 +8,4 @@
 - **Ninja Adventure — Asset Pack** by **pixel-boy** — `[https://pixel-boy.itch.io/ninja-adventure-asset-pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)` (CC0 1.0 Universal Public Domain — sprites, BGM, SFX, and local fonts).
 
 ## AI-Generated Assets
-- Crew portraits (`sheet_1_portraits`), item/relic atlases (`sheet_2`–`sheet_5`), and 4 prologue panels generated with AI tools under commercial web-use terms.
+- Crew portraits (`sheet_1_portraits`), item/relic/gear atlases (`sheet_2`–`sheet_6`), and 4 prologue panels generated with AI tools under commercial web-use terms.

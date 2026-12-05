@@ -42,6 +42,8 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   2. **Sustenance** (Amber — `Max 100`). At `0`: `-10 HP` per map step/night & blocks natural Stamina recovery.
   3. **Stamina** (Green — `Max 100`; `110` Wall Lv.1; `115` Wall Lv.2). At `0`: applies `Exhausted` (`-30% ATK`, `-3 SPD`).
 - **3 Position Tags:** `Melee` (Front `100%` / Back `-40%` DMG), `Ranged/Support` (Back `100%` / Front `-25%` DMG), `Flexible` (`100%` both rows).
+- **Locked Primary Specialist Names:** `Torin` (Vanguard), `Rowan` (Hunter), `Pip` (Scout), `Bramwell` (Field Cook), `Tamsin` (Tinker), `Oona` (Herbalist).
+- **Duplicate/Replacement Recruit Name Pool:** `["Caleb", "Fenna", "Orin", "Brynn", "Hal", "Mylo", "Doren", "Vesper"]` *(guarantees two crew members never share the same name in the Night Roster or HUD)*.
 
 ### 2.1 Specialist Blueprint
 
@@ -217,7 +219,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **4 Visual Ruins (1-Click Restore Panels + 4 Living NPCs with Reactive 1-Line Barks):**
   1. **Blacksmith (*Garrick*):** Lv.1 (`50 Silver + 2 Timber` → Tools, Repair Kit, Tier 1 Gear, Field Relic restore) | Lv.2 (`120 Silver + 2 Timber + 1 Crystal` → Tier 2 Gear, Grand Relic restore).
   2. **Apothecary (*Maren*):** Lv.1 (`40 Silver + 1 Timber` → Bandage, Antidote, Tonic) | Lv.2 (`100 Silver + 2 Timber` → `-25%` cost & `+25%` potency).
-  3. **Wainwright & Stables (*Bram*):** Lv.1 (`60 Silver + 2 Timber` → Pack Mule & Fodder) | Lv.2 (`140 Silver + 3 Timber + 1 Crystal` → Expedition Cart & `2×2` Lead-Lined Partition).
+  3. **Wainwright & Stables (*Alden*):** Lv.1 (`60 Silver + 2 Timber` → Pack Mule & Fodder) | Lv.2 (`140 Silver + 3 Timber + 1 Crystal` → Expedition Cart & `2×2` Lead-Lined Partition).
   4. **Ashenford Wall (*Captain Serra*):** Lv.1 (`55 Silver + 3 Timber` → Creep `2%/day`, `110 Max Stam`) | Lv.2 (`130 Silver + 4 Timber + 1 Crystal` → Creep `1%/day`, `-20%` pushback, `115 Max Stam`).
 - **§7.4 Party Wipe & Anti-Softlock:**
   - On party wipe: pack loot is lost, **but all equipped Weapons, Armor, and War-Relics are automatically recovered to the Ashenford chest**.

@@ -3,3 +3,4 @@ dist/
 raw_assets/
 .env
 .DS_Store
+.opengame/
