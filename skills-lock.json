@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "opengame-performance": {
+      "commit": "ceb2ea0e7ed3aa7d579f4c2df7b908cd3d438c54",
+      "computedHash": "a613cf79ca90bba52cb56108b2f1cdcafa04327904fe620b70bb7d95173eee87",
+      "skillPath": "skills/opengame-performance/SKILL.md",
+      "source": "opengamehq/opengame",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
