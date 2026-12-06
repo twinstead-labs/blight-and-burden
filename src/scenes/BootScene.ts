@@ -15,12 +15,13 @@ export class BootScene extends Phaser.Scene {
       cainos_flower_1: './assets/tiles/cainos_flower_1.png',
       z2_grass_0: './assets/tiles/z2_grass_0.png',
       z2_grass_1: './assets/tiles/z2_grass_1.png',
-      z2_grass_2: './assets/tiles/z2_grass_2.png',
-      z2_grass_3: './assets/tiles/z2_grass_3.png',
       z3_ash_0: './assets/tiles/z3_ash_0.png',
       z3_ash_1: './assets/tiles/z3_ash_1.png',
-      z3_ash_2: './assets/tiles/z3_ash_2.png',
       cainos_stone: './assets/tiles/cainos_stone.png',
+      swatch_road: './assets/tiles/swatch_road.png',
+      swatch_mud: './assets/tiles/swatch_mud.png',
+      swatch_river: './assets/tiles/swatch_river.png',
+      swatch_river_bank: './assets/tiles/swatch_river_bank.png',
       roots_overlay_32: './assets/tiles/roots_overlay_32.png',
       spore_overlay_32: './assets/tiles/spore_overlay_32.png',
       bridge_v: './assets/tiles/bridge_v.png',
@@ -28,6 +29,10 @@ export class BootScene extends Phaser.Scene {
       palisade_wall: './assets/tiles/palisade_wall.png',
       gate_post: './assets/tiles/gate_post.png',
       village_well: './assets/tiles/village_well.png',
+      village_stall: './assets/tiles/village_stall.png',
+      village_logs: './assets/tiles/village_logs.png',
+      village_fence: './assets/tiles/village_fence.png',
+      house_hall: './assets/tiles/house_hall.png',
       house_granary: './assets/tiles/house_granary.png',
       house_blacksmith: './assets/tiles/house_blacksmith.png',
       house_apothecary: './assets/tiles/house_apothecary.png',
@@ -54,13 +59,6 @@ export class BootScene extends Phaser.Scene {
 
     for (const [key, url] of Object.entries(images)) {
       this.load.image(key, url);
-    }
-
-    for (const autoKey of ['autotile_river_32', 'autotile_trail_32', 'autotile_mud_32']) {
-      this.load.spritesheet(autoKey, `./assets/tiles/${autoKey}.png`, {
-        frameWidth: 32,
-        frameHeight: 32,
-      });
     }
 
     this.load.spritesheet('bonfire_sheet', './assets/tiles/bonfire_sheet.png', {
@@ -99,9 +97,28 @@ export class BootScene extends Phaser.Scene {
       frameHeight: 16,
     });
 
-    this.load.audio('sfx_click', './assets/audio/sfx_click.ogg');
-    this.load.audio('sfx_step', './assets/audio/sfx_step.ogg');
-    this.load.audio('sfx_cart', './assets/audio/sfx_cart.ogg');
+    // 7 regular monsters + Boss
+    for (const key of ['mob_boar', 'mob_hound', 'mob_puffcap', 'mob_stalker', 'mob_leech', 'mob_ash_hound']) {
+      this.load.spritesheet(key, `./assets/sprites/${key}.png`, {
+        frameWidth: 32,
+        frameHeight: 32,
+      });
+    }
+    this.load.spritesheet('mob_pikeman', './assets/sprites/mob_pikeman.png', {
+      frameWidth: 64,
+      frameHeight: 64,
+    });
+    this.load.spritesheet('mob_boss', './assets/sprites/mob_boss.png', {
+      frameWidth: 128,
+      frameHeight: 128,
+    });
+
+    // OGG-only SFX (BGM loops lazy-loaded after first user gesture for sub-second first frame)
+    this.load.audio('footstep_grass', './assets/audio/footstep_grass.ogg');
+    this.load.audio('footstep_wood', './assets/audio/footstep_wood.ogg');
+    this.load.audio('footstep_mud', './assets/audio/footstep_mud.ogg');
+    this.load.audio('cart_creak', './assets/audio/cart_creak.ogg');
+    this.load.audio('ui_click', './assets/audio/ui_click.ogg');
   }
 
   create(): void {
@@ -109,6 +126,7 @@ export class BootScene extends Phaser.Scene {
     this.createRadialGlow('glow_violet', [155, 77, 202], 128);
     this.createRadialGlow('glow_teal', [56, 217, 192], 128);
     this.createFeatheredBrush('fog_brush', 128);
+    this.createTier2Shroud('tier2_shroud', 512);
     this.createParticlePx('particle_px');
 
     this.anims.create({
@@ -132,7 +150,24 @@ export class BootScene extends Phaser.Scene {
       repeat: -1,
     });
 
-    // Szadi 3-direction sheets (Row 0 = Side, Row 1 = Down, Row 2 = Up; Cols 0..3 Idle, 4..7 Walk)
+    for (const mobKey of [
+      'mob_boar',
+      'mob_hound',
+      'mob_puffcap',
+      'mob_stalker',
+      'mob_leech',
+      'mob_pikeman',
+      'mob_ash_hound',
+      'mob_boss',
+    ]) {
+      this.anims.create({
+        key: `${mobKey}_idle`,
+        frames: this.anims.generateFrameNumbers(mobKey, { start: 0, end: 3 }),
+        frameRate: mobKey === 'mob_boss' ? 4 : 5.5,
+        repeat: -1,
+      });
+    }
+
     for (const key of [
       'hero_vanguard',
       'hero_hunter',
@@ -241,6 +276,37 @@ export class BootScene extends Phaser.Scene {
     }
     ctx.putImageData(img, 0, 0);
     tex.refresh();
+  }
+
+  private createTier2Shroud(key: string, size: number): void {
+    if (this.textures.exists(key)) return;
+    const tex = this.textures.createCanvas(key, size, size);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    const img = ctx.createImageData(size, size);
+    const half = size / 2;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5 - half) / half;
+        const dy = (y + 0.5 - half) / half;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        let alpha = 0;
+        if (dist > 0.24) {
+          const k = Math.min(1, (dist - 0.24) / 0.54);
+          const smooth = k * k * (3 - 2 * k);
+          alpha = smooth * 0.54;
+        }
+        const idx = (y * size + x) * 4;
+        img.data[idx] = 14;
+        img.data[idx + 1] = 18;
+        img.data[idx + 2] = 22;
+        img.data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
 
   private createParticlePx(key: string): void {

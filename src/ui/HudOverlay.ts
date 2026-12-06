@@ -1,5 +1,6 @@
-import { EventBus, type FpsPayload, type TileHoverPayload, type ToastPayload } from '../core/EventBus.ts';
+import { EventBus, type FpsPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
+import { PIXELS_PER_METER } from '../data/terrain.ts';
 
 export class HudOverlay {
   private readonly root: HTMLElement;
@@ -34,7 +35,7 @@ export class HudOverlay {
     this.renderShell();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click a tile or hold WASD to march north', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD to explore North', tone: 'amber' });
   }
 
   private renderShell(): void {
@@ -56,7 +57,7 @@ export class HudOverlay {
           <span class="hud-stat"><strong id="hud-prov">4</strong> Prov</span>
           <span class="hud-divider"></span>
           <button type="button" class="pill-btn" id="btn-transport"></button>
-          <button type="button" class="pill-btn" id="btn-mute">[V] Audio</button>
+          <button type="button" class="pill-btn" id="btn-mute"></button>
           <span class="fps-chip" id="hud-fps">60 FPS</span>
         </div>
       </div>
@@ -139,26 +140,33 @@ export class HudOverlay {
       if (k === 'i') this.showToast({ text: 'Pack UI unlocks in Day 2 Vertical Slice', tone: 'info' });
       else if (k === 'c') this.showToast({ text: 'Camp UI unlocks in Day 2 Vertical Slice', tone: 'info' });
       else if (k === 'm') this.showToast({ text: 'World Map unlocks in Day 2 Vertical Slice', tone: 'info' });
-      else if (k === 'v') this.state.toggleMute();
+      else if (e.code === 'Space') {
+        e.preventDefault();
+        this.showToast({ text: 'Tile actions unlock in Day 2 Vertical Slice', tone: 'info' });
+      } else if (k === 'v') this.state.toggleMute();
     };
     window.addEventListener('keydown', onKeyDown);
 
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
       EventBus.on('state:changed', () => this.sync()),
-      EventBus.on('tile:hover', (payload) => this.showHoverBadge(payload)),
-      EventBus.on('tile:leave', () => this.hideHoverBadge()),
+      EventBus.on('world:hover', (payload) => this.showHoverBadge(payload)),
+      EventBus.on('world:leave', () => this.hideHoverBadge()),
       EventBus.on('perf:fps', (fps) => this.updateFps(fps)),
       EventBus.on('toast:show', (toast) => this.showToast(toast))
     );
   }
 
   private sync(): void {
-    const zoneText = this.state.getZoneShortTitle();
-    if (this.zoneEl.textContent !== zoneText) this.zoneEl.textContent = zoneText;
+    const locText = this.state.getLocationPillText();
+    if (this.zoneEl.textContent !== locText) this.zoneEl.textContent = locText;
 
-    const dist = this.state.getDistanceToGate();
-    const gateText = dist === 0 ? '· At Gate' : `· ${dist} ${dist === 1 ? 'step' : 'steps'} to Gate`;
+    const meters = this.state.getDistanceToGateMeters();
+    const gateText = this.state.isInsideAshenford()
+      ? '· Safe Zone (0 Drain)'
+      : meters <= 3
+        ? '· At Ashenford Gate'
+        : `· ${meters}m to Gate`;
     if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
 
     const dayText = String(this.state.day);
@@ -181,7 +189,7 @@ export class HudOverlay {
           : `[T] Cart ${this.state.wheelIntegrity}%`;
     if (this.transportBtn.textContent !== tLabel) this.transportBtn.textContent = tLabel;
 
-    const muteLabel = this.state.muted ? '[V] Muted' : '[V] Audio';
+    const muteLabel = this.state.muted ? '[V] Sound: OFF' : '[V] Sound: ON';
     if (this.muteBtn.textContent !== muteLabel) this.muteBtn.textContent = muteLabel;
     this.muteBtn.className = this.state.muted ? 'pill-btn muted' : 'pill-btn';
 
@@ -208,26 +216,26 @@ export class HudOverlay {
     }, 1800);
   }
 
-  private showHoverBadge(payload: TileHoverPayload): void {
+  private showHoverBadge(payload: WorldHoverPayload): void {
     const badge = this.hoverBadgeEl;
     const pr = payload.pathResult;
+    const prefix = payload.patrolName ? `${payload.patrolName} · ${payload.terrainLabel}` : payload.terrainLabel;
     let text: string;
     let cls: string;
 
     if (!pr.reachable) {
-      text = `${payload.terrainLabel} · ${pr.blockedReason ?? 'Blocked'}`;
+      text = `${prefix} · ${pr.blockedReason ?? 'Blocked'}`;
       cls = 'tile-hover-badge blocked';
-    } else if (pr.path.length === 0) {
-      text = `${payload.terrainLabel} · Current Position`;
+    } else if (pr.totalDistancePx < 10) {
+      text = `${prefix} · Current Position`;
       cls = 'tile-hover-badge info';
     } else {
-      const stepsLabel = `${pr.path.length} ${pr.path.length === 1 ? 'step' : 'steps'}`;
-      const extras: string[] = [];
-      if (pr.totalWheelDelta < 0) extras.push(`${pr.totalWheelDelta} Wheel`);
-      if (pr.totalCalmDelta < 0) extras.push(`${pr.totalCalmDelta} Calm`);
-      if (pr.maxBlightChance > 0) extras.push(`${pr.maxBlightChance}% Blight`);
-      const extraStr = extras.length > 0 ? ` / ${extras.join(' / ')}` : '';
-      text = `${payload.terrainLabel} · ${stepsLabel}: -${pr.totalStam} Stam / -${pr.totalSust} Sust${extraStr}`;
+      const meters = Math.max(1, Math.round(pr.totalDistancePx / PIXELS_PER_METER));
+      const stam = Math.round(pr.estimatedStam);
+      const sust = Math.round(pr.estimatedSust);
+      const wheel = Math.round(pr.estimatedWheelDelta);
+      const extra = wheel < 0 ? ` / ${wheel} Wheel` : '';
+      text = `${prefix} · ${meters}m: -${stam} Stam / -${sust} Sust${extra}`;
       cls = 'tile-hover-badge';
     }
 
@@ -235,8 +243,7 @@ export class HudOverlay {
     if (badge.className !== cls) badge.className = cls;
     badge.style.display = 'block';
 
-    // Clamp away from top HUD pills (>= 50px) and right/bottom viewport edges
-    const left = Math.min(window.innerWidth - 320, Math.max(12, payload.screenX + 14));
+    const left = Math.min(window.innerWidth - 330, Math.max(12, payload.screenX + 14));
     const top = Math.min(window.innerHeight - 108, Math.max(50, payload.screenY + 14));
     badge.style.left = `${left}px`;
     badge.style.top = `${top}px`;
@@ -249,12 +256,11 @@ export class HudOverlay {
   private updateFps(fps: FpsPayload): void {
     const label = `${fps.medianFps} FPS`;
     if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
-    this.fpsEl.className = fps.low1Fps >= 55 ? 'fps-chip' : 'fps-chip warn';
+    this.fpsEl.className = fps.medianFps < 50 ? 'fps-chip warn' : 'fps-chip';
   }
 
   public destroy(): void {
-    for (const unsub of this.unsubs) unsub();
+    this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
-    if (this.toastTimer !== undefined) window.clearTimeout(this.toastTimer);
   }
 }

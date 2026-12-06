@@ -5,25 +5,24 @@ import {
   type SpecialistId,
 } from '../data/specialists.ts';
 import {
-  computeStepCost,
-  type StepCostResult,
+  computeTerrainRates,
+  COST_UNIT_PX,
+  PIXELS_PER_METER,
+  SPORE_ROLL_INTERVAL_PX,
+  type TerrainType,
   type TransportTier,
 } from '../data/terrain.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import {
-  GATE_X,
-  GATE_Y,
-  generateWorldMap,
-  MAP_COLS,
-  MAP_ROWS,
-  START_X,
-  START_Y,
-  zoneForRow,
-  type MapTile,
+  GATE_POS,
+  START_POS,
+  VILLAGE_TOP_Y,
+  WorldMap,
+  zoneForWorldY,
   type ZoneId,
-} from './MapGen.ts';
+} from './WorldMap.ts';
 
-export { MAP_COLS, MAP_ROWS, GATE_X, GATE_Y, START_X, START_Y, type MapTile, type ZoneId };
+export { GATE_POS, START_POS, VILLAGE_TOP_Y, WorldMap, zoneForWorldY, type ZoneId };
 
 export interface CrewMember {
   id: SpecialistId;
@@ -41,19 +40,39 @@ export interface CrewMember {
   maxStamina: number;
 }
 
-export interface AtomicStepOutcome {
+export interface MovementOutcome {
   moved: boolean;
-  blockedReason?: string;
-  convertedToTrail: boolean;
-  interrupted: boolean;
-  interruptReason?: string;
+  distancePx: number;
+  terrain: TerrainType;
   toast?: ToastPayload;
+  lootedSalvageId?: string;
+}
+
+function readPersistedMute(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem('bb_muted') === '1';
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  return false;
+}
+
+function writePersistedMute(muted: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('bb_muted', muted ? '1' : '0');
+    }
+  } catch {
+    // Ignore storage restriction
+  }
 }
 
 export class WorldProofState {
-  public readonly grid: MapTile[][];
-  public partyX = START_X;
-  public partyY = START_Y;
+  public readonly map: WorldMap;
+  public partyX: number = START_POS.x;
+  public partyY: number = START_POS.y;
   public day = 1;
   public silver = 15;
   public provisions = 4;
@@ -61,12 +80,19 @@ export class WorldProofState {
   public transport: TransportTier = 'backpack';
   public wheelIntegrity = 100;
   public muleCalmness = 100;
-  public stepsTaken = 0;
-  public muted = false;
+  public totalDistancePx = 0;
+  public muted = readPersistedMute();
   public isModalOpen = false;
   public readonly party: CrewMember[];
 
-  constructor() {
+  private stamDebt = 0;
+  private sustDebt = 0;
+  private wheelDebt = 0;
+  private sporeDistanceAccum = 0;
+  private visitedWaystations = new Set<string>();
+  private lastHudBroadcastDist = 0;
+
+  constructor(seed = 18042026) {
     this.party = STARTER_PARTY_IDS.map((id) => {
       const bp = SPECIALISTS[id];
       return {
@@ -86,179 +112,129 @@ export class WorldProofState {
       };
     });
 
-    this.grid = generateWorldMap();
-    this.recomputeVisibility();
+    this.map = new WorldMap(seed);
+  }
+
+  public isInsideAshenford(_x: number = this.partyX, y: number = this.partyY): boolean {
+    return y > VILLAGE_TOP_Y;
   }
 
   public getCurrentZone(): ZoneId {
-    return zoneForRow(this.partyY);
+    return zoneForWorldY(this.partyY);
   }
 
-  public getZoneShortTitle(zone: ZoneId = this.getCurrentZone()): string {
-    if (zone === 1) return 'Zone 1 · Mossy Fringe';
-    if (zone === 2) return 'Zone 2 · Spore Mire';
+  public getLocationPillText(): string {
+    if (this.isInsideAshenford()) {
+      return 'Ashenford Village';
+    }
+    const z = this.getCurrentZone();
+    if (z === 1) return 'Zone 1 · Mossy Fringe';
+    if (z === 2) return 'Zone 2 · Spore Mire';
     return 'Zone 3 · Ash Scar';
   }
 
-  public getDistanceToGate(): number {
-    return Math.abs(this.partyX - GATE_X) + Math.abs(this.partyY - GATE_Y);
+  public getDistanceToGateMeters(): number {
+    if (this.isInsideAshenford()) return 0;
+    const px = Math.hypot(this.partyX - GATE_POS.x, this.partyY - GATE_POS.y);
+    return Math.round(px / PIXELS_PER_METER);
   }
 
   public getPartyClasses(): SpecialistId[] {
     return this.party.map((c) => c.id);
   }
 
-  public getSightRadius(): number {
-    return this.getPartyClasses().includes('scout') ? 3 : 2;
+  public getSightRadiusPx(): number {
+    return this.getPartyClasses().includes('scout') ? 320 : 240;
   }
 
-  public recomputeVisibility(): MapTile[] {
-    const newlyRevealed: MapTile[] = [];
-    const r = this.getSightRadius();
-    for (let y = 0; y < MAP_ROWS; y++) {
-      for (let x = 0; x < MAP_COLS; x++) {
-        const dist = Math.abs(x - this.partyX) + Math.abs(y - this.partyY);
-        const vis = dist <= r;
-        const tile = this.grid[y][x];
-        tile.visible = vis;
-        if (vis && !tile.explored) {
-          tile.explored = true;
-          newlyRevealed.push(tile);
+  public advanceMovement(newX: number, newY: number): MovementOutcome {
+    const dx = newX - this.partyX;
+    const dy = newY - this.partyY;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= 0.001) {
+      return { moved: false, distancePx: 0, terrain: this.map.terrainAt(this.partyX, this.partyY) };
+    }
+
+    const wasInVillage = this.isInsideAshenford(this.partyX, this.partyY);
+    this.partyX = newX;
+    this.partyY = newY;
+    this.totalDistancePx += dist;
+
+    const terrain = this.map.terrainAt(newX, newY);
+    let toast: ToastPayload | undefined;
+    let lootedSalvageId: string | undefined;
+
+    // Strict Ashenford Village safe zone: zero stamina/sustenance/wheel/spore drain
+    if (!this.isInsideAshenford(newX, newY) && terrain !== 'gate' && terrain !== 'waystation') {
+      const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
+      this.stamDebt += (rate.stamPer640Px * dist) / COST_UNIT_PX;
+      this.sustDebt += (rate.sustPer640Px * dist) / COST_UNIT_PX;
+      if (rate.wheelPer640Px < 0) {
+        this.wheelDebt += (Math.abs(rate.wheelPer640Px) * dist) / COST_UNIT_PX;
+      }
+
+      if (this.stamDebt >= 1) {
+        const drop = Math.floor(this.stamDebt);
+        this.stamDebt -= drop;
+        for (const m of this.party) m.stamina = Math.max(0, m.stamina - drop);
+      }
+      if (this.sustDebt >= 1) {
+        const drop = Math.floor(this.sustDebt);
+        this.sustDebt -= drop;
+        for (const m of this.party) m.sustenance = Math.max(0, m.sustenance - drop);
+      }
+      if (this.wheelDebt >= 1) {
+        const drop = Math.floor(this.wheelDebt);
+        this.wheelDebt -= drop;
+        this.wheelIntegrity = Math.max(0, this.wheelIntegrity - drop);
+      }
+
+      if (terrain === 'spore') {
+        this.sporeDistanceAccum += dist;
+        if (this.sporeDistanceAccum >= SPORE_ROLL_INTERVAL_PX) {
+          this.sporeDistanceAccum -= SPORE_ROLL_INTERVAL_PX;
+          if (rate.calmPer320Px < 0) {
+            this.muleCalmness = Math.max(0, this.muleCalmness + rate.calmPer320Px);
+          }
         }
       }
     }
-    return newlyRevealed;
-  }
 
-  public getStepCostAt(x: number, y: number): StepCostResult | null {
-    if (x < 0 || x >= MAP_COLS || y < 0 || y >= MAP_ROWS) return null;
-    const tile = this.grid[y][x];
-    return computeStepCost(tile.terrain, this.transport, this.getPartyClasses());
-  }
-
-  public isAdjacent(x: number, y: number): boolean {
-    return Math.abs(x - this.partyX) + Math.abs(y - this.partyY) === 1;
-  }
-
-  public canEnter(x: number, y: number): StepCostResult {
-    if (!this.isAdjacent(x, y)) {
-      return {
-        allowed: false,
-        reason: 'Not adjacent',
-        stamCost: 0,
-        sustCost: 0,
-        wheelDelta: 0,
-        calmDelta: 0,
-        blightChance: 0,
-        badgeText: 'Not adjacent',
-        isDanger: false,
+    if (wasInVillage !== this.isInsideAshenford(newX, newY)) {
+      toast = {
+        text: this.isInsideAshenford(newX, newY) ? 'Entered Ashenford Village (Safe Zone).' : 'Marched north past Ashenford Gate.',
+        tone: 'info',
       };
     }
-    return computeStepCost(this.grid[y][x].terrain, this.transport, this.getPartyClasses());
-  }
 
-  public applyAtomicStep(x: number, y: number): AtomicStepOutcome {
-    if (this.isModalOpen || !this.isAdjacent(x, y)) {
-      return { moved: false, blockedReason: 'Not adjacent', convertedToTrail: false, interrupted: true };
-    }
-    const tile = this.grid[y][x];
-    const cost = computeStepCost(tile.terrain, this.transport, this.getPartyClasses());
-
-    if (!cost.allowed) {
-      const reason = cost.reason ?? 'Blocked';
-      const toast: ToastPayload = { text: `${reason} — reroute or switch Transport [T]`, tone: 'blight' };
-      EventBus.emit('toast:show', toast);
-      EventBus.emit('state:changed', undefined);
-      return { moved: false, blockedReason: reason, convertedToTrail: false, interrupted: true, interruptReason: reason, toast };
-    }
-
-    this.partyX = x;
-    this.partyY = y;
-    this.stepsTaken += 1;
-
-    let anyExhaustedOrStarving = false;
-    for (const member of this.party) {
-      member.stamina = Math.max(0, member.stamina - cost.stamCost);
-      member.sustenance = Math.max(0, member.sustenance - cost.sustCost);
-      if (member.stamina === 0 || member.sustenance === 0) {
-        anyExhaustedOrStarving = true;
+    // One-time War Salvage proximity pickup
+    for (const cache of this.map.salvageCaches) {
+      if (!cache.looted && Math.hypot(newX - cache.x, newY - cache.y) <= 34) {
+        cache.looted = true;
+        this.silver += 12;
+        lootedSalvageId = cache.id;
+        toast = { text: `${cache.label}: Recovered +12 Silver!`, tone: 'amber' };
+        break;
       }
     }
 
-    if (cost.wheelDelta < 0) {
-      this.wheelIntegrity = Math.max(0, this.wheelIntegrity + cost.wheelDelta);
-    }
-    if (cost.calmDelta < 0) {
-      this.muleCalmness = Math.max(0, this.muleCalmness + cost.calmDelta);
-    }
-
-    let convertedToTrail = false;
-    if (tile.terrain === 'forest') {
-      tile.passes += 1;
-      if (tile.passes >= 2) {
-        tile.terrain = 'trail';
-        tile.prop = undefined;
-        convertedToTrail = true;
+    if (!toast && terrain === 'waystation') {
+      const wsKey = newY > 1800 ? 'ws1' : 'ws2';
+      if (!this.visitedWaystations.has(wsKey)) {
+        this.visitedWaystations.add(wsKey);
+        toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };
       }
-    }
-
-    let interrupted = false;
-    let interruptReason: string | undefined;
-    let toast: ToastPayload | undefined;
-
-    if (tile.terrain === 'salvage') {
-      this.silver += 12;
-      tile.terrain = 'trail';
-      tile.prop = undefined;
-      convertedToTrail = true;
-      interrupted = true;
-      interruptReason = 'War Salvage discovered (+12 Silver)!';
-      toast = { text: interruptReason, tone: 'amber' };
-    } else if (tile.terrain === 'waystation') {
-      interrupted = true;
-      interruptReason = 'Reached Waystation sanctuary (0% Ambush).';
-      toast = { text: interruptReason, tone: 'amber' };
-    } else if (tile.terrain === 'gate') {
-      interrupted = true;
-      interruptReason = 'Arrived at Ashenford Gate.';
-      toast = { text: interruptReason, tone: 'info' };
-    } else if (convertedToTrail) {
-      toast = { text: 'Forest path trodden into permanent Worn Trail.', tone: 'info' };
-    }
-
-    const revealed = this.recomputeVisibility();
-    const discoveredLandmark = revealed.find(
-      (t) => t.terrain === 'salvage' || t.terrain === 'waystation' || t.terrain === 'crater'
-    );
-    if (!interrupted && discoveredLandmark) {
-      interrupted = true;
-      interruptReason =
-        discoveredLandmark.terrain === 'salvage'
-          ? 'Scouted nearby War Salvage cache!'
-          : discoveredLandmark.terrain === 'waystation'
-            ? 'Waystation spotted ahead!'
-            : 'The Ash Scar Crater looms ahead!';
-      toast = { text: interruptReason, tone: 'amber' };
-    }
-
-    if (anyExhaustedOrStarving) {
-      interrupted = true;
-      interruptReason = 'Crew stamina or sustenance depleted!';
-      toast = { text: interruptReason, tone: 'blight' };
     }
 
     if (toast) EventBus.emit('toast:show', toast);
-    EventBus.emit('state:changed', undefined);
 
-    return { moved: true, convertedToTrail, interrupted, interruptReason, toast };
-  }
+    // Avoid firing HUD state:changed on every 2px microstep unless metrics changed or every 16px
+    if (toast || this.totalDistancePx - this.lastHudBroadcastDist >= 16 || wasInVillage !== this.isInsideAshenford(newX, newY)) {
+      this.lastHudBroadcastDist = this.totalDistancePx;
+      EventBus.emit('state:changed', undefined);
+    }
 
-  public moveTo(x: number, y: number): boolean {
-    return this.applyAtomicStep(x, y).moved;
-  }
-
-  public moveBy(dx: number, dy: number): boolean {
-    return this.applyAtomicStep(this.partyX + dx, this.partyY + dy).moved;
+    return { moved: true, distancePx: dist, terrain, toast, lootedSalvageId };
   }
 
   public cycleTransport(): void {
@@ -272,8 +248,9 @@ export class WorldProofState {
 
   public toggleMute(): void {
     this.muted = !this.muted;
+    writePersistedMute(this.muted);
     EventBus.emit('audio:mute-changed', this.muted);
-    EventBus.emit('toast:show', { text: this.muted ? 'Audio muted [V]' : 'Audio unmuted [V]', tone: 'info' });
+    EventBus.emit('toast:show', { text: this.muted ? 'Sound: OFF [V]' : 'Sound: ON [V]', tone: 'info' });
     EventBus.emit('state:changed', undefined);
   }
 

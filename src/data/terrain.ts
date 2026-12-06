@@ -2,19 +2,23 @@ import type { SpecialistId } from './specialists.ts';
 
 export type TransportTier = 'backpack' | 'mule' | 'cart';
 
-export const BLIGHT_CORE_CONTAGION_STEPS = 6;
-export const WATERSKIN_REFRESHED_STEPS = 6;
+export const PIXELS_PER_METER = 32;
+export const COST_UNIT_PX = 640; // 20m standard march unit
+export const BLIGHT_CORE_CONTAGION_PX = 640; // Every 20m
+export const WATERSKIN_REFRESHED_PX = 1280; // 40m
+export const SPORE_ROLL_INTERVAL_PX = 320; // 10m
 
 export type TerrainType =
+  | 'village'
   | 'gate'
   | 'wall'
+  | 'road'
   | 'forest'
-  | 'trail'
   | 'roots'
   | 'mud'
   | 'spore'
   | 'river'
-  | 'river_bridge'
+  | 'bridge'
   | 'salvage'
   | 'waystation'
   | 'crater';
@@ -22,53 +26,57 @@ export type TerrainType =
 export interface TerrainMeta {
   type: TerrainType;
   label: string;
-  baseStam: number;
-  baseSust: number;
+  stamPer640Px: number;
+  sustPer640Px: number;
+  speedMult: number;
   passable: boolean;
 }
 
 export const TERRAIN_CATALOG: Record<TerrainType, TerrainMeta> = {
-  gate: { type: 'gate', label: 'Ashenford Gate', baseStam: 0, baseSust: 0, passable: true },
-  wall: { type: 'wall', label: 'Palisade Wall', baseStam: 0, baseSust: 0, passable: false },
-  forest: { type: 'forest', label: 'Forest', baseStam: 3, baseSust: 2, passable: true },
-  trail: { type: 'trail', label: 'Worn Trail', baseStam: 2, baseSust: 1, passable: true },
-  roots: { type: 'roots', label: 'Narrow Roots', baseStam: 2, baseSust: 1, passable: true },
-  mud: { type: 'mud', label: 'Mire / Mud', baseStam: 5, baseSust: 3, passable: true },
-  spore: { type: 'spore', label: 'Spore Fog', baseStam: 4, baseSust: 2, passable: true },
-  river: { type: 'river', label: 'River', baseStam: 0, baseSust: 0, passable: false },
-  river_bridge: { type: 'river_bridge', label: 'River Bridge', baseStam: 3, baseSust: 2, passable: true },
-  salvage: { type: 'salvage', label: 'War Salvage', baseStam: 3, baseSust: 2, passable: true },
-  waystation: { type: 'waystation', label: 'Waystation', baseStam: 2, baseSust: 1, passable: true },
-  crater: { type: 'crater', label: 'Boss Crater', baseStam: 4, baseSust: 2, passable: true },
+  village: { type: 'village', label: 'Ashenford Village', stamPer640Px: 0, sustPer640Px: 0, speedMult: 1.06, passable: true },
+  gate: { type: 'gate', label: 'Ashenford Gate', stamPer640Px: 0, sustPer640Px: 0, speedMult: 1.05, passable: true },
+  wall: { type: 'wall', label: 'Palisade Wall', stamPer640Px: 0, sustPer640Px: 0, speedMult: 0, passable: false },
+  road: { type: 'road', label: 'Main Dirt Road', stamPer640Px: 5.0, sustPer640Px: 2.5, speedMult: 1.12, passable: true },
+  forest: { type: 'forest', label: 'Woodland', stamPer640Px: 7.5, sustPer640Px: 5.0, speedMult: 1.0, passable: true },
+  roots: { type: 'roots', label: 'Narrow Roots', stamPer640Px: 5.0, sustPer640Px: 2.5, speedMult: 0.9, passable: true },
+  mud: { type: 'mud', label: 'Mire / Mud', stamPer640Px: 12.5, sustPer640Px: 7.5, speedMult: 0.72, passable: true },
+  spore: { type: 'spore', label: 'Spore Fog', stamPer640Px: 10.0, sustPer640Px: 5.0, speedMult: 0.9, passable: true },
+  river: { type: 'river', label: 'River', stamPer640Px: 0, sustPer640Px: 0, speedMult: 0, passable: false },
+  bridge: { type: 'bridge', label: 'Wooden Bridge', stamPer640Px: 7.5, sustPer640Px: 5.0, speedMult: 1.0, passable: true },
+  salvage: { type: 'salvage', label: 'War Salvage', stamPer640Px: 7.5, sustPer640Px: 5.0, speedMult: 1.0, passable: true },
+  waystation: { type: 'waystation', label: 'Waystation Sanctuary', stamPer640Px: 0, sustPer640Px: 0, speedMult: 1.04, passable: true },
+  crater: { type: 'crater', label: 'Boss Crater', stamPer640Px: 10.0, sustPer640Px: 5.0, speedMult: 0.9, passable: true },
 };
 
-export interface StepCostResult {
+export interface TerrainRateResult {
   allowed: boolean;
   reason?: string;
-  stamCost: number;
-  sustCost: number;
-  wheelDelta: number;
-  calmDelta: number;
-  blightChance: number;
+  stamPer640Px: number;
+  sustPer640Px: number;
+  wheelPer640Px: number;
+  calmPer320Px: number;
+  blightChancePer320Px: number;
+  speedMult: number;
   badgeText: string;
   isDanger: boolean;
 }
 
-export function computeStepCost(
+export function computeTerrainRates(
   terrain: TerrainType,
   transport: TransportTier,
   partyClasses: readonly SpecialistId[]
-): StepCostResult {
+): TerrainRateResult {
   const meta = TERRAIN_CATALOG[terrain];
   if (!meta.passable) {
     return {
       allowed: false,
       reason: terrain === 'river' ? 'Impassable River' : 'Palisade Wall',
-      stamCost: 0,
-      sustCost: 0,
-      wheelDelta: 0,
-      calmDelta: 0,
-      blightChance: 0,
+      stamPer640Px: 0,
+      sustPer640Px: 0,
+      wheelPer640Px: 0,
+      calmPer320Px: 0,
+      blightChancePer320Px: 0,
+      speedMult: 0,
       badgeText: `${meta.label}: Impassable`,
       isDanger: true,
     };
@@ -83,69 +91,55 @@ export function computeStepCost(
     return {
       allowed: false,
       reason: `Blocked: ${tLabel}`,
-      stamCost: 0,
-      sustCost: 0,
-      wheelDelta: 0,
-      calmDelta: 0,
-      blightChance: 0,
+      stamPer640Px: 0,
+      sustPer640Px: 0,
+      wheelPer640Px: 0,
+      calmPer320Px: 0,
+      blightChancePer320Px: 0,
+      speedMult: 0,
       badgeText: `${meta.label}: Blocked (${tLabel})`,
       isDanger: true,
     };
   }
 
-  let stamCost = meta.baseStam;
-  const sustCost = meta.baseSust;
-  let wheelDelta = 0;
-  let calmDelta = 0;
-  let blightChance = 0;
+  let stamPer640Px = meta.stamPer640Px;
+  const sustPer640Px = meta.sustPer640Px;
+  let wheelPer640Px = 0;
+  let calmPer320Px = 0;
+  let blightChancePer320Px = 0;
+  let speedMult = meta.speedMult;
 
   if (terrain === 'roots' && hasScout) {
-    stamCost = 1;
+    stamPer640Px = 2.5;
+    speedMult = 1.0;
   } else if (terrain === 'mud' && transport === 'cart') {
-    stamCost = hasVanguard ? 6 : 9;
-    wheelDelta = -4;
+    stamPer640Px = hasVanguard ? 15.0 : 22.5;
+    wheelPer640Px = -10;
+    speedMult = hasVanguard ? 0.72 : 0.6;
   } else if (terrain === 'spore') {
-    blightChance = hasCook ? 10 : 40;
+    blightChancePer320Px = hasCook ? 10 : 40;
     if (transport === 'mule' && !hasVanguard) {
-      calmDelta = -15;
+      calmPer320Px = -15;
     }
   }
 
-  const parts = [`-${stamCost} Stam`, `-${sustCost} Sust`];
-  if (wheelDelta < 0) parts.push(`${wheelDelta} Wheel`);
-  if (calmDelta < 0) parts.push(`${calmDelta} Calm`);
-  if (blightChance > 0) parts.push(`${blightChance}% Blight`);
+  const costParts =
+    stamPer640Px === 0 && sustPer640Px === 0
+      ? ['Safe Zone']
+      : [`-${stamPer640Px.toFixed(1).replace(/\.0$/, '')} Stam`, `-${sustPer640Px.toFixed(1).replace(/\.0$/, '')} Sust / 20m`];
+  if (wheelPer640Px < 0) costParts.push(`${wheelPer640Px} Wheel`);
+  if (calmPer320Px < 0) costParts.push(`${calmPer320Px} Calm`);
+  if (blightChancePer320Px > 0) costParts.push(`${blightChancePer320Px}% Blight`);
 
   return {
     allowed: true,
-    stamCost,
-    sustCost,
-    wheelDelta,
-    calmDelta,
-    blightChance,
-    badgeText: `${meta.label}: ${parts.join(' / ')}`,
-    isDanger: wheelDelta < 0 || blightChance > 0,
+    stamPer640Px,
+    sustPer640Px,
+    wheelPer640Px,
+    calmPer320Px,
+    blightChancePer320Px,
+    speedMult,
+    badgeText: `${meta.label} · ${costParts.join(' / ')}`,
+    isDanger: wheelPer640Px < 0 || blightChancePer320Px > 0,
   };
-}
-
-export function canRefillWaterskinAt(
-  grid: readonly (readonly { terrain: TerrainType }[])[],
-  x: number,
-  y: number
-): boolean {
-  const rows = grid.length;
-  const cols = rows > 0 ? grid[0].length : 0;
-  if (x < 0 || x >= cols || y < 0 || y >= rows) return false;
-  if (grid[y][x].terrain === 'river_bridge') return true;
-  const dirs = [
-    [0, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 0],
-  ];
-  return dirs.some(([dx, dy]) => {
-    const nx = x + dx;
-    const ny = y + dy;
-    return nx >= 0 && nx < cols && ny >= 0 && ny < rows && grid[ny][nx].terrain === 'river';
-  });
 }

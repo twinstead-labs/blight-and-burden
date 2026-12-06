@@ -219,8 +219,9 @@ async function buildTerrainAndProps() {
   await saveCrop(grassTex, { left: 160, top: 32, width: 32, height: 32 }, path.join(tilesDir, 'cainos_flower_0.png'), { brightness: 0.88, saturation: 0.90 });
   await saveCrop(grassTex, { left: 192, top: 64, width: 32, height: 32 }, path.join(tilesDir, 'cainos_flower_1.png'), { brightness: 0.88, saturation: 0.90 });
 
-  // Stone cobble & Z3 Ash Scar
-  await saveCrop(stoneTex, { left: 0, top: 0, width: 32, height: 32 }, path.join(tilesDir, 'cainos_stone.png'), { brightness: 0.80, saturation: 0.85 });
+  // Medieval cobblestones (from Szadi Exterior floor_and_deoratives center 32x32) & Z3 Ash Scar
+  const decPath = path.join(SZADI_HOUSES, 'Exterrior', 'floor_and_deoratives.png');
+  await saveCrop(decPath, { left: 128, top: 32, width: 32, height: 32 }, path.join(tilesDir, 'cainos_stone.png'), { brightness: 0.92, saturation: 0.88 });
   await saveCrop(stoneTex, { left: 0, top: 0, width: 32, height: 32 }, path.join(tilesDir, 'z3_ash_0.png'), { brightness: 0.42, saturation: 0.18 });
   await saveCrop(stoneTex, { left: 32, top: 0, width: 32, height: 32 }, path.join(tilesDir, 'z3_ash_1.png'), { brightness: 0.42, saturation: 0.18 });
   await saveCrop(grassTex, { left: 0, top: 0, width: 32, height: 32 }, path.join(tilesDir, 'z3_ash_2.png'), { brightness: 0.42, saturation: 0.18 });
@@ -287,14 +288,61 @@ async function buildTerrainAndProps() {
     }
   }).toFile(path.join(tilesDir, 'spore_overlay_32.png'));
 
-  // 32x32 16-state auto-tiles (512x32)
+  // Seamless 32x32 splatmap swatches for ImageData compositing + keep bridge tiles
+  const buildSwatch = async (outName, fillFn) => {
+    const buf = Buffer.alloc(32 * 32 * 4);
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const i = (y * 32 + x) * 4;
+        const [r, g, b] = fillFn(x, y);
+        buf[i] = r;
+        buf[i + 1] = g;
+        buf[i + 2] = b;
+        buf[i + 3] = 255;
+      }
+    }
+    await sharp(buf, { raw: { width: 32, height: 32, channels: 4 } }).png(PNG_8BIT).toFile(path.join(tilesDir, outName));
+  };
+
+  // Packed dirt expedition road swatch (warm #66513a with wheel-rut grain & tiny pebbles)
+  await buildSwatch('swatch_road.png', (x, y) => {
+    const n = ((x * 13 + y * 29 + (x ^ y) * 7) % 9) - 4;
+    const pebble = (x * 19 + y * 37) % 41 === 0 ? 10 : 0;
+    return [
+      Math.max(0, Math.min(255, 102 + n * 2 + pebble)),
+      Math.max(0, Math.min(255, 81 + n * 2 + pebble)),
+      Math.max(0, Math.min(255, 58 + n + Math.round(pebble * 0.7))),
+    ];
+  });
+
+  // Boggy Mire / Mud swatch (dark matte #383327 with damp puddle sheen)
+  await buildSwatch('swatch_mud.png', (x, y) => {
+    const puddle = ((x - 16) * (x - 16) + (y - 16) * (y - 16)) < 48;
+    const n = ((x * 17 + y * 23) % 7) - 3;
+    return [
+      (puddle ? 44 : 56) + n,
+      (puddle ? 48 : 50) + n,
+      (puddle ? 45 : 37) + n,
+    ];
+  });
+
+  // Deep slate-teal River water swatch (35, 72, 92) with crisp horizontal wave glints
+  await buildSwatch('swatch_river.png', (x, y) => {
+    const ripple = y % 6 === 2 && (x + y * 3) % 11 < 3;
+    const darkWave = y % 8 === 5 && (x + y * 2) % 7 < 2;
+    if (ripple) return [74, 124, 144];
+    if (darkWave) return [26, 58, 76];
+    return [35, 72, 92];
+  });
+
+  // Damp mossy riverbank / transition swatch
+  await buildSwatch('swatch_river_bank.png', (x, y) => {
+    const n = ((x * 11 + y * 19) % 7) - 3;
+    return [62 + n, 68 + n, 44 + n];
+  });
+
   await buildAutotile32([35, 72, 92], path.join(tilesDir, 'autotile_river_32.png'), [36, 48, 32], [79, 131, 153], 4, true);
 
-  const trailFill = await sharp(path.join(SZADI_HOUSES, 'Exterrior', 'floor_and_deoratives.png'))
-    .extract({ left: 192, top: 80, width: 32, height: 32 })
-    .ensureAlpha()
-    .raw()
-    .toBuffer();
   // Create packed-earth dirt 32x32 fill buffer cleanly
   const earthBuf = Buffer.alloc(32 * 32 * 4);
   for (let y = 0; y < 32; y++) {
@@ -322,18 +370,46 @@ async function buildTerrainAndProps() {
     }
   }
   await buildAutotile32(mudBuf, path.join(tilesDir, 'autotile_mud_32.png'), [35, 31, 24], [84, 96, 90], 4, false);
-  void trailFill;
 
-  // Szadi Art Village Houses, Palisade, Well & Wooden Bridge
+  // Szadi Art Village Houses, Stall, Logs, Fence, Well & Palisade
   const housesPath = path.join(SZADI_HOUSES, 'Exterrior', 'ready_to_use_houses.png');
   await saveCrop(housesPath, { left: 12, top: 0, width: 211, height: 241 }, path.join(tilesDir, 'house_granary.png'));
   await saveCrop(housesPath, { left: 230, top: 0, width: 160, height: 247 }, path.join(tilesDir, 'house_apothecary.png'));
+  await saveCrop(housesPath, { left: 417, top: 0, width: 223, height: 312 }, path.join(tilesDir, 'house_hall.png'));
   await saveCrop(housesPath, { left: 1273, top: 0, width: 169, height: 252 }, path.join(tilesDir, 'house_blacksmith.png'));
   await saveCrop(housesPath, { left: 1692, top: 64, width: 132, height: 161 }, path.join(tilesDir, 'house_stables.png'));
 
-  const decPath = path.join(SZADI_HOUSES, 'Exterrior', 'floor_and_deoratives.png');
-  await saveCrop(decPath, { left: 370, top: 8, width: 72, height: 60 }, path.join(tilesDir, 'village_well.png'));
+  const wallsPath = path.join(SZADI_HOUSES, 'Exterrior', 'walls_roofs_and_other.png');
+  await sharp(wallsPath)
+    .extract({ left: 382, top: 61, width: 97, height: 87 })
+    .ensureAlpha()
+    .png(PNG_8BIT)
+    .toFile(path.join(tilesDir, 'village_stall.png'));
+
+  await saveCrop(decPath, { left: 384, top: 6, width: 64, height: 62 }, path.join(tilesDir, 'village_well.png'));
+  await saveCrop(decPath, { left: 358, top: 15, width: 22, height: 34 }, path.join(tilesDir, 'village_logs.png'));
   await saveCrop(decPath, { left: 368, top: 66, width: 18, height: 55 }, path.join(tilesDir, 'gate_post.png'));
+
+  // Low horizontal wooden village fence (64x24) matching Szadi dark oak
+  await makePixelBuffer(64, 24, ({ rect }) => {
+    const OUT = 0x181310;
+    const SHAD = 0x000000;
+    const WOOD_DK = 0x3b281c;
+    const WOOD_MD = 0x573b29;
+    const WOOD_LT = 0x735038;
+    rect(0, 19, 64, 4, SHAD, 70);
+    // Horizontal rails
+    rect(0, 8, 64, 4, OUT);
+    rect(0, 9, 64, 2, WOOD_MD);
+    rect(0, 14, 64, 4, OUT);
+    rect(0, 15, 64, 2, WOOD_DK);
+    // Vertical posts
+    for (const pxPos of [4, 29, 54]) {
+      rect(pxPos, 3, 6, 18, OUT);
+      rect(pxPos + 1, 4, 4, 16, WOOD_MD);
+      rect(pxPos + 1, 4, 1, 16, WOOD_LT);
+    }
+  }).toFile(path.join(tilesDir, 'village_fence.png'));
 
   // Seamless 32x48 Wooden Palisade Wall segment matching Szadi's dark oak palette
   await makePixelBuffer(32, 48, ({ px, rect }) => {
@@ -770,25 +846,70 @@ async function buildSpritesAndMonsters() {
     rect(14, 12, 2, 2, BRASS);
   }).toFile(path.join(spritesDir, 'transport_backpack.png'));
 
-  // 2x nearest-neighbor upscaled monster previews for Day 2 readiness
-  const boarPath = path.join(NA_DIR, 'Actor', 'Animal', 'WildBoar', 'SpriteSheet.png');
-  if (fs.existsSync(boarPath)) {
-    const m = await sharp(boarPath).metadata();
-    await sharp(boarPath)
-      .resize((m.width || 64) * 2, (m.height || 64) * 2, { kernel: sharp.kernel.nearest })
-      .modulate({ brightness: 0.82, saturation: 0.82 })
+  // 7 Regular Monsters + 1 Boss: uniform 4-frame horizontal strips, 2x nearest-neighbor upscaled & matte-desaturated
+  const build4x4ColStrip = async (relPath, outName, colIdx = 0, modulateOpts = { brightness: 0.82, saturation: 0.82 }) => {
+    const src = path.join(NA_DIR, relPath);
+    const frames = [];
+    for (let row = 0; row < 4; row++) {
+      const f = await sharp(src)
+        .extract({ left: colIdx * 16, top: row * 16, width: 16, height: 16 })
+        .resize(32, 32, { kernel: sharp.kernel.nearest })
+        .modulate(modulateOpts)
+        .ensureAlpha()
+        .toBuffer();
+      frames.push({ input: f, left: row * 32, top: 0 });
+    }
+    await sharp({
+      create: { width: 128, height: 32, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite(frames)
       .png(PNG_8BIT)
-      .toFile(path.join(spritesDir, 'mob_boar.png'));
-  }
-  const mushPath = path.join(NA_DIR, 'Actor', 'Monster', 'Mushroom', 'mushroom.png');
-  if (fs.existsSync(mushPath)) {
-    const m = await sharp(mushPath).metadata();
-    await sharp(mushPath)
-      .resize((m.width || 64) * 2, (m.height || 64) * 2, { kernel: sharp.kernel.nearest })
-      .modulate({ brightness: 0.82, saturation: 0.82 })
+      .toFile(path.join(spritesDir, outName));
+  };
+
+  const build2FrameAnimalStrip = async (relPath, frameW, frameH, outName, modulateOpts) => {
+    const src = path.join(NA_DIR, relPath);
+    const f0 = await sharp(src)
+      .extract({ left: 0, top: 0, width: frameW, height: frameH })
+      .resize(frameW * 2, frameH * 2, { kernel: sharp.kernel.nearest })
+      .modulate(modulateOpts)
+      .ensureAlpha()
+      .toBuffer();
+    const f1 = await sharp(src)
+      .extract({ left: frameW, top: 0, width: frameW, height: frameH })
+      .resize(frameW * 2, frameH * 2, { kernel: sharp.kernel.nearest })
+      .modulate(modulateOpts)
+      .ensureAlpha()
+      .toBuffer();
+    const fw = frameW * 2;
+    const fh = frameH * 2;
+    const padX = Math.max(0, Math.floor((32 - fw) / 2));
+    const padY = Math.max(0, Math.floor((32 - fh) / 2));
+    const clampW = Math.min(32, fw);
+    const clampH = Math.min(32, fh);
+    const c0 = await sharp(f0).extract({ left: Math.max(0, Math.floor((fw - clampW) / 2)), top: Math.max(0, Math.floor((fh - clampH) / 2)), width: clampW, height: clampH }).toBuffer();
+    const c1 = await sharp(f1).extract({ left: Math.max(0, Math.floor((fw - clampW) / 2)), top: Math.max(0, Math.floor((fh - clampH) / 2)), width: clampW, height: clampH }).toBuffer();
+    await sharp({
+      create: { width: 128, height: 32, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .composite([
+        { input: c0, left: padX, top: padY },
+        { input: c1, left: 32 + padX, top: padY },
+        { input: c0, left: 64 + padX, top: padY },
+        { input: c1, left: 96 + padX, top: Math.max(0, padY - 1) },
+      ])
       .png(PNG_8BIT)
-      .toFile(path.join(spritesDir, 'mob_puffcap.png'));
-  }
+      .toFile(path.join(spritesDir, outName));
+  };
+
+  // Z1: Blighted Boar & Spore-Hound
+  await build2FrameAnimalStrip('Actor/Animal/WildBoar/SpriteSheet.png', 17, 16, 'mob_boar.png', { brightness: 0.78, saturation: 0.76 });
+  await build2FrameAnimalStrip('Actor/Animal/Hyena/SpriteSheet.png', 14, 13, 'mob_hound.png', { brightness: 0.80, saturation: 0.78, hue: 14 });
+  // Z2: Puffcap Brute, Tendril Stalker, Mire Leech
+  await build4x4ColStrip('Actor/Monster/Mushroom/mushroom.png', 'mob_puffcap.png', 0, { brightness: 0.80, saturation: 0.78 });
+  await build4x4ColStrip('Actor/Monster/Bamboo/SpriteSheet.png', 'mob_stalker.png', 0, { brightness: 0.76, saturation: 0.72 });
+  await build4x4ColStrip('Actor/Monster/Larva/Larva.png', 'mob_leech.png', 0, { brightness: 0.78, saturation: 0.74, hue: 12 });
+  // Z3: Hollow Pikeman (Pixel Crawler 256x64 4-frame) & Ash-Engine Hound
   const skelPath = path.join(PC_DIR, 'Entities', 'Mobs', 'Skeleton Crew', 'Skeleton - Warrior', 'Idle', 'Idle-Sheet.png');
   if (fs.existsSync(skelPath)) {
     const m = await sharp(skelPath).metadata();
@@ -797,26 +918,56 @@ async function buildSpritesAndMonsters() {
       .png(PNG_8BIT)
       .toFile(path.join(spritesDir, 'mob_pikeman.png'));
   }
+  await build2FrameAnimalStrip('Actor/Animal/Hyena/SpriteSheetBrown.png', 14, 13, 'mob_ash_hound.png', { brightness: 0.64, saturation: 0.45 });
 
-  console.log('Generated 6 portrait-matched Szadi crew sheets, 4 NPCs, 32px transports, and 2x upscaled monsters.');
+  // Boss: The Leaking Colossus (50x50 4 frames centered on 64x64, 2x upscaled -> 512x128)
+  const bossSrc = path.join(NA_DIR, 'Actor', 'Boss', 'DemonCyclop', 'Idle.png');
+  const bossFrames = [];
+  for (let i = 0; i < 4; i++) {
+    const f = await sharp(bossSrc)
+      .extract({ left: i * 50, top: 0, width: 50, height: 50 })
+      .resize(100, 100, { kernel: sharp.kernel.nearest })
+      .modulate({ brightness: 0.76, saturation: 0.78, hue: -8 })
+      .ensureAlpha()
+      .toBuffer();
+    bossFrames.push({ input: f, left: i * 128 + 14, top: 14 });
+  }
+  await sharp({
+    create: { width: 512, height: 128, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+  })
+    .composite(bossFrames)
+    .png(PNG_8BIT)
+    .toFile(path.join(spritesDir, 'mob_boss.png'));
+
+  console.log('Generated 6 portrait-matched Szadi crew sheets, 4 NPCs, 32px transports, and 7+1 monsters.');
 }
 
 function copyAudioAssets() {
   const audioDir = path.join(PUBLIC_ASSETS, 'audio');
   ensureDir(audioDir);
 
+  // Remove obsolete .wav and legacy SFX names so dist/ only ships compressed OGG audio (< 2.5 MB)
+  for (const obsolete of ['sfx_click.wav', 'sfx_step.wav', 'sfx_step.ogg', 'sfx_cart.ogg', 'sfx_click.ogg']) {
+    removeIfExists(path.join(audioDir, obsolete));
+  }
+
   fs.copyFileSync(path.join(NA_DIR, 'Audio', 'Musics', '26 - Lost Village.ogg'), path.join(audioDir, 'bgm_village.ogg'));
   fs.copyFileSync(path.join(NA_DIR, 'Audio', 'Musics', '14 - Curse.ogg'), path.join(audioDir, 'bgm_forest.ogg'));
 
-  if (fs.existsSync(KENNEY_AUDIO)) {
-    fs.copyFileSync(path.join(KENNEY_AUDIO, 'footstep00.ogg'), path.join(audioDir, 'sfx_step.ogg'));
-    fs.copyFileSync(path.join(KENNEY_AUDIO, 'creak1.ogg'), path.join(audioDir, 'sfx_cart.ogg'));
-    fs.copyFileSync(path.join(KENNEY_AUDIO, 'bookFlip1.ogg'), path.join(audioDir, 'sfx_click.ogg'));
-    console.log('Copied Kenney RPG Audio OGG SFX + Ninja Adventure BGM loops into public/assets/audio/');
-  } else {
-    fs.copyFileSync(path.join(NA_DIR, 'Audio', 'Sounds', 'Menu', 'Accept4.wav'), path.join(audioDir, 'sfx_click.wav'));
-    fs.copyFileSync(path.join(NA_DIR, 'Audio', 'Sounds', 'Hit & Impact', 'Hit9.wav'), path.join(audioDir, 'sfx_step.wav'));
+  if (!fs.existsSync(KENNEY_AUDIO)) {
+    throw new Error(`Missing Kenney RPG Audio directory at ${KENNEY_AUDIO}`);
   }
+  fs.copyFileSync(path.join(KENNEY_AUDIO, 'footstep00.ogg'), path.join(audioDir, 'footstep_grass.ogg'));
+  fs.copyFileSync(path.join(KENNEY_AUDIO, 'footstep02.ogg'), path.join(audioDir, 'footstep_wood.ogg'));
+  fs.copyFileSync(path.join(KENNEY_AUDIO, 'footstep05.ogg'), path.join(audioDir, 'footstep_mud.ogg'));
+  fs.copyFileSync(path.join(KENNEY_AUDIO, 'creak1.ogg'), path.join(audioDir, 'cart_creak.ogg'));
+  fs.copyFileSync(path.join(KENNEY_AUDIO, 'bookFlip1.ogg'), path.join(audioDir, 'ui_click.ogg'));
+
+  let totalBytes = 0;
+  for (const f of fs.readdirSync(audioDir)) {
+    if (f.endsWith('.ogg')) totalBytes += fs.statSync(path.join(audioDir, f)).size;
+  }
+  console.log(`Exported OGG-only audio to public/assets/audio/ (total ${(totalBytes / 1024).toFixed(0)} KB).`);
 }
 
 async function main() {

@@ -1,198 +1,237 @@
 import type { SpecialistId } from '../data/specialists.ts';
-import { computeStepCost, type TerrainType, type TransportTier } from '../data/terrain.ts';
+import { computeTerrainRates, COST_UNIT_PX, type TransportTier } from '../data/terrain.ts';
+import { CELL_SIZE, NAV_COLS, NAV_ROWS, WorldMap } from './WorldMap.ts';
 
-export interface GridPoint {
+export interface WorldPoint {
   x: number;
   y: number;
 }
 
-export interface PathableTile {
-  x: number;
-  y: number;
-  terrain: TerrainType;
-  explored: boolean;
-}
-
-export interface FindPathOptions {
-  allowUnexploredGoal?: boolean;
-}
-
-export interface PathResult {
+export interface WorldPathResult {
   reachable: boolean;
   blockedReason?: string;
-  path: GridPoint[];
-  totalStam: number;
-  totalSust: number;
-  totalWheelDelta: number;
-  totalCalmDelta: number;
-  maxBlightChance: number;
+  waypoints: WorldPoint[];
+  totalDistancePx: number;
+  estimatedStam: number;
+  estimatedSust: number;
+  estimatedWheelDelta: number;
 }
 
 interface SearchNode {
-  x: number;
-  y: number;
+  cx: number;
+  cy: number;
   g: number;
   f: number;
-  steps: number;
+  dist: number;
+  stam: number;
   sust: number;
-  wheelDelta: number;
-  calmDelta: number;
-  maxBlight: number;
-  parentKey: string | null;
+  wheel: number;
+  parentIdx: number;
 }
 
-const DIRS: readonly GridPoint[] = [
-  { x: 0, y: -1 },
-  { x: 1, y: 0 },
-  { x: 0, y: 1 },
-  { x: -1, y: 0 },
+const DIRS: ReadonlyArray<{ dx: number; dy: number; dist: number }> = [
+  { dx: 0, dy: -1, dist: CELL_SIZE },
+  { dx: 1, dy: 0, dist: CELL_SIZE },
+  { dx: 0, dy: 1, dist: CELL_SIZE },
+  { dx: -1, dy: 0, dist: CELL_SIZE },
+  { dx: 1, dy: -1, dist: CELL_SIZE * Math.SQRT2 },
+  { dx: 1, dy: 1, dist: CELL_SIZE * Math.SQRT2 },
+  { dx: -1, dy: 1, dist: CELL_SIZE * Math.SQRT2 },
+  { dx: -1, dy: -1, dist: CELL_SIZE * Math.SQRT2 },
 ];
 
-export function findPath(
-  grid: readonly (readonly PathableTile[])[],
-  start: GridPoint,
-  goal: GridPoint,
+export function findWorldPath(
+  map: WorldMap,
+  start: WorldPoint,
+  goal: WorldPoint,
   transport: TransportTier,
-  partyClasses: readonly SpecialistId[],
-  options: FindPathOptions = {}
-): PathResult {
-  const rows = grid.length;
-  const cols = rows > 0 ? grid[0].length : 0;
-  const allowUnexploredGoal = options.allowUnexploredGoal ?? true;
-
-  const emptyFail = (reason: string): PathResult => ({
+  partyClasses: readonly SpecialistId[]
+): WorldPathResult {
+  const fail = (reason: string): WorldPathResult => ({
     reachable: false,
     blockedReason: reason,
-    path: [],
-    totalStam: 0,
-    totalSust: 0,
-    totalWheelDelta: 0,
-    totalCalmDelta: 0,
-    maxBlightChance: 0,
+    waypoints: [],
+    totalDistancePx: 0,
+    estimatedStam: 0,
+    estimatedSust: 0,
+    estimatedWheelDelta: 0,
   });
 
-  if (
-    start.x < 0 ||
-    start.x >= cols ||
-    start.y < 0 ||
-    start.y >= rows ||
-    goal.x < 0 ||
-    goal.x >= cols ||
-    goal.y < 0 ||
-    goal.y >= rows
-  ) {
-    return emptyFail('Out of bounds');
+  const goalTerrain = map.terrainAt(goal.x, goal.y);
+  const goalRate = computeTerrainRates(goalTerrain, transport, partyClasses);
+  if (!goalRate.allowed || map.isSolidAt(goal.x, goal.y, 4)) {
+    return fail(goalRate.reason ?? 'Blocked');
   }
 
-  if (start.x === goal.x && start.y === goal.y) {
+  // Fast-path straight line of sight
+  if (map.hasLineOfSight(start.x, start.y, goal.x, goal.y, transport, 10)) {
+    const dist = Math.hypot(goal.x - start.x, goal.y - start.y);
+    const midRate = computeTerrainRates(
+      map.terrainAt((start.x + goal.x) * 0.5, (start.y + goal.y) * 0.5),
+      transport,
+      partyClasses
+    );
+    const avgStam = ((midRate.stamPer640Px + goalRate.stamPer640Px) * 0.5 * dist) / COST_UNIT_PX;
+    const avgSust = ((midRate.sustPer640Px + goalRate.sustPer640Px) * 0.5 * dist) / COST_UNIT_PX;
     return {
       reachable: true,
-      path: [],
-      totalStam: 0,
-      totalSust: 0,
-      totalWheelDelta: 0,
-      totalCalmDelta: 0,
-      maxBlightChance: 0,
+      waypoints: [{ x: goal.x, y: goal.y }],
+      totalDistancePx: dist,
+      estimatedStam: avgStam,
+      estimatedSust: avgSust,
+      estimatedWheelDelta: ((midRate.wheelPer640Px + goalRate.wheelPer640Px) * 0.5 * dist) / COST_UNIT_PX,
     };
   }
 
-  const goalTile = grid[goal.y][goal.x];
-  const goalCost = computeStepCost(goalTile.terrain, transport, partyClasses);
-  if (!goalCost.allowed) {
-    return emptyFail(goalCost.reason ?? 'Blocked');
+  const startCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(start.x / CELL_SIZE)));
+  const startCy = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(start.y / CELL_SIZE)));
+  const goalCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(goal.x / CELL_SIZE)));
+  const goalCy = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(goal.y / CELL_SIZE)));
+
+  if (!map.isNavigableCell(goalCx, goalCy, transport)) {
+    return fail(goalRate.reason ?? 'Blocked');
   }
 
-  // Admissible heuristic: lowest possible non-gate step cost is 1 Stam (Scout on Narrow Roots)
-  const heuristic = (x: number, y: number): number => {
-    const manhattan = Math.abs(x - goal.x) + Math.abs(y - goal.y);
-    return manhattan <= 1 ? 0 : manhattan - 1;
+  const totalCells = NAV_COLS * NAV_ROWS;
+  const gScore = new Float32Array(totalCells).fill(Infinity);
+  const closed = new Uint8Array(totalCells);
+  const nodes = new Array<SearchNode | undefined>(totalCells);
+  const openSet: number[] = [];
+
+  const heuristic = (cx: number, cy: number): number => {
+    const dx = Math.abs(cx - goalCx) * CELL_SIZE;
+    const dy = Math.abs(cy - goalCy) * CELL_SIZE;
+    return Math.hypot(dx, dy) * 0.7;
   };
 
-  const keyOf = (x: number, y: number): string => `${x},${y}`;
-  const open = new Map<string, SearchNode>();
-  const closed = new Map<string, SearchNode>();
-
-  const startKey = keyOf(start.x, start.y);
-  open.set(startKey, {
-    x: start.x,
-    y: start.y,
+  const startIdx = startCy * NAV_COLS + startCx;
+  gScore[startIdx] = 0;
+  nodes[startIdx] = {
+    cx: startCx,
+    cy: startCy,
     g: 0,
-    f: heuristic(start.x, start.y),
-    steps: 0,
+    f: heuristic(startCx, startCy),
+    dist: 0,
+    stam: 0,
     sust: 0,
-    wheelDelta: 0,
-    calmDelta: 0,
-    maxBlight: 0,
-    parentKey: null,
-  });
+    wheel: 0,
+    parentIdx: -1,
+  };
+  openSet.push(startIdx);
 
-  while (open.size > 0) {
-    let bestKey = '';
-    let bestNode: SearchNode | null = null;
-    for (const [k, node] of open) {
-      if (!bestNode || node.f < bestNode.f || (node.f === bestNode.f && node.steps < bestNode.steps)) {
-        bestKey = k;
-        bestNode = node;
+  const goalIdx = goalCy * NAV_COLS + goalCx;
+  let reachedIdx = -1;
+
+  while (openSet.length > 0) {
+    let bestPos = 0;
+    let bestF = nodes[openSet[0]]!.f;
+    for (let i = 1; i < openSet.length; i++) {
+      const f = nodes[openSet[i]]!.f;
+      if (f < bestF) {
+        bestF = f;
+        bestPos = i;
       }
     }
-    if (!bestNode) break;
 
-    open.delete(bestKey);
-    closed.set(bestKey, bestNode);
+    const curIdx = openSet[bestPos];
+    openSet[bestPos] = openSet[openSet.length - 1];
+    openSet.pop();
 
-    if (bestNode.x === goal.x && bestNode.y === goal.y) {
-      const path: GridPoint[] = [];
-      let cursor: SearchNode | undefined = bestNode;
-      while (cursor && cursor.parentKey !== null) {
-        path.push({ x: cursor.x, y: cursor.y });
-        cursor = closed.get(cursor.parentKey);
-      }
-      path.reverse();
-      return {
-        reachable: true,
-        path,
-        totalStam: bestNode.g,
-        totalSust: bestNode.sust,
-        totalWheelDelta: bestNode.wheelDelta,
-        totalCalmDelta: bestNode.calmDelta,
-        maxBlightChance: bestNode.maxBlight,
-      };
+    if (closed[curIdx]) continue;
+    closed[curIdx] = 1;
+
+    if (curIdx === goalIdx) {
+      reachedIdx = curIdx;
+      break;
     }
 
+    const cur = nodes[curIdx]!;
     for (const dir of DIRS) {
-      const nx = bestNode.x + dir.x;
-      const ny = bestNode.y + dir.y;
-      if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+      const ncx = cur.cx + dir.dx;
+      const ncy = cur.cy + dir.dy;
+      if (!map.isNavigableCell(ncx, ncy, transport)) continue;
 
-      const nKey = keyOf(nx, ny);
-      if (closed.has(nKey)) continue;
+      // Prevent diagonal corner clipping through solid cells
+      if (dir.dx !== 0 && dir.dy !== 0) {
+        if (!map.isNavigableCell(cur.cx + dir.dx, cur.cy, transport)) continue;
+        if (!map.isNavigableCell(cur.cx, cur.cy + dir.dy, transport)) continue;
+      }
 
-      const nTile = grid[ny][nx];
-      const isGoal = nx === goal.x && ny === goal.y;
-      if (!nTile.explored && !(isGoal && allowUnexploredGoal)) continue;
+      const nIdx = ncy * NAV_COLS + ncx;
+      if (closed[nIdx]) continue;
 
-      const step = computeStepCost(nTile.terrain, transport, partyClasses);
-      if (!step.allowed) continue;
+      const t = map.terrainGrid[nIdx];
+      const rate = computeTerrainRates(t, transport, partyClasses);
+      const stepStam = (rate.stamPer640Px * dir.dist) / COST_UNIT_PX;
+      const stepSust = (rate.sustPer640Px * dir.dist) / COST_UNIT_PX;
+      const stepWheel = (rate.wheelPer640Px * dir.dist) / COST_UNIT_PX;
 
-      const nextG = bestNode.g + step.stamCost;
-      const nextSteps = bestNode.steps + 1;
-      const existing = open.get(nKey);
-      if (!existing || nextG < existing.g || (nextG === existing.g && nextSteps < existing.steps)) {
-        open.set(nKey, {
-          x: nx,
-          y: ny,
-          g: nextG,
-          f: nextG + heuristic(nx, ny),
-          steps: nextSteps,
-          sust: bestNode.sust + step.sustCost,
-          wheelDelta: bestNode.wheelDelta + step.wheelDelta,
-          calmDelta: bestNode.calmDelta + step.calmDelta,
-          maxBlight: Math.max(bestNode.maxBlight, step.blightChance),
-          parentKey: bestKey,
-        });
+      // Slight weight penalty on mud/roots so road & bridge paths feel intuitive
+      const moveWeight = dir.dist * (t === 'road' ? 0.9 : t === 'mud' ? 1.55 : t === 'spore' ? 1.25 : 1.05);
+      const tentG = cur.g + moveWeight;
+
+      if (tentG < gScore[nIdx]) {
+        gScore[nIdx] = tentG;
+        nodes[nIdx] = {
+          cx: ncx,
+          cy: ncy,
+          g: tentG,
+          f: tentG + heuristic(ncx, ncy),
+          dist: cur.dist + dir.dist,
+          stam: cur.stam + stepStam,
+          sust: cur.sust + stepSust,
+          wheel: cur.wheel + stepWheel,
+          parentIdx: curIdx,
+        };
+        openSet.push(nIdx);
       }
     }
   }
 
-  return emptyFail('No explored path');
+  if (reachedIdx === -1) {
+    return fail('No clear route');
+  }
+
+  const endNode = nodes[reachedIdx]!;
+  const rawPoints: WorldPoint[] = [];
+  let cursor: SearchNode | undefined = endNode;
+  while (cursor && cursor.parentIdx !== -1) {
+    rawPoints.push({
+      x: cursor.cx * CELL_SIZE + CELL_SIZE * 0.5,
+      y: cursor.cy * CELL_SIZE + CELL_SIZE * 0.5,
+    });
+    cursor = nodes[cursor.parentIdx];
+  }
+  rawPoints.reverse();
+  if (rawPoints.length > 0) {
+    rawPoints[rawPoints.length - 1] = { x: goal.x, y: goal.y };
+  } else {
+    rawPoints.push({ x: goal.x, y: goal.y });
+  }
+
+  // Greedy string-pull LOS smoothing so open sections walk cleanly in straight lines
+  const smoothed: WorldPoint[] = [];
+  let anchor: WorldPoint = { x: start.x, y: start.y };
+  let i = 0;
+  while (i < rawPoints.length) {
+    let farthest = i;
+    for (let j = rawPoints.length - 1; j > i; j--) {
+      if (map.hasLineOfSight(anchor.x, anchor.y, rawPoints[j].x, rawPoints[j].y, transport, 10)) {
+        farthest = j;
+        break;
+      }
+    }
+    smoothed.push(rawPoints[farthest]);
+    anchor = rawPoints[farthest];
+    i = farthest + 1;
+  }
+
+  return {
+    reachable: true,
+    waypoints: smoothed,
+    totalDistancePx: endNode.dist,
+    estimatedStam: endNode.stam,
+    estimatedSust: endNode.sust,
+    estimatedWheelDelta: endNode.wheel,
+  };
 }

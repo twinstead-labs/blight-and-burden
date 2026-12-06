@@ -4,7 +4,6 @@ import { BootScene } from './scenes/BootScene.ts';
 import { WorldScene } from './scenes/WorldScene.ts';
 
 export function createPhaserGame(parent: HTMLElement, state: WorldProofState): Phaser.Game {
-  const worldScene = new WorldScene(state);
   const config: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
     parent,
@@ -18,7 +17,12 @@ export function createPhaserGame(parent: HTMLElement, state: WorldProofState): P
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
-    scene: [BootScene, worldScene],
+    callbacks: {
+      preBoot: (game) => {
+        game.registry.set('proofState', state);
+      },
+    },
+    scene: [BootScene, WorldScene],
   };
 
   return new Phaser.Game(config);

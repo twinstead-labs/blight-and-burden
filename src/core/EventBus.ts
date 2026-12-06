@@ -1,14 +1,15 @@
 import type { TerrainType } from '../data/terrain.ts';
-import type { PathResult } from './Pathfinder.ts';
+import type { WorldPathResult } from './Pathfinder.ts';
 
-export interface TileHoverPayload {
-  x: number;
-  y: number;
+export interface WorldHoverPayload {
+  worldX: number;
+  worldY: number;
   screenX: number;
   screenY: number;
   terrain: TerrainType;
   terrainLabel: string;
-  pathResult: PathResult;
+  patrolName?: string;
+  pathResult: WorldPathResult;
 }
 
 export interface FpsPayload {
@@ -23,8 +24,8 @@ export interface ToastPayload {
 
 export interface EventMap {
   'state:changed': undefined;
-  'tile:hover': TileHoverPayload;
-  'tile:leave': undefined;
+  'world:hover': WorldHoverPayload;
+  'world:leave': undefined;
   'perf:fps': FpsPayload;
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;

@@ -10,8 +10,9 @@
 - **Pixel Crawler — Free Pack (Exterior 0.1)** by **Anokolisa** — `[https://anokolisa.itch.io/free-pixel-art-asset-pack-topdown-tileset-rpg-16x16-sprites](https://anokolisa.itch.io/free-pixel-art-asset-pack-topdown-tileset-rpg-16x16-sprites)` (Licensed for commercial/web projects with modification permitted).
 - **Ninja Adventure — Asset Pack** by **pixel-boy** — `[https://pixel-boy.itch.io/ninja-adventure-asset-pack](https://pixel-boy.itch.io/ninja-adventure-asset-pack)` (CC0 1.0 Universal Public Domain — monsters, animals, BGM, and SFX).
 
-## Local Web Fonts (Bundled Offline via Fontsource)
+## Local Web Fonts & Procedural Libraries (Bundled Offline)
 - **Cinzel** (`@fontsource/cinzel`, Latin subset) & **Inter** (`@fontsource/inter`, Latin subset) — Licensed under the **SIL Open Font License 1.1 (OFL-1.1)**.
+- **`simplex-noise`** — Licensed under the **MIT License** (deterministic open-simplex terrain, road, river, and forest density generation).
 
 ## AI-Generated Assets
 - Crew portraits (`sheet_1_portraits`), item/relic/gear atlases (`sheet_2`–`sheet_6`), and 4 prologue panels generated with AI tools under commercial web-use terms.
