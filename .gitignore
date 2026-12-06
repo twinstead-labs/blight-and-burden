@@ -3,4 +3,5 @@ dist/
 raw_assets/
 .env
 .DS_Store
+vite.config.ts.timestamp-*
 .opengame/

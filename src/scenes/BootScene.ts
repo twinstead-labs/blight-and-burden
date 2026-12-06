@@ -7,15 +7,18 @@ export class BootScene extends Phaser.Scene {
 
   preload(): void {
     const tiles: Record<string, string> = {
-      tile_forest: './assets/tiles/tile_forest.png',
-      tile_trail: './assets/tiles/tile_trail.png',
-      tile_stone: './assets/tiles/tile_stone.png',
+      base_z1: './assets/tiles/base_z1.png',
+      base_z2: './assets/tiles/base_z2.png',
+      base_z3: './assets/tiles/base_z3.png',
+      tile_gate_cobble: './assets/tiles/tile_stone.png',
       tile_wall: './assets/tiles/tile_wall.png',
-      tile_mire: './assets/tiles/tile_mire.png',
-      tile_spore: './assets/tiles/tile_spore.png',
-      tile_ash: './assets/tiles/tile_ash.png',
-      tile_river: './assets/tiles/tile_river.png',
-      tile_roots: './assets/tiles/tile_roots.png',
+      tile_roots_overlay: './assets/tiles/tile_roots_overlay.png',
+      tile_spore_overlay: './assets/tiles/tile_spore_overlay.png',
+      scatter_grass_1: './assets/tiles/scatter_grass_1.png',
+      scatter_grass_2: './assets/tiles/scatter_grass_2.png',
+      scatter_flower: './assets/tiles/scatter_flower.png',
+      scatter_pebbles: './assets/tiles/scatter_pebbles.png',
+      scatter_twig: './assets/tiles/scatter_twig.png',
       tree_mossy: './assets/tiles/tree_mossy.png',
       tree_autumn: './assets/tiles/tree_autumn.png',
       tree_dead: './assets/tiles/tree_dead.png',
@@ -29,6 +32,13 @@ export class BootScene extends Phaser.Scene {
 
     for (const [key, url] of Object.entries(tiles)) {
       this.load.image(key, url);
+    }
+
+    for (const autoKey of ['autotile_trail', 'autotile_mud', 'autotile_river']) {
+      this.load.spritesheet(autoKey, `./assets/tiles/${autoKey}.png`, {
+        frameWidth: 16,
+        frameHeight: 16,
+      });
     }
 
     this.load.spritesheet('bonfire_sheet', './assets/tiles/bonfire_sheet.png', {
@@ -49,6 +59,10 @@ export class BootScene extends Phaser.Scene {
         frameWidth: 32,
         frameHeight: 32,
       });
+      this.load.spritesheet(`${key}_walk`, `./assets/sprites/${key}_walk.png`, {
+        frameWidth: 32,
+        frameHeight: 32,
+      });
     }
 
     this.load.spritesheet('transport_mule', './assets/sprites/transport_mule.png', {
@@ -62,13 +76,17 @@ export class BootScene extends Phaser.Scene {
       frameWidth: 16,
       frameHeight: 16,
     });
+
+    this.load.audio('sfx_click', './assets/audio/sfx_click.wav');
+    this.load.audio('sfx_step', './assets/audio/sfx_step.wav');
   }
 
   create(): void {
-    this.createRadialGlow('glow_amber', 'rgba(232, 155, 60, 0.72)', 'rgba(232, 155, 60, 0.16)', 128);
-    this.createRadialGlow('glow_teal', 'rgba(64, 210, 180, 0.62)', 'rgba(64, 210, 180, 0.12)', 96);
-    this.createRadialGlow('glow_violet', 'rgba(155, 77, 202, 0.72)', 'rgba(155, 77, 202, 0.16)', 112);
-    this.createSolidTileTexture('fog_tile', '#080b0f', 16);
+    this.createRadialGlow('glow_amber', [255, 157, 59], 128);
+    this.createRadialGlow('glow_violet', [155, 77, 202], 128);
+    this.createRadialGlow('glow_teal', [56, 217, 192], 128);
+    this.createFeatheredBrush('fog_brush', 128);
+    this.createParticlePx('particle_px');
 
     this.anims.create({
       key: 'bonfire_burn',
@@ -105,33 +123,86 @@ export class BootScene extends Phaser.Scene {
         frameRate: 4.5,
         repeat: -1,
       });
+
+      const walkKey = `${key}_walk`;
+      const total = this.textures.get(walkKey).frameTotal - 1;
+      this.anims.create({
+        key: walkKey,
+        frames: this.anims.generateFrameNumbers(walkKey, { start: 0, end: Math.max(0, total - 1) }),
+        frameRate: 9,
+        repeat: -1,
+      });
     }
 
     this.scene.start('WorldScene');
   }
 
-  private createRadialGlow(key: string, innerColor: string, midColor: string, size: number): void {
+  private createRadialGlow(key: string, rgb: [number, number, number], size: number): void {
     if (this.textures.exists(key)) return;
     const tex = this.textures.createCanvas(key, size, size);
     if (!tex) return;
     const ctx = tex.getContext();
+    const img = ctx.createImageData(size, size);
     const half = size / 2;
-    const grad = ctx.createRadialGradient(half, half, 2, half, half, half);
-    grad.addColorStop(0, innerColor);
-    grad.addColorStop(0.42, midColor);
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+
+    // Smooth quadratic falloff to 0% alpha at rim (zero hard square edge)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5 - half) / half;
+        const dy = (y + 0.5 - half) / half;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const t = Math.max(0, 1 - dist);
+        const falloff = t * t;
+        const idx = (y * size + x) * 4;
+        img.data[idx] = rgb[0];
+        img.data[idx + 1] = rgb[1];
+        img.data[idx + 2] = rgb[2];
+        img.data[idx + 3] = Math.round(falloff * 235);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
     tex.refresh();
   }
 
-  private createSolidTileTexture(key: string, fill: string, size: number): void {
+  private createFeatheredBrush(key: string, size: number): void {
     if (this.textures.exists(key)) return;
     const tex = this.textures.createCanvas(key, size, size);
     if (!tex) return;
     const ctx = tex.getContext();
-    ctx.fillStyle = fill;
-    ctx.fillRect(0, 0, size, size);
+    const img = ctx.createImageData(size, size);
+    const half = size / 2;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5 - half) / half;
+        const dy = (y + 0.5 - half) / half;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        // Solid core inside 52%, feathered smoothstep out to 100%
+        let alpha = 0;
+        if (dist <= 0.52) {
+          alpha = 1;
+        } else if (dist < 1) {
+          const k = 1 - (dist - 0.52) / 0.48;
+          alpha = k * k * (3 - 2 * k);
+        }
+        const idx = (y * size + x) * 4;
+        img.data[idx] = 255;
+        img.data[idx + 1] = 255;
+        img.data[idx + 2] = 255;
+        img.data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex.refresh();
+  }
+
+  private createParticlePx(key: string): void {
+    if (this.textures.exists(key)) return;
+    const tex = this.textures.createCanvas(key, 2, 2);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 2, 2);
     tex.refresh();
   }
 }

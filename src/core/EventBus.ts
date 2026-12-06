@@ -1,4 +1,5 @@
-import type { StepCostResult, TerrainType } from '../data/terrain.ts';
+import type { TerrainType } from '../data/terrain.ts';
+import type { PathResult } from './Pathfinder.ts';
 
 export interface TileHoverPayload {
   x: number;
@@ -6,8 +7,8 @@ export interface TileHoverPayload {
   screenX: number;
   screenY: number;
   terrain: TerrainType;
-  adjacent: boolean;
-  cost: StepCostResult;
+  terrainLabel: string;
+  pathResult: PathResult;
 }
 
 export interface FpsPayload {
@@ -15,11 +16,18 @@ export interface FpsPayload {
   low1Fps: number;
 }
 
+export interface ToastPayload {
+  text: string;
+  tone?: 'info' | 'amber' | 'blight';
+}
+
 export interface EventMap {
   'state:changed': undefined;
   'tile:hover': TileHoverPayload;
   'tile:leave': undefined;
   'perf:fps': FpsPayload;
+  'toast:show': ToastPayload;
+  'audio:mute-changed': boolean;
 }
 
 type Listener<T> = (payload: T) => void;
