@@ -102,10 +102,10 @@ export function findPath(
     return emptyFail(goalCost.reason ?? 'Blocked');
   }
 
-  // Admissible heuristic: shortest step is Worn Trail (4-5 Stam); use 4 * (manhattan - 1) so gate (0) at end still stays admissible
+  // Admissible heuristic: lowest possible non-gate step cost is 1 Stam (Scout on Narrow Roots)
   const heuristic = (x: number, y: number): number => {
     const manhattan = Math.abs(x - goal.x) + Math.abs(y - goal.y);
-    return manhattan <= 1 ? 0 : (manhattan - 1) * 4;
+    return manhattan <= 1 ? 0 : manhattan - 1;
   };
 
   const keyOf = (x: number, y: number): string => `${x},${y}`;

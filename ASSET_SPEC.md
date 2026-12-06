@@ -1,14 +1,17 @@
 # BLIGHT & BURDEN — Asset Specification & Pipeline (Path A Hybrid)
 
 ## 1. Visual Direction & Strict Perspective Lock
-- **Style:** Top-down 3/4 crisp pixel art (`16×16` base tiles, PS1 RPG / *Romestead* feel) paired with dark painterly UI portraits/icons and modern 2D glow atmosphere.
+- **Style:** Top-down 3/4 crisp pixel art (**`32×32` orthogonal base tiles**, `1 logical tile = 2×2 sub-tiles = 64×64 world px`) paired with dark painterly UI portraits/icons and modern 2D glow atmosphere.
 - **PERSPECTIVE LOCK:** Strictly **Orthogonal Top-Down 3/4 (square grid tiles)**. **DO NOT use isometric diamond tiles.**
 - **Total Build Budget:** Keep `dist/` under **22 MB** (Audio `< 3 MB`, Textures/Sprites `< 15 MB`, Local Fonts `< 1 MB`).
 - **Licensing Compliance (OpenGame Rule #7):** All third-party packs are logged in `CREDITS.md` with exact URLs and commercial/web license terms.
 
-## 2. Primary Pixel Art Packs (`16×16` Orthogonal — Stored in `raw_assets/`)
-1. **Pixel Crawler (`16×16` — Anokolisa):** Primary environment tileset, village wooden buildings, forge/anvil, alchemy tables, campfires, heroes, NPCs, skeletons/orcs, and 50 weapons (licensed for commercial/web projects with modification allowed).
-2. **Ninja Adventure (`16×16` — pixel-boy, CC0):** Supplementary monsters, bosses, carts/props, 100+ SFX, 32 BGM loops, and 2 local fonts (exclude Godot project files).
+## 2. Primary Pixel Art Packs (`32×32` Primary + `2×` Upscaled Legacy — Stored in `raw_assets/`)
+1. **Pixel Art Top Down - Basic v1.2.3 (Cainos):** Primary `32×32` environment grass, stone ground, trees, bushes, shadows, crates, pillars, and ritual ruins.
+2. **Fantasy Lands — Houses Demo v1.0 (`FL_Houses_Demo_v1.0` — Szadi Art):** Dark medieval village houses, wooden palisade walls, gate posts, well, barrels/crates, and wooden bridge planks.
+3. **NPC Characters v1.0 (`NPC_Characters_v1.0` — Szadi Art):** `32×48` 3-direction (`Side`, `Down`, `Up`) character sprites for the 6 specialist crew (portrait-matched recolors + pixel gear accents) and 4 village NPCs.
+4. **Pixel Crawler (`16×16` — Anokolisa) & Ninja Adventure (`16×16` — pixel-boy, CC0):** Monsters/animals upscaled `2×` nearest-neighbor to match `32×32` scale (with ~18% desaturation on `Ninja Adventure` sprites), campfires/flags, and BGM loops.
+5. **Kenney RPG Audio (CC0):** Crisp `.ogg` footsteps, wood creaks, and UI click SFX.
 
 ## 3. AI-Generated UI & Narrative Assets (`3×2` Sprite Atlas Pipeline)
 - **Atlas Geometry Rule:** All portraits and item icons are generated as **`3×2` sprite sheets on a `3:2` canvas** (`x = 1/3, 2/3; y = 1/2` clean slice lines, `12%` inner cell margin, uniform `#14181c` solid charcoal background, **ZERO gutters, borders, frames, text, or numbers**).

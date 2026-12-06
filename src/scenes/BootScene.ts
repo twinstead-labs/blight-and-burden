@@ -6,38 +6,60 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
-    const tiles: Record<string, string> = {
-      base_z1: './assets/tiles/base_z1.png',
-      base_z2: './assets/tiles/base_z2.png',
-      base_z3: './assets/tiles/base_z3.png',
-      tile_gate_cobble: './assets/tiles/tile_stone.png',
-      tile_wall: './assets/tiles/tile_wall.png',
-      tile_roots_overlay: './assets/tiles/tile_roots_overlay.png',
-      tile_spore_overlay: './assets/tiles/tile_spore_overlay.png',
-      scatter_grass_1: './assets/tiles/scatter_grass_1.png',
-      scatter_grass_2: './assets/tiles/scatter_grass_2.png',
-      scatter_flower: './assets/tiles/scatter_flower.png',
-      scatter_pebbles: './assets/tiles/scatter_pebbles.png',
-      scatter_twig: './assets/tiles/scatter_twig.png',
-      tree_mossy: './assets/tiles/tree_mossy.png',
-      tree_autumn: './assets/tiles/tree_autumn.png',
-      tree_dead: './assets/tiles/tree_dead.png',
-      bush_forest: './assets/tiles/bush_forest.png',
-      rock_boulder: './assets/tiles/rock_boulder.png',
+    const images: Record<string, string> = {
+      cainos_grass_0: './assets/tiles/cainos_grass_0.png',
+      cainos_grass_1: './assets/tiles/cainos_grass_1.png',
+      cainos_grass_2: './assets/tiles/cainos_grass_2.png',
+      cainos_grass_3: './assets/tiles/cainos_grass_3.png',
+      cainos_flower_0: './assets/tiles/cainos_flower_0.png',
+      cainos_flower_1: './assets/tiles/cainos_flower_1.png',
+      z2_grass_0: './assets/tiles/z2_grass_0.png',
+      z2_grass_1: './assets/tiles/z2_grass_1.png',
+      z2_grass_2: './assets/tiles/z2_grass_2.png',
+      z2_grass_3: './assets/tiles/z2_grass_3.png',
+      z3_ash_0: './assets/tiles/z3_ash_0.png',
+      z3_ash_1: './assets/tiles/z3_ash_1.png',
+      z3_ash_2: './assets/tiles/z3_ash_2.png',
+      cainos_stone: './assets/tiles/cainos_stone.png',
+      roots_overlay_32: './assets/tiles/roots_overlay_32.png',
+      spore_overlay_32: './assets/tiles/spore_overlay_32.png',
+      bridge_v: './assets/tiles/bridge_v.png',
+      bridge_h: './assets/tiles/bridge_h.png',
+      palisade_wall: './assets/tiles/palisade_wall.png',
+      gate_post: './assets/tiles/gate_post.png',
+      village_well: './assets/tiles/village_well.png',
+      house_granary: './assets/tiles/house_granary.png',
+      house_blacksmith: './assets/tiles/house_blacksmith.png',
+      house_apothecary: './assets/tiles/house_apothecary.png',
+      house_stables: './assets/tiles/house_stables.png',
+      tree_z1_0: './assets/tiles/tree_z1_0.png',
+      tree_z1_1: './assets/tiles/tree_z1_1.png',
+      tree_z1_2: './assets/tiles/tree_z1_2.png',
+      tree_z2_0: './assets/tiles/tree_z2_0.png',
+      tree_z2_1: './assets/tiles/tree_z2_1.png',
+      tree_z3_0: './assets/tiles/tree_z3_0.png',
+      tree_z3_1: './assets/tiles/tree_z3_1.png',
+      bush_0: './assets/tiles/bush_0.png',
+      bush_1: './assets/tiles/bush_1.png',
+      bush_2: './assets/tiles/bush_2.png',
+      prop_crate: './assets/tiles/prop_crate.png',
+      prop_chest: './assets/tiles/prop_chest.png',
+      prop_barrel: './assets/tiles/prop_barrel.png',
+      prop_pillar: './assets/tiles/prop_pillar.png',
+      prop_altar: './assets/tiles/prop_altar.png',
+      prop_boulder: './assets/tiles/prop_boulder.png',
       crystal_blight: './assets/tiles/crystal_blight.png',
       mushroom_glow: './assets/tiles/mushroom_glow.png',
-      lantern_post: './assets/tiles/lantern_post.png',
-      salvage_crate: './assets/tiles/salvage_crate.png',
     };
 
-    for (const [key, url] of Object.entries(tiles)) {
+    for (const [key, url] of Object.entries(images)) {
       this.load.image(key, url);
     }
 
-    for (const autoKey of ['autotile_trail', 'autotile_mud', 'autotile_river']) {
+    for (const autoKey of ['autotile_river_32', 'autotile_trail_32', 'autotile_mud_32']) {
       this.load.spritesheet(autoKey, `./assets/tiles/${autoKey}.png`, {
-        frameWidth: 16,
-        frameHeight: 16,
+        frameWidth: 32,
+        frameHeight: 32,
       });
     }
 
@@ -46,28 +68,28 @@ export class BootScene extends Phaser.Scene {
       frameHeight: 32,
     });
 
-    const heroKeys = [
+    const charKeys = [
       'hero_vanguard',
       'hero_hunter',
       'hero_scout',
       'hero_cook',
       'hero_tinker',
       'hero_herbalist',
+      'npc_garrick',
+      'npc_maren',
+      'npc_alden',
+      'npc_serra',
     ];
-    for (const key of heroKeys) {
+    for (const key of charKeys) {
       this.load.spritesheet(key, `./assets/sprites/${key}.png`, {
         frameWidth: 32,
-        frameHeight: 32,
-      });
-      this.load.spritesheet(`${key}_walk`, `./assets/sprites/${key}_walk.png`, {
-        frameWidth: 32,
-        frameHeight: 32,
+        frameHeight: 48,
       });
     }
 
     this.load.spritesheet('transport_mule', './assets/sprites/transport_mule.png', {
-      frameWidth: 24,
-      frameHeight: 16,
+      frameWidth: 32,
+      frameHeight: 32,
     });
     this.load.image('transport_cart', './assets/sprites/transport_cart.png');
     this.load.image('transport_backpack', './assets/sprites/transport_backpack.png');
@@ -77,8 +99,9 @@ export class BootScene extends Phaser.Scene {
       frameHeight: 16,
     });
 
-    this.load.audio('sfx_click', './assets/audio/sfx_click.wav');
-    this.load.audio('sfx_step', './assets/audio/sfx_step.wav');
+    this.load.audio('sfx_click', './assets/audio/sfx_click.ogg');
+    this.load.audio('sfx_step', './assets/audio/sfx_step.ogg');
+    this.load.audio('sfx_cart', './assets/audio/sfx_cart.ogg');
   }
 
   create(): void {
@@ -109,6 +132,7 @@ export class BootScene extends Phaser.Scene {
       repeat: -1,
     });
 
+    // Szadi 3-direction sheets (Row 0 = Side, Row 1 = Down, Row 2 = Up; Cols 0..3 Idle, 4..7 Walk)
     for (const key of [
       'hero_vanguard',
       'hero_hunter',
@@ -116,20 +140,45 @@ export class BootScene extends Phaser.Scene {
       'hero_cook',
       'hero_tinker',
       'hero_herbalist',
+      'npc_garrick',
+      'npc_maren',
+      'npc_alden',
+      'npc_serra',
     ]) {
       this.anims.create({
-        key: `${key}_idle`,
+        key: `${key}_idle_side`,
         frames: this.anims.generateFrameNumbers(key, { start: 0, end: 3 }),
-        frameRate: 4.5,
+        frameRate: 4,
         repeat: -1,
       });
-
-      const walkKey = `${key}_walk`;
-      const total = this.textures.get(walkKey).frameTotal - 1;
       this.anims.create({
-        key: walkKey,
-        frames: this.anims.generateFrameNumbers(walkKey, { start: 0, end: Math.max(0, total - 1) }),
-        frameRate: 9,
+        key: `${key}_walk_side`,
+        frames: this.anims.generateFrameNumbers(key, { start: 4, end: 7 }),
+        frameRate: 8,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: `${key}_idle_down`,
+        frames: this.anims.generateFrameNumbers(key, { start: 8, end: 11 }),
+        frameRate: 4,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: `${key}_walk_down`,
+        frames: this.anims.generateFrameNumbers(key, { start: 12, end: 15 }),
+        frameRate: 8,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: `${key}_idle_up`,
+        frames: this.anims.generateFrameNumbers(key, { start: 16, end: 19 }),
+        frameRate: 4,
+        repeat: -1,
+      });
+      this.anims.create({
+        key: `${key}_walk_up`,
+        frames: this.anims.generateFrameNumbers(key, { start: 20, end: 23 }),
+        frameRate: 8,
         repeat: -1,
       });
     }
@@ -145,7 +194,6 @@ export class BootScene extends Phaser.Scene {
     const img = ctx.createImageData(size, size);
     const half = size / 2;
 
-    // Smooth quadratic falloff to 0% alpha at rim (zero hard square edge)
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const dx = (x + 0.5 - half) / half;
@@ -177,12 +225,11 @@ export class BootScene extends Phaser.Scene {
         const dx = (x + 0.5 - half) / half;
         const dy = (y + 0.5 - half) / half;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        // Solid core inside 52%, feathered smoothstep out to 100%
         let alpha = 0;
-        if (dist <= 0.52) {
+        if (dist <= 0.45) {
           alpha = 1;
         } else if (dist < 1) {
-          const k = 1 - (dist - 0.52) / 0.48;
+          const k = 1 - (dist - 0.45) / 0.55;
           alpha = k * k * (3 - 2 * k);
         }
         const idx = (y * size + x) * 4;

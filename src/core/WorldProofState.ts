@@ -7,17 +7,23 @@ import {
 import {
   computeStepCost,
   type StepCostResult,
-  type TerrainType,
   type TransportTier,
 } from '../data/terrain.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
+import {
+  GATE_X,
+  GATE_Y,
+  generateWorldMap,
+  MAP_COLS,
+  MAP_ROWS,
+  START_X,
+  START_Y,
+  zoneForRow,
+  type MapTile,
+  type ZoneId,
+} from './MapGen.ts';
 
-export const MAP_COLS = 15;
-export const MAP_ROWS = 20;
-export const GATE_X = 7;
-export const GATE_Y = 19;
-
-export type ZoneId = 1 | 2 | 3;
+export { MAP_COLS, MAP_ROWS, GATE_X, GATE_Y, START_X, START_Y, type MapTile, type ZoneId };
 
 export interface CrewMember {
   id: SpecialistId;
@@ -35,17 +41,6 @@ export interface CrewMember {
   maxStamina: number;
 }
 
-export interface MapTile {
-  x: number;
-  y: number;
-  zone: ZoneId;
-  terrain: TerrainType;
-  passes: number;
-  explored: boolean;
-  visible: boolean;
-  prop?: 'tree_mossy' | 'tree_autumn' | 'tree_dead' | 'bush' | 'rock' | 'mushroom' | 'crystal' | 'bonfire' | 'lantern' | 'crate';
-}
-
 export interface AtomicStepOutcome {
   moved: boolean;
   blockedReason?: string;
@@ -57,8 +52,8 @@ export interface AtomicStepOutcome {
 
 export class WorldProofState {
   public readonly grid: MapTile[][];
-  public partyX = 7;
-  public partyY = 18;
+  public partyX = START_X;
+  public partyY = START_Y;
   public day = 1;
   public silver = 15;
   public provisions = 4;
@@ -91,105 +86,12 @@ export class WorldProofState {
       };
     });
 
-    this.grid = this.buildMap();
+    this.grid = generateWorldMap();
     this.recomputeVisibility();
   }
 
-  private zoneForRow(y: number): ZoneId {
-    if (y >= 13) return 1;
-    if (y >= 6) return 2;
-    return 3;
-  }
-
-  private buildMap(): MapTile[][] {
-    const rows: MapTile[][] = [];
-    for (let y = 0; y < MAP_ROWS; y++) {
-      const row: MapTile[] = [];
-      const zone = this.zoneForRow(y);
-      for (let x = 0; x < MAP_COLS; x++) {
-        let terrain: TerrainType = 'forest';
-        let prop: MapTile['prop'] = undefined;
-
-        const hash = (x * 73 + y * 139 + x * y * 17) % 100;
-
-        if (y === 19) {
-          if (x === 7) {
-            terrain = 'gate';
-          } else {
-            terrain = 'wall';
-            if (x === 6 || x === 8) prop = 'lantern';
-          }
-        } else if (y === 1 && x === 7) {
-          terrain = 'crater';
-          prop = 'crystal';
-        } else if ((y === 13 && x === 7) || (y === 6 && x === 7)) {
-          terrain = 'waystation';
-          prop = 'bonfire';
-        } else if (y === 17 && x === 7) {
-          terrain = 'forest';
-        } else if (y === 16 && x === 7) {
-          terrain = 'salvage';
-          prop = 'crate';
-        } else if (y === 18 && x === 7) {
-          terrain = 'trail';
-        } else if (y === 15 && (x >= 5 && x <= 9)) {
-          terrain = x === 7 ? 'trail' : 'river';
-        } else if (y === 10 && x >= 3 && x <= 11) {
-          terrain = x === 7 ? 'mud' : 'river';
-        } else {
-          if (zone === 1) {
-            if (hash < 12) terrain = 'mud';
-            else if (hash < 22) terrain = 'roots';
-            else if (hash < 30 && x !== 7) {
-              terrain = 'salvage';
-              prop = 'crate';
-            } else {
-              terrain = 'forest';
-              if (hash > 78 && !(x === 7 && y >= 16)) prop = 'tree_mossy';
-              else if (hash > 64 && !(x === 7 && y >= 16)) prop = 'bush';
-            }
-          } else if (zone === 2) {
-            if (hash < 26) terrain = 'mud';
-            else if (hash < 50) {
-              terrain = 'spore';
-              if (hash % 3 === 0) prop = 'mushroom';
-            } else if (hash < 60) terrain = 'roots';
-            else {
-              terrain = 'forest';
-              if (hash > 80) prop = 'tree_autumn';
-              else if (hash > 70) prop = 'rock';
-            }
-          } else {
-            if (hash < 44) {
-              terrain = 'spore';
-              if (hash % 2 === 0) prop = 'crystal';
-            } else if (hash < 64) terrain = 'mud';
-            else {
-              terrain = 'forest';
-              if (hash > 78) prop = 'tree_dead';
-              else if (hash > 66) prop = 'rock';
-            }
-          }
-        }
-
-        row.push({
-          x,
-          y,
-          zone,
-          terrain,
-          passes: terrain === 'trail' ? 2 : 0,
-          explored: y >= 18 && Math.abs(x - 7) <= 2,
-          visible: false,
-          prop,
-        });
-      }
-      rows.push(row);
-    }
-    return rows;
-  }
-
   public getCurrentZone(): ZoneId {
-    return this.zoneForRow(this.partyY);
+    return zoneForRow(this.partyY);
   }
 
   public getZoneShortTitle(zone: ZoneId = this.getCurrentZone()): string {
@@ -210,7 +112,7 @@ export class WorldProofState {
     return this.getPartyClasses().includes('scout') ? 3 : 2;
   }
 
-  public recomputeVisibility(): Array<MapTile> {
+  public recomputeVisibility(): MapTile[] {
     const newlyRevealed: MapTile[] = [];
     const r = this.getSightRadius();
     for (let y = 0; y < MAP_ROWS; y++) {
@@ -264,7 +166,7 @@ export class WorldProofState {
 
     if (!cost.allowed) {
       const reason = cost.reason ?? 'Blocked';
-      const toast: ToastPayload = { text: `${reason} — switch Transport [T] or reroute.`, tone: 'blight' };
+      const toast: ToastPayload = { text: `${reason} — reroute or switch Transport [T]`, tone: 'blight' };
       EventBus.emit('toast:show', toast);
       EventBus.emit('state:changed', undefined);
       return { moved: false, blockedReason: reason, convertedToTrail: false, interrupted: true, interruptReason: reason, toast };

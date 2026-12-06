@@ -1,4 +1,4 @@
-# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v1.1)
+# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v1.2)
 
 - **Title:** `Blight & Burden`
 - **Target Jam:** OpenGame Game Jam #1 (`opengame.io/jam`) — Deadline: **18 Dec 2026 23:59 PT (19 Dec 14:59 WIB)**
@@ -15,11 +15,11 @@
 - **Era:** Classical Kingdom + Lost Alchemy War-Craft (swords, shields, bows/crossbows, armor, lanterns, wooden carts, alchemical siege engines — **strictly NO modern firearms**).
 - **Timeline:** **18 years** after the Great War ended in a fragile truce. The crowns rebuilt grand cities and forgot border villages like **Ashenford**. Over 18 years, abandoned alchemical war-engines corroded and began leaking toxic blight into the forest, twisting wildlife and creeping toward Ashenford.
 - **Player Role:** **Quartermaster** (off-field commander managing crew, supplies, pack grid, routes, and watches — does not occupy a combat slot).
-- **Win Condition:** Slay **The Leaking Colossus** at Row 1, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford Gate `(7, 19)`**.
+- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(12, 2)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford Gate `(12, 27)`**.
 - **Defeat Condition:** Village **Blight Creep** reaches **100%**. *(Party wipe is NOT game over; see §7.4).*
 
 ### 1.2 Day 1 Starting State (Immediate 30-Second Onboarding)
-- **Start Position:** Immediately outside Ashenford Gate on tile **`(x:7, y:18)`**.
+- **Start Position:** Immediately outside Ashenford Gate on tile **`(x:12, y:26)`**.
 - **Starter Party (4 Crew, Lv.1):** `Vanguard`, `Hunter`, `Field Cook`, `Herbalist`. *(`Scout` and `Tinker` are immediately available on the Ashenford Granary recruit board for `10 Provisions` each).*
 - **Starter Pack (`Backpack 4×2`):** `1 Dry Rations`, `1 Clean Waterskin`, `1 Field Bandage`, `1 Pickaxe` *(4 empty slots open for loot)*.
 - **Starter Currency:** `15 Silver`, `4 Provisions`.
@@ -104,7 +104,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ### 4.2 Spatial Contagion (4 Orthogonal Neighbors: Up/Down/Left/Right)
 - **Raw Blight Crystal (`1×1`, stack 1):** Every Camp Night, adjacent Food/Water becomes `Spoiled` (`0 HP` + `Blighted` if eaten).
-- **Blight Core (`2×2`, stack 1):** Every **3 map steps** AND every **Camp Night**, adjacent Food/Water becomes `Spoiled` and adjacent Tools lose `-1 Durability`.
+- **Blight Core (`2×2`, stack 1):** Every **6 map steps** AND every **Camp Night**, adjacent Food/Water becomes `Spoiled` and adjacent Tools lose `-1 Durability`.
 - **Counterplay:** Buffer with non-food/non-tool items (`Monster Parts`, `Timber`, `Bandages`, `[Broken] War-Relics`, empty slots) OR place inside the Cart's bottom-right **`2×2` Lead-Lined Partition**.
 
 ### 4.3 Item & Tool Catalog
@@ -113,7 +113,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 | :--- | :--- | :---: | :---: | :--- |
 | **Food (Party)** | Dry Rations | 2 | `2 Prov` / — | `+30 Sust, +5 HP` all crew. `0%` Noise. |
 | **Food (Party)** | Clean Meat / Greens | 2 | — / `+4 Prov` | Raw: `+20 Sust`. Camp Cook *Hot Rations*: instant `+55 Sust, +18 HP` (`+28` Cart), `+15% Noise`. |
-| **Water (Party)** | Clean Waterskin | 2 | `12 Silver` *(24 at ≥50% Creep)* | Map/Camp only: `+25 Sust` all crew + **`Refreshed`** (`-35%` map Stamina cost for next 4 steps). |
+| **Water (Party)** | Clean Waterskin | 2 | `12 Silver` *(24 at ≥50% Creep)* | Map/Camp only: `+25 Sust` all crew + **`Refreshed`** (`-35%` map Stamina cost, min `1`, for next 6 steps). |
 | **Fodder** | Mule Fodder | 3 | `8 Silver` / `3` | Feeds Pack Mule for 1 Camp Night. |
 | **Medicine (1 Crew)** | Field Bandage | 2 | `18 Silver` / `7` | `+28 HP`. *(+25% w/ Apothecary Lv.2).* |
 | **Medicine (1 Crew)** | Herbal Antidote | 2 | `22 Silver` / `9` | Cures `Blighted` + `+10 HP`. |
@@ -147,23 +147,24 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ---
 
-## 5. Persistent `15×20` Map, Enemies & The Homeward March
+## 5. Persistent `24×28` Map, Enemies & The Homeward March
 
 ### 5.1 Hybrid Procedural Map Layout (Orthogonal Square Grid)
-- **Row 19:** Ashenford Gate `(7, 19)`. Day 1 starts at **`(7, 18)`**.
-- **Zone 1 — *The Mossy Fringe* (Rows 13–18):** **Waystation 1** on Row 13 (`2 Timber`). **Expedition Trail I** reveals River tiles & Waystation 1.
-- **Zone 2 — *The Spore Mire* (Rows 6–12):** **Waystation 2** on Row 6 (`2 Timber + 1 Crystal`). **Expedition Trail II** reveals Boss weaknesses in UI & grants permanent **`+15% DMG` vs Boss**.
-- **Zone 3 — *The Ash Scar* (Rows 0–5):** **Expedition Trail III** guarantees `1 [Broken] Grand Relic` & marks Boss tile. **Boss Crater** on Row 1.
+- **Row 27:** Continuous Ashenford Wooden Palisade Wall (`col !== 12` **impassable**) & Northern Gate at **`(12, 27)`** (**walkable**). Day 1 starts at **`(12, 26)`**.
+- **Zone 1 — *The Mossy Fringe* (Rows 18–26):** **Waystation 1** on Row 18 (`col ~12`, `2 Timber`). **Expedition Trail I** reveals River tiles & Waystation 1.
+- **Zone 2 — *The Spore Mire* (Rows 9–17):** **Waystation 2** on Row 9 (`col ~12`, `2 Timber + 1 Crystal`). **Expedition Trail II** reveals Boss weaknesses in UI & grants permanent **`+15% DMG` vs Boss**.
+- **Zone 3 — *The Ash Scar* (Rows 0–8):** **Expedition Trail III** guarantees `1 [Broken] Grand Relic` & marks Boss tile. **Boss Crater** at **`(12, 2)`**.
 
 | Terrain Tile | Move Cost (Stam / Sust) | Rules & Interactions |
 | :--- | :---: | :--- |
-| **Forest** | `8 / 5` | Standard tile. Converts permanently into **Worn Trail** after **2 passes**. |
-| **Worn Trail** | `5 / 4` | Permanent highway created ONLY from traversed Forest tiles. |
-| **Narrow Roots** | `6 / 4` | **Backpack ONLY.** With Scout: `4 / 4`. |
-| **Mire / Mud** | `12 / 6` | **Permanent (never becomes Worn Trail).** Cart pays `2×` (`24 Stam`, or `15` w/ Vanguard) & `-8 Wheel Integrity`. |
-| **Spore Fog** | `10 / 6` | **Permanent.** `40%` `Blighted` (`10%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
-| **River** | `8 / 5` | Refill `1 Clean Waterskin` free with Filter Kettle (1×/tile/day). |
-| **War Salvage** | `8 / 5` | One-time loot cache: Silver, Timber, or `[Broken] War-Relic`. |
+| **Forest** | `3 / 2` | Standard tile. Converts permanently into **Worn Trail** after **2 passes**. |
+| **Worn Trail** | `2 / 1` | Permanent highway created ONLY from traversed Forest tiles. |
+| **Narrow Roots** | `2 / 1` | **Backpack ONLY.** With Scout: `1 / 1`. |
+| **Mire / Mud** | `5 / 3` | **Permanent (never becomes Worn Trail).** Cart pays `9 Stam` (`6 Stam` w/ Vanguard) & `-4 Wheel Integrity`. |
+| **Spore Fog** | `4 / 2` | **Permanent.** `40%` `Blighted` (`10%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
+| **River (Non-Bridge)** | **Impassable** | Continuous east-west waterway. Filter Kettle refills work on any `river_bridge` tile OR any tile orthogonally adjacent to a `River` tile (1×/tile/day). |
+| **River Bridge** | `3 / 2` | Wooden bridge spanning continuous River water (`2–3` crossings per river). |
+| **War Salvage** | `3 / 2` | One-time loot cache: Silver, Timber, or `[Broken] War-Relic`. |
 
 ### 5.2 Enemy Roster (7 Regular + 1 Boss)
 *(Standard encounters: 2–3 enemies by zone; Boss spawns with `1 Ash-Engine Hound`).*
