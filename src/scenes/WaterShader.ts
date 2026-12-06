@@ -14,13 +14,15 @@ export function createBeerLambertWater(
   fogColorHex: number,
   fogDensity: number
 ): RiverWaterObject {
-  // Build two contoured river strips covering River 1 (z ~ 150) & River 2 (z ~ 88) cleanly
+  // River 1 (~z=272) & River 2 (~z=170) extending into 80m vista skirt at 1.0m resolution
   const bands: Array<[number, number]> = [
-    [138, 162],
-    [76, 100],
+    [258, 286],
+    [156, 184],
   ];
-  const step = 0.5;
-  const xCount = Math.floor((WORLD_WIDTH - 4) / step) + 1;
+  const xMin = -65;
+  const xMax = WORLD_WIDTH + 65;
+  const step = 1.0;
+  const xCount = Math.floor((xMax - xMin) / step) + 1;
 
   const positions: number[] = [];
   const depths: number[] = [];
@@ -33,7 +35,7 @@ export function createBeerLambertWater(
     for (let iz = 0; iz < zCount; iz++) {
       const z = zMin + iz * step;
       for (let ix = 0; ix < xCount; ix++) {
-        const x = 2 + ix * step;
+        const x = xMin + ix * step;
         const groundY = map.getHeight(x, z);
         const depth = Math.max(0, WATER_LEVEL - groundY);
 
@@ -126,7 +128,7 @@ export function createBeerLambertWater(
         vec3 deepCol = vec3(0.06, 0.17, 0.23);
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        // Rotated dual-wave surface ripples (avoids axis-aligned polka-dot grid) + Fresnel sky reflection
+        // Rotated dual-wave surface ripples + Fresnel sky reflection
         float u1 = vWorldPos.x * 0.86 + vWorldPos.z * 0.51;
         float u2 = -vWorldPos.x * 0.38 + vWorldPos.z * 0.92;
         float r1 = sin(u1 * 1.35 + uTime * 1.65 + sin(u2 * 0.75) * 0.6);
@@ -141,20 +143,17 @@ export function createBeerLambertWater(
         vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.62, 0.0, 0.58));
         waterCol += vec3(0.045, 0.08, 0.10) * smoothstep(0.52, 0.94, ripple);
 
-        // Soft foam shoreline glint at very shallow edge
         float edgeFoam = (1.0 - smoothstep(0.0, 0.14, vDepth)) * 0.16;
         waterCol = mix(waterCol, vec3(0.55, 0.64, 0.66), edgeFoam);
-
-        // Under-bridge shadow occlusion
         waterCol *= mix(1.0, 0.34, clamp(vBridgeShade, 0.0, 1.0));
 
-        // Match scene Exp2 twilight fog
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);
         waterCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-        // Identical 3-tier world-space Fog-of-War darkening
-        float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)}), 0.0, 1.0)).r;
+        // Synchronized 260x380 Fog-of-War UV + 65m horizon fade
+        vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
+        float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
         float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.08, distance(vWorldPos.xz, uPartyPos));
         vec3 fowUnexploredCol = vec3(0.027, 0.043, 0.078);
         vec3 fowExploredCol = vec3(0.085, 0.125, 0.205);
@@ -162,6 +161,10 @@ export function createBeerLambertWater(
         vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
         vec3 fowShroud = mix(waterCol * 0.10, fowUnexploredCol, 0.72);
         vec3 finalCol = mix(fowShroud, fowRevealed, smoothstep(0.04, 0.88, fowExplored));
+
+        float outDist = length(max(vec2(0.0), max(vec2(0.0) - vWorldPos.xz, vWorldPos.xz - worldSize)));
+        float edgeFade = smoothstep(0.0, 65.0, outDist);
+        finalCol = mix(finalCol, uFogColor, edgeFade);
 
         float alpha = mix(0.94, 0.62, absorb);
         gl_FragColor = vec4(finalCol, alpha);

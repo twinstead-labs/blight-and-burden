@@ -1,27 +1,43 @@
 import { createNoise2D } from 'simplex-noise';
 import type { TerrainType, TransportTier } from '../data/terrain.ts';
 
-export const WORLD_WIDTH = 160; // x in [0, 160] meters
-export const WORLD_DEPTH = 220; // z in [0, 220] meters, North = -Z
+export const WORLD_WIDTH = 260; // Playable x in [0, 260] meters
+export const WORLD_DEPTH = 380; // Playable z in [0, 380] meters, North = -Z
+export const SKIRT_SIZE = 80; // Endless Horizon Vista Skirt on all 4 sides
+export const TERRAIN_WIDTH = WORLD_WIDTH + SKIRT_SIZE * 2; // 420m (-80..340)
+export const TERRAIN_DEPTH = WORLD_DEPTH + SKIRT_SIZE * 2; // 540m (-80..460)
+
+export const NAV_CELL_SIZE = 2; // 2m resolution -> 130x190 = 24,700 cells
+export const NAV_COLS = WORLD_WIDTH / NAV_CELL_SIZE; // 130
+export const NAV_ROWS = WORLD_DEPTH / NAV_CELL_SIZE; // 190
+
 export const WATER_LEVEL = -0.35;
 
 export const ASHENFORD_BOUNDS = {
-  minX: 62,
-  maxX: 98,
-  minZ: 184,
-  maxZ: 210,
+  minX: 102,
+  maxX: 158,
+  minZ: 322,
+  maxZ: 364,
 } as const;
 
-export const GATE_POS = { x: 80, z: 184 } as const;
-export const START_POS = { x: 80, z: 178 } as const;
-export const WAYSTATION_1_POS = { x: 80, z: 126 } as const;
-export const WAYSTATION_2_POS = { x: 80, z: 64 } as const;
-export const BOSS_CRATER_POS = { x: 80, z: 22 } as const;
+export const GATE_POS = { x: 130, z: 322 } as const;
+export const START_POS = { x: 130, z: 314 } as const;
+export const WAYSTATION_1_POS = { x: 130, z: 236 } as const;
+export const CHOKEPOINT_1_POS = { x: 130, z: 222 } as const;
+export const WAYSTATION_2_POS = { x: 130, z: 132 } as const;
+export const CHOKEPOINT_2_POS = { x: 130, z: 118 } as const;
+export const BOSS_CRATER_POS = { x: 130, z: 32 } as const;
+export const CHOKEPOINT_HALF_WIDTH = 5;
 
-export const ZONE_1_MIN_Z = 120;
-export const ZONE_2_MIN_Z = 56;
+export const ZONE_1_MIN_Z = 222;
+export const ZONE_2_MIN_Z = 118;
 
 export type ZoneId = 1 | 2 | 3;
+
+export interface GatekeeperFlags {
+  z1: boolean;
+  z2: boolean;
+}
 
 export function zoneForWorldZ(z: number): ZoneId {
   if (z >= ZONE_1_MIN_Z) return 1;
@@ -88,7 +104,10 @@ export interface WildlifeSpawnDef {
 export interface MonsterSpawnDef {
   id: string;
   name: string;
+  displayLabel: string;
   zone: ZoneId;
+  tier: 1 | 2 | 3;
+  isGatekeeper?: 'z1' | 'z2';
   kind: 'boar' | 'hound' | 'puffcap' | 'stalker' | 'leech' | 'pikeman' | 'ash_hound' | 'boss';
   isBoss: boolean;
   homeX: number;
@@ -137,11 +156,12 @@ function distToSegmentSq(px: number, pz: number, ax: number, az: number, bx: num
 }
 
 export class WorldMap {
-  public readonly solidGrid = new Uint8Array(WORLD_WIDTH * WORLD_DEPTH);
-  public readonly terrainGrid: TerrainType[] = new Array(WORLD_WIDTH * WORLD_DEPTH);
+  public readonly solidGrid = new Uint8Array(NAV_COLS * NAV_ROWS);
+  public readonly terrainGrid: TerrainType[] = new Array(NAV_COLS * NAV_ROWS);
   public readonly bridges: RiverBridgeDef[] = [];
   public readonly pois: PoiDef[] = [];
   public readonly trees: TreeSpawnDef[] = [];
+  public readonly vistaTrees: TreeSpawnDef[] = [];
   public readonly props: PropSpawnDef[] = [];
   public readonly salvageCaches: SalvageCacheDef[] = [];
   public readonly patrols: MonsterSpawnDef[] = [];
@@ -167,39 +187,59 @@ export class WorldMap {
   }
 
   public roadCenterX(z: number): number {
-    if (z >= ASHENFORD_BOUNDS.minZ - 2) return 80;
+    if (z >= ASHENFORD_BOUNDS.minZ - 4) return 130;
     const anchorPull =
-      Math.exp(-Math.pow((z - START_POS.z) / 9, 2)) +
-      Math.exp(-Math.pow((z - WAYSTATION_1_POS.z) / 10, 2)) +
-      Math.exp(-Math.pow((z - WAYSTATION_2_POS.z) / 10, 2)) +
-      Math.exp(-Math.pow((z - BOSS_CRATER_POS.z) / 11, 2));
-    const pull = clamp(1 - anchorPull * 0.92, 0.05, 1);
+      Math.exp(-Math.pow((z - START_POS.z) / 10, 2)) +
+      Math.exp(-Math.pow((z - WAYSTATION_1_POS.z) / 11, 2)) +
+      Math.exp(-Math.pow((z - CHOKEPOINT_1_POS.z) / 9, 2)) +
+      Math.exp(-Math.pow((z - WAYSTATION_2_POS.z) / 11, 2)) +
+      Math.exp(-Math.pow((z - CHOKEPOINT_2_POS.z) / 9, 2)) +
+      Math.exp(-Math.pow((z - BOSS_CRATER_POS.z) / 12, 2));
+    const pull = clamp(1 - anchorPull * 0.94, 0.04, 1);
     const wave =
-      Math.sin((184 - z) * 0.058) * 14 +
-      Math.sin((184 - z) * 0.125 + 1.0) * 6 +
-      this.noiseH(0.5, z * 0.025) * 6;
-    return clamp(80 + wave * pull, 34, 126);
+      Math.sin((322 - z) * 0.036) * 22 +
+      Math.sin((322 - z) * 0.078 + 1.1) * 9 +
+      this.noiseH(0.5, z * 0.018) * 9;
+    return clamp(130 + wave * pull, 58, 202);
   }
 
   public river1CenterZ(x: number): number {
-    return 150 + Math.sin(x * 0.062) * 3.8 + this.noiseB(x * 0.028, 1.4) * 2.4;
+    return 272 + Math.sin(x * 0.038) * 5.2 + this.noiseB(x * 0.02, 1.4) * 3.0;
   }
 
   public river2CenterZ(x: number): number {
-    return 88 + Math.cos(x * 0.055 + 0.7) * 4.2 + this.noiseB(x * 0.025, 6.2) * 2.6;
+    return 170 + Math.cos(x * 0.035 + 0.7) * 5.6 + this.noiseB(x * 0.018, 6.2) * 3.2;
+  }
+
+  public ridge1CenterZ(x: number): number {
+    return ZONE_1_MIN_Z + Math.sin(x * 0.045) * 2.2;
+  }
+
+  public ridge2CenterZ(x: number): number {
+    return ZONE_2_MIN_Z + Math.cos(x * 0.042 + 0.5) * 2.2;
+  }
+
+  public isChokepointRidgeAt(x: number, z: number): boolean {
+    if (Math.abs(x - CHOKEPOINT_1_POS.x) > CHOKEPOINT_HALF_WIDTH && Math.abs(z - this.ridge1CenterZ(x)) <= 3.2) {
+      return true;
+    }
+    if (Math.abs(x - CHOKEPOINT_2_POS.x) > CHOKEPOINT_HALF_WIDTH && Math.abs(z - this.ridge2CenterZ(x)) <= 3.2) {
+      return true;
+    }
+    return false;
   }
 
   public riverInfoAt(x: number, z: number): { inRiver: boolean; bankDist: number; depthFactor: number } {
     const r1Z = this.river1CenterZ(x);
     const d1 = Math.abs(z - r1Z);
-    const half1 = 3.2;
+    const half1 = 3.5;
     if (d1 < half1) {
       return { inRiver: true, bankDist: 0, depthFactor: clamp(1 - d1 / half1, 0, 1) };
     }
 
     const r2Z = this.river2CenterZ(x);
     const d2 = Math.abs(z - r2Z);
-    const half2 = 3.4;
+    const half2 = 3.7;
     if (d2 < half2) {
       return { inRiver: true, bankDist: 0, depthFactor: clamp(1 - d2 / half2, 0, 1) };
     }
@@ -217,34 +257,33 @@ export class WorldMap {
   }
 
   public getRoadBlend(x: number, z: number): number {
+    if (x < 4 || x > WORLD_WIDTH - 4 || z < 4 || z > WORLD_DEPTH - 4) return 0;
     let blend = 0;
-    if (z >= BOSS_CRATER_POS.z - 2 && z <= 204) {
+    if (z >= BOSS_CRATER_POS.z - 3 && z <= 354) {
       const dMain = Math.abs(x - this.roadCenterX(z));
-      blend = Math.max(blend, 1 - smoothstep(1.9, 4.1, dMain));
+      blend = Math.max(blend, 1 - smoothstep(2.1, 4.4, dMain));
     }
 
     for (const poi of this.pois) {
       const joinX = this.roadCenterX(poi.spurJoinZ);
       const dSq = distToSegmentSq(x, z, joinX, poi.spurJoinZ, poi.x, poi.z);
       const d = Math.sqrt(dSq);
-      blend = Math.max(blend, (1 - smoothstep(1.3, 2.8, d)) * 0.92);
+      blend = Math.max(blend, (1 - smoothstep(1.4, 3.0, d)) * 0.92);
     }
 
-    // Bridge approach aprons
     for (const b of this.bridges) {
       const dB = Math.hypot(x - b.x, (z - b.z) * 0.45);
-      blend = Math.max(blend, (1 - smoothstep(2.0, 4.5, dB)) * 0.85);
+      blend = Math.max(blend, (1 - smoothstep(2.2, 4.8, dB)) * 0.85);
     }
     return blend;
   }
 
   public getBiomeWeights(x: number, z: number): BiomeWeights {
-    const warp = this.noiseB(x * 0.025, z * 0.025) * 9.0;
+    const warp = this.noiseB(x * 0.018, z * 0.018) * 10.0;
     const wz = z + warp;
 
-    // Smooth 18m biome blend across Z1 -> Z2 -> Z3 (zero straight horizontal cutoffs)
-    const toZ2 = smoothstep(ZONE_1_MIN_Z + 9, ZONE_1_MIN_Z - 9, wz);
-    const toZ3 = smoothstep(ZONE_2_MIN_Z + 9, ZONE_2_MIN_Z - 9, wz);
+    const toZ2 = smoothstep(ZONE_1_MIN_Z + 10, ZONE_1_MIN_Z - 10, wz);
+    const toZ3 = smoothstep(ZONE_2_MIN_Z + 10, ZONE_2_MIN_Z - 10, wz);
 
     const z1 = clamp(1 - toZ2, 0, 1);
     const z3 = clamp(toZ3, 0, 1);
@@ -252,18 +291,19 @@ export class WorldMap {
 
     const road = this.getRoadBlend(x, z);
     const insideFort =
-      x >= ASHENFORD_BOUNDS.minX - 2 &&
-      x <= ASHENFORD_BOUNDS.maxX + 2 &&
-      z >= ASHENFORD_BOUNDS.minZ - 2;
+      x >= ASHENFORD_BOUNDS.minX - 4 &&
+      x <= ASHENFORD_BOUNDS.maxX + 4 &&
+      z >= ASHENFORD_BOUNDS.minZ - 4 &&
+      z <= ASHENFORD_BOUNDS.maxZ + 4;
     const landmarkMask = Math.max(
       insideFort ? 1 : 0,
-      1 - smoothstep(5, 11, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
-      1 - smoothstep(5, 11, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
-      1 - smoothstep(7, 14, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z))
+      1 - smoothstep(6, 12, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
+      1 - smoothstep(6, 12, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
+      1 - smoothstep(8, 16, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z))
     );
 
-    const rawMud = smoothstep(0.36, 0.62, this.noiseH(x * 0.045 + 14, z * 0.045) + z2 * 0.14);
-    const rawSpore = z < 146 ? smoothstep(0.38, 0.64, this.noiseC(x * 0.048 + 31, z * 0.048) + z2 * 0.16) : 0;
+    const rawMud = smoothstep(0.35, 0.62, this.noiseH(x * 0.036 + 14, z * 0.036) + z2 * 0.14);
+    const rawSpore = z < 260 ? smoothstep(0.38, 0.64, this.noiseC(x * 0.04 + 31, z * 0.04) + z2 * 0.16) : 0;
 
     return {
       z1,
@@ -275,46 +315,67 @@ export class WorldMap {
   }
 
   /**
-   * Continuous contoured valley heightfield (m): flat 0.6m fortress plateau, framing hills up to 4.8m, carved rivers below -0.35m.
+   * Seamless 420x540 terrain heightfield: Ashenford plateau (0.6m), contoured valley hills,
+   * steep canyon dividers at z≈222 & z≈118, depressed riverbeds, and 80m Endless Vista Skirt.
    */
   public getHeight(x: number, z: number): number {
-    // 1. Riverbed depression first
     const rInfo = this.riverInfoAt(x, z);
     const r1Z = this.river1CenterZ(x);
     const r2Z = this.river2CenterZ(x);
-    const bankDist = Math.min(Math.abs(z - r1Z) - 3.2, Math.abs(z - r2Z) - 3.4);
+    const bankDist = Math.min(Math.abs(z - r1Z) - 3.5, Math.abs(z - r2Z) - 3.7);
 
     if (rInfo.inRiver) {
       return WATER_LEVEL - 0.18 - rInfo.depthFactor * 1.15;
     }
 
-    // 2. Ashenford flat plateau (0.6m) blending smoothly over 7m skirt outside walls
+    // Playable plateau & hills
     const fxDist = Math.max(ASHENFORD_BOUNDS.minX - x, x - ASHENFORD_BOUNDS.maxX, 0);
     const fzDist = Math.max(ASHENFORD_BOUNDS.minZ - z, z - ASHENFORD_BOUNDS.maxZ, 0);
     const fortDist = Math.hypot(fxDist, fzDist);
-    const fortMask = 1 - smoothstep(0.5, 8.0, fortDist);
+    const fortMask = 1 - smoothstep(0.5, 9.0, fortDist);
 
-    // 3. Undulating valley hills along flanks (0.35m..4.6m)
-    const valleyWall = Math.pow(clamp(Math.abs(x - 80) / 68, 0, 1), 1.65) * 3.4;
+    const valleyWall = Math.pow(clamp(Math.abs(x - 130) / 118, 0, 1), 1.65) * 4.0;
     const ridgeNoise =
-      this.noiseH(x * 0.022, z * 0.022) * 1.15 +
-      this.noiseC(x * 0.052 + 8, z * 0.052) * 0.35;
+      this.noiseH(x * 0.017, z * 0.017) * 1.35 +
+      this.noiseC(x * 0.042 + 8, z * 0.042) * 0.4;
     let hill = 0.55 + valleyWall + Math.max(-0.2, ridgeNoise);
 
-    // Flatten slightly along S-curve road, POI clearings, Waystations, and Boss Crater
+    // Canyon ridges separating Zone 1/2 (z≈222) and Zone 2/3 (z≈118) outside central 10m pass
+    const passDist1 = Math.abs(x - CHOKEPOINT_1_POS.x);
+    const passOpen1 = smoothstep(CHOKEPOINT_HALF_WIDTH - 1, CHOKEPOINT_HALF_WIDTH + 3.5, passDist1);
+    const rd1 = Math.abs(z - this.ridge1CenterZ(x));
+    const ridgeLift1 = (1 - smoothstep(2.2, 6.8, rd1)) * passOpen1 * (5.2 + this.noiseC(x * 0.09, 1.1) * 1.3);
+
+    const passDist2 = Math.abs(x - CHOKEPOINT_2_POS.x);
+    const passOpen2 = smoothstep(CHOKEPOINT_HALF_WIDTH - 1, CHOKEPOINT_HALF_WIDTH + 3.5, passDist2);
+    const rd2 = Math.abs(z - this.ridge2CenterZ(x));
+    const ridgeLift2 = (1 - smoothstep(2.2, 6.8, rd2)) * passOpen2 * (5.4 + this.noiseC(x * 0.09, 4.7) * 1.4);
+
+    hill += ridgeLift1 + ridgeLift2;
+
+    // 80m Endless Horizon Vista Skirt exterior hills & cliffs (y: 3..11m)
+    const outX = Math.max(0, -x, x - WORLD_WIDTH);
+    const outZ = Math.max(0, -z, z - WORLD_DEPTH);
+    const outDist = Math.hypot(outX, outZ);
+    if (outDist > 0) {
+      const ramp = smoothstep(0, 58, outDist);
+      const mountain = 3.2 + Math.max(0, this.noiseH(x * 0.025, z * 0.025) * 4.5 + 3.2);
+      hill = hill * (1 - ramp) + mountain * ramp;
+    }
+
     const roadMask = this.getRoadBlend(x, z);
     const clearingMask = Math.max(
-      roadMask * 0.8,
-      1 - smoothstep(4, 10, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
-      1 - smoothstep(4, 10, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
-      1 - smoothstep(6, 13, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
-      ...this.pois.map((p) => (1 - smoothstep(3, 7, Math.hypot(x - p.x, z - p.z))) * 0.85)
+      roadMask * 0.85,
+      1 - smoothstep(5, 11, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
+      1 - smoothstep(5, 11, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
+      1 - smoothstep(4, 9, Math.hypot(x - CHOKEPOINT_1_POS.x, z - CHOKEPOINT_1_POS.z)),
+      1 - smoothstep(4, 9, Math.hypot(x - CHOKEPOINT_2_POS.x, z - CHOKEPOINT_2_POS.z)),
+      1 - smoothstep(7, 15, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
+      ...this.pois.map((p) => (1 - smoothstep(3.5, 8, Math.hypot(x - p.x, z - p.z))) * 0.88)
     );
-    hill = hill * (1 - clearingMask * 0.68) + 0.42 * (clearingMask * 0.68);
-    // Subtle carved road rut dip
+    hill = hill * (1 - clearingMask * 0.72) + 0.42 * (clearingMask * 0.72);
     hill -= roadMask * 0.14;
 
-    // Gentle slope down to water banks along rivers
     if (bankDist < 5.0) {
       const shoreT = smoothstep(0, 5.0, bankDist);
       hill = (WATER_LEVEL + 0.25) * (1 - shoreT) + hill * shoreT;
@@ -323,15 +384,11 @@ export class WorldMap {
     return 0.6 * fortMask + hill * (1 - fortMask);
   }
 
-  /**
-   * Ground Y including parabolic wooden bridge decks for walking entities.
-   */
   public getWalkHeight(x: number, z: number): number {
     const b = this.bridgeAt(x, z);
     if (b) {
       const t = clamp(1 - Math.abs(z - b.z) / b.halfLength, 0, 1);
-      const arch = Math.sin(t * Math.PI * 0.5);
-      return 0.28 + arch * 0.55;
+      return 0.28 + Math.sin(t * Math.PI * 0.5) * 0.58;
     }
     return this.getHeight(x, z);
   }
@@ -342,9 +399,9 @@ export class WorldMap {
         id: 'poi_watchtower',
         name: 'Ruined Watchtower',
         loreText: 'Logbook fragment: Signal fires along the western ridge failed eighteen winters ago.',
-        x: 42,
-        z: 162,
-        spurJoinZ: 166,
+        x: 62,
+        z: 294,
+        spurJoinZ: 296,
         zone: 1,
         discovered: false,
         kind: 'watchtower',
@@ -353,9 +410,9 @@ export class WorldMap {
         id: 'poi_convoy',
         name: 'Overgrown Supply Convoy',
         loreText: 'Shattered royal wagons—their alchemical salt crates burst long before the moss took hold.',
-        x: 120,
-        z: 138,
-        spurJoinZ: 138,
+        x: 198,
+        z: 254,
+        spurJoinZ: 254,
         zone: 1,
         discovered: false,
         kind: 'convoy',
@@ -364,9 +421,9 @@ export class WorldMap {
         id: 'poi_outpost',
         name: 'Sunken Alchemy Outpost',
         loreText: 'Cracked alembic vats still hum with violet residue seeping north into the mire.',
-        x: 44,
-        z: 78,
-        spurJoinZ: 76,
+        x: 66,
+        z: 152,
+        spurJoinZ: 150,
         zone: 2,
         discovered: false,
         kind: 'outpost',
@@ -375,9 +432,9 @@ export class WorldMap {
         id: 'poi_battery',
         name: 'Shattered Siege Battery',
         loreText: 'Twin siege-boiler hulls split open toward the Ash Scar—their core marched into the crater.',
-        x: 116,
-        z: 38,
-        spurJoinZ: 40,
+        x: 192,
+        z: 62,
+        spurJoinZ: 64,
         zone: 3,
         discovered: false,
         kind: 'battery',
@@ -386,16 +443,16 @@ export class WorldMap {
   }
 
   private buildBridges(): void {
-    const r1X = [42, Math.round(this.roadCenterX(150)), 118];
-    const r2X = [40, Math.round(this.roadCenterX(88)), 120];
+    const r1X = [68, Math.round(this.roadCenterX(272)), 192];
+    const r2X = [64, Math.round(this.roadCenterX(170)), 196];
 
     r1X.forEach((bx, idx) => {
       this.bridges.push({
         id: `r1_b${idx}`,
         x: bx,
         z: this.river1CenterZ(bx),
-        halfWidth: 2.7,
-        halfLength: 5.5,
+        halfWidth: 2.8,
+        halfLength: 5.8,
       });
     });
     r2X.forEach((bx, idx) => {
@@ -403,33 +460,33 @@ export class WorldMap {
         id: `r2_b${idx}`,
         x: bx,
         z: this.river2CenterZ(bx),
-        halfWidth: 2.7,
-        halfLength: 5.7,
+        halfWidth: 2.8,
+        halfLength: 6.0,
       });
     });
   }
 
   private buildVillageColliders(): void {
-    // Colliders for Ashenford buildings inside [62..98, 184..210], leaving clear streets & North Gate open
+    // 56m x 42m Ashenford [102..158, 322..364] leaving broad cobblestone wings & North Gate (130, 322) clear
     this.buildingColliders.push(
-      { minX: 65, maxX: 73, minZ: 189, maxZ: 196 }, // NW Hall / Barracks
-      { minX: 87, maxX: 95, minZ: 189, maxZ: 196 }, // NE Blacksmith Slot
-      { minX: 65, maxX: 72, minZ: 200, maxZ: 207 }, // SW Apothecary Slot
-      { minX: 88, maxX: 95, minZ: 200, maxZ: 207 }, // SE Stables + Livestock Pen
-      { minX: 78.2, maxX: 81.8, minZ: 196.2, maxZ: 199.8 } // Central Stone Well
+      { minX: 106, maxX: 118, minZ: 328, maxZ: 338 }, // NW Hall & Barracks
+      { minX: 142, maxX: 154, minZ: 328, maxZ: 338 }, // NE Blacksmith Wing
+      { minX: 106, maxX: 118, minZ: 348, maxZ: 358 }, // SW Apothecary Wing
+      { minX: 142, maxX: 154, minZ: 348, maxZ: 358 }, // SE Stables & Livestock Pen
+      { minX: 127.6, maxX: 132.4, minZ: 341.6, maxZ: 346.4 } // Central Well Monument
     );
   }
 
   private buildSalvageCaches(): void {
     const items: Array<[string, number, number, string]> = [
-      ['sal_z1_a', 89, 170, 'Wrecked Supply Wagon'],
-      ['sal_z1_b', 49, 160, 'Scout Drop Satchel'],
-      ['sal_z1_c', 112, 134, 'Overturned Escort Chest'],
-      ['sal_z2_a', 48, 104, 'Sunken Alchemy Crate'],
-      ['sal_z2_b', 114, 102, 'Mire Outrider Pack'],
-      ['sal_z2_c', 50, 74, 'Rusted War-Chest'],
-      ['sal_z3_a', 52, 46, 'Ash-Scarred Lockbox'],
-      ['sal_z3_b', 110, 34, 'Siege Caisson Salvage'],
+      ['sal_z1_a', 142, 304, 'Wrecked Supply Wagon'],
+      ['sal_z1_b', 74, 290, 'Scout Drop Satchel'],
+      ['sal_z1_c', 184, 246, 'Overturned Escort Chest'],
+      ['sal_z2_a', 74, 200, 'Sunken Alchemy Crate'],
+      ['sal_z2_b', 188, 196, 'Mire Outrider Pack'],
+      ['sal_z2_c', 78, 146, 'Rusted War-Chest'],
+      ['sal_z3_a', 82, 92, 'Ash-Scarred Lockbox'],
+      ['sal_z3_b', 180, 56, 'Siege Caisson Salvage'],
     ];
     for (const [id, x, z, label] of items) {
       this.salvageCaches.push({ id, x, z, zone: zoneForWorldZ(z), looted: false, label });
@@ -441,22 +498,22 @@ export class WorldMap {
       return 'wall';
     }
 
-    // Ashenford 4-sided Perimeter Walls + Open North Gate
+    // Ashenford 4-sided Perimeter Walls + Open North Gate (127..133)
     const onNorthWall =
-      Math.abs(z - ASHENFORD_BOUNDS.minZ) <= 1.1 &&
+      Math.abs(z - ASHENFORD_BOUNDS.minZ) <= 1.2 &&
       x >= ASHENFORD_BOUNDS.minX - 1 &&
       x <= ASHENFORD_BOUNDS.maxX + 1;
     if (onNorthWall) {
-      return Math.abs(x - GATE_POS.x) <= 2.6 ? 'gate' : 'wall';
+      return Math.abs(x - GATE_POS.x) <= 3.0 ? 'gate' : 'wall';
     }
     const onSouthWall =
-      Math.abs(z - ASHENFORD_BOUNDS.maxZ) <= 1.1 &&
+      Math.abs(z - ASHENFORD_BOUNDS.maxZ) <= 1.2 &&
       x >= ASHENFORD_BOUNDS.minX - 1 &&
       x <= ASHENFORD_BOUNDS.maxX + 1;
     const onSideWalls =
       z >= ASHENFORD_BOUNDS.minZ - 1 &&
       z <= ASHENFORD_BOUNDS.maxZ + 1 &&
-      (Math.abs(x - ASHENFORD_BOUNDS.minX) <= 1.1 || Math.abs(x - ASHENFORD_BOUNDS.maxX) <= 1.1);
+      (Math.abs(x - ASHENFORD_BOUNDS.minX) <= 1.2 || Math.abs(x - ASHENFORD_BOUNDS.maxX) <= 1.2);
     if (onSouthWall || onSideWalls) {
       return 'wall';
     }
@@ -470,19 +527,21 @@ export class WorldMap {
       return 'village';
     }
 
-    if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) <= 5.5) return 'waystation';
-    if (Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) <= 5.5) return 'waystation';
-    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) <= 7.5) return 'crater';
+    if (this.isChokepointRidgeAt(x, z)) return 'wall';
+
+    if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) <= 6.0) return 'waystation';
+    if (Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) <= 6.0) return 'waystation';
+    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) <= 8.5) return 'crater';
 
     for (const poi of this.pois) {
-      if (Math.hypot(x - poi.x, z - poi.z) <= 4.2) return 'poi';
+      if (Math.hypot(x - poi.x, z - poi.z) <= 4.5) return 'poi';
     }
 
     if (this.bridgeAt(x, z)) return 'bridge';
     if (this.riverInfoAt(x, z).inRiver) return 'river';
 
     for (const s of this.salvageCaches) {
-      if (!s.looted && Math.hypot(x - s.x, z - s.z) <= 2.4) return 'salvage';
+      if (!s.looted && Math.hypot(x - s.x, z - s.z) <= 2.6) return 'salvage';
     }
 
     if (this.getRoadBlend(x, z) >= 0.45) return 'road';
@@ -491,34 +550,33 @@ export class WorldMap {
     if (w.mud >= 0.42) return 'mud';
     if (w.spore >= 0.42) return 'spore';
 
-    const rootsNoise = this.noiseC(x * 0.085, z * 0.085);
-    if (z < 168 && rootsNoise > 0.65 && this.getRoadBlend(x, z) < 0.25) {
+    const rootsNoise = this.noiseC(x * 0.075, z * 0.075);
+    if (z < 300 && rootsNoise > 0.65 && this.getRoadBlend(x, z) < 0.25) {
       return 'roots';
     }
     return 'forest';
   }
 
   private buildNavCells(): void {
-    for (let cz = 0; cz < WORLD_DEPTH; cz++) {
-      for (let cx = 0; cx < WORLD_WIDTH; cx++) {
-        const wx = cx + 0.5;
-        const wz = cz + 0.5;
-        const idx = cz * WORLD_WIDTH + cx;
+    for (let cz = 0; cz < NAV_ROWS; cz++) {
+      for (let cx = 0; cx < NAV_COLS; cx++) {
+        const wx = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+        const wz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+        const idx = cz * NAV_COLS + cx;
         const t = this.terrainAt(wx, wz);
         this.terrainGrid[idx] = t;
         this.solidGrid[idx] = t === 'wall' || t === 'river' ? 1 : 0;
       }
     }
 
-    // Mark Ashenford buildings solid
     for (const c of this.buildingColliders) {
-      const x0 = clamp(Math.floor(c.minX), 0, WORLD_WIDTH - 1);
-      const x1 = clamp(Math.floor(c.maxX), 0, WORLD_WIDTH - 1);
-      const z0 = clamp(Math.floor(c.minZ), 0, WORLD_DEPTH - 1);
-      const z1 = clamp(Math.floor(c.maxZ), 0, WORLD_DEPTH - 1);
-      for (let z = z0; z <= z1; z++) {
-        for (let x = x0; x <= x1; x++) {
-          this.solidGrid[z * WORLD_WIDTH + x] = 1;
+      const x0 = clamp(Math.floor(c.minX / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+      const x1 = clamp(Math.floor(c.maxX / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+      const z0 = clamp(Math.floor(c.minZ / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+      const z1 = clamp(Math.floor(c.maxZ / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+      for (let cz = z0; cz <= z1; cz++) {
+        for (let cx = x0; cx <= x1; cx++) {
+          this.solidGrid[cz * NAV_COLS + cx] = 1;
         }
       }
     }
@@ -527,63 +585,70 @@ export class WorldMap {
   private isNearClearingOrRoad(x: number, z: number): boolean {
     if (this.getRoadBlend(x, z) > 0.14) return true;
     if (
-      x >= ASHENFORD_BOUNDS.minX - 4 &&
-      x <= ASHENFORD_BOUNDS.maxX + 4 &&
-      z >= ASHENFORD_BOUNDS.minZ - 5 &&
-      z <= ASHENFORD_BOUNDS.maxZ + 4
+      x >= ASHENFORD_BOUNDS.minX - 5 &&
+      x <= ASHENFORD_BOUNDS.maxX + 5 &&
+      z >= ASHENFORD_BOUNDS.minZ - 6 &&
+      z <= ASHENFORD_BOUNDS.maxZ + 5
     ) {
       return true;
     }
-    if (this.riverInfoAt(x, z).bankDist < 2.2 || this.bridgeAt(x, z)) return true;
-    if (Math.hypot(x - START_POS.x, z - START_POS.z) < 6) return true;
-    if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) < 9) return true;
-    if (Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) < 9) return true;
-    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) < 12) return true;
+    if (this.riverInfoAt(x, z).bankDist < 2.6 || this.bridgeAt(x, z)) return true;
+    if (Math.abs(z - this.ridge1CenterZ(x)) < 5.5 || Math.abs(z - this.ridge2CenterZ(x)) < 5.5) return true;
+    if (Math.hypot(x - START_POS.x, z - START_POS.z) < 7) return true;
+    if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) < 10) return true;
+    if (Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) < 10) return true;
+    if (Math.hypot(x - CHOKEPOINT_1_POS.x, z - CHOKEPOINT_1_POS.z) < 9) return true;
+    if (Math.hypot(x - CHOKEPOINT_2_POS.x, z - CHOKEPOINT_2_POS.z) < 9) return true;
+    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) < 14) return true;
     for (const p of this.pois) {
-      if (Math.hypot(x - p.x, z - p.z) < 7.5) return true;
+      if (Math.hypot(x - p.x, z - p.z) < 8.5) return true;
     }
     for (const s of this.salvageCaches) {
-      if (Math.hypot(x - s.x, z - s.z) < 4) return true;
+      if (Math.hypot(x - s.x, z - s.z) < 4.5) return true;
     }
     return false;
   }
 
   private buildTreesAndProps(): void {
-    const rng = createMulberry32(71042);
+    const rng = createMulberry32(99042);
 
-    // 1. Dense perimeter forest framing border [0..160, 0..220]
-    for (let z = 3; z < WORLD_DEPTH - 2; z += 3.2) {
-      for (let x = 3; x < WORLD_WIDTH - 2; x += 3.2) {
-        const isBorder = x < 8 || x > WORLD_WIDTH - 8 || z < 8 || z > WORLD_DEPTH - 7;
-        if (!isBorder) continue;
-        const px = x + (rng() - 0.5) * 1.4;
-        const pz = z + (rng() - 0.5) * 1.4;
-        const zId = zoneForWorldZ(pz);
+    // 1. Exterior 80m Endless Horizon Vista Skirt trees (castShadow = false, receiveShadow = false)
+    for (let z = -66; z <= WORLD_DEPTH + 66; z += 11.0) {
+      for (let x = -66; x <= WORLD_WIDTH + 66; x += 11.0) {
+        const insidePlayable = x >= 4 && x <= WORLD_WIDTH - 4 && z >= 4 && z <= WORLD_DEPTH - 4;
+        if (insidePlayable) continue;
+        const px = x + (rng() - 0.5) * 4.5;
+        const pz = z + (rng() - 0.5) * 4.5;
+        if (this.riverInfoAt(px, pz).inRiver) continue;
+        const zId = zoneForWorldZ(clamp(pz, 0, WORLD_DEPTH));
         const kind: TreeSpawnDef['kind'] =
-          zId === 3 ? (rng() < 0.7 ? 'dead' : 'oakDark') : zId === 2 ? (rng() < 0.5 ? 'pineTall' : 'oakDark') : rng() < 0.55 ? 'pineTall' : 'forest';
-        this.trees.push({
+          zId === 3 ? (rng() < 0.65 ? 'dead' : 'oakDark') : 'pineTall';
+        this.vistaTrees.push({
           x: px,
-          y: this.getHeight(px, pz) - 0.08,
+          y: this.getHeight(px, pz) - 0.1,
           z: pz,
-          scale: 1.55 + rng() * 0.55,
+          scale: 1.7 + rng() * 0.7,
           yaw: rng() * Math.PI * 2,
           kind,
         });
       }
     }
 
-    // 2. Interior clustered diorama woods (~850-1050 trees across Z1/Z2/Z3)
-    for (let z = 10; z < WORLD_DEPTH - 8; z += 3.1) {
-      for (let x = 10; x < WORLD_WIDTH - 10; x += 3.1) {
-        const px = x + (rng() - 0.5) * 1.9;
-        const pz = z + (rng() - 0.5) * 1.9;
-        if (this.isNearClearingOrRoad(px, pz)) continue;
+    // 2. Dense playable forest perimeter + interior clustered groves
+    for (let z = 6; z < WORLD_DEPTH - 6; z += 5.4) {
+      for (let x = 6; x < WORLD_WIDTH - 6; x += 5.4) {
+        const px = x + (rng() - 0.5) * 2.5;
+        const pz = z + (rng() - 0.5) * 2.5;
+        const isBorder = px < 12 || px > WORLD_WIDTH - 12 || pz < 12 || pz > WORLD_DEPTH - 10;
+
+        if (!isBorder && this.isNearClearingOrRoad(px, pz)) continue;
+        if (this.riverInfoAt(px, pz).inRiver) continue;
 
         const w = this.getBiomeWeights(px, pz);
-        if (w.mud > 0.36) continue;
+        if (!isBorder && w.mud > 0.36) continue;
 
-        const density = this.noiseC(px * 0.055 + 5, pz * 0.055 - 4);
-        if (density > -0.02) {
+        const density = this.noiseC(px * 0.042 + 5, pz * 0.042 - 4);
+        if (isBorder || density > -0.02) {
           let kind: TreeSpawnDef['kind'];
           if (w.z3 > 0.55) {
             kind = rng() < 0.72 ? 'dead' : 'oakDark';
@@ -593,14 +658,14 @@ export class WorldMap {
             const r = rng();
             kind = r < 0.34 ? 'pineTall' : r < 0.64 ? 'pineRound' : r < 0.86 ? 'forest' : 'oak';
           }
-          const cx = clamp(Math.floor(px), 0, WORLD_WIDTH - 1);
-          const cz = clamp(Math.floor(pz), 0, WORLD_DEPTH - 1);
-          this.solidGrid[cz * WORLD_WIDTH + cx] = 1;
+          const cx = clamp(Math.floor(px / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+          const cz = clamp(Math.floor(pz / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+          this.solidGrid[cz * NAV_COLS + cx] = 1;
           this.trees.push({
             x: px,
             y: this.getHeight(px, pz) - 0.08,
             z: pz,
-            scale: 1.35 + rng() * 0.65,
+            scale: 1.45 + rng() * 0.65,
             yaw: rng() * Math.PI * 2,
             kind,
           });
@@ -617,7 +682,7 @@ export class WorldMap {
             x: px,
             y: this.getHeight(px, pz) - 0.05,
             z: pz,
-            scale: pKind === 'mushroom' ? 1.55 : 1.0 + rng() * 0.4,
+            scale: pKind === 'mushroom' ? 1.65 : 1.05 + rng() * 0.4,
             yaw: rng() * Math.PI * 2,
             kind: pKind,
           });
@@ -627,37 +692,56 @@ export class WorldMap {
   }
 
   private buildEntities(): void {
-    const rawPatrols: Array<Omit<MonsterSpawnDef, 'zone'>> = [
-      // Zone 1 (4)
-      { id: 'pat_z1_boar_1', name: 'Blighted Boar', kind: 'boar', isBoss: false, homeX: 69, homeZ: 168, patrolRadius: 5.5, speed: 2.2 },
-      { id: 'pat_z1_boar_2', name: 'Blighted Boar', kind: 'boar', isBoss: false, homeX: 102, homeZ: 162, patrolRadius: 6.0, speed: 2.2 },
-      { id: 'pat_z1_hound_1', name: 'Spore-Hound', kind: 'hound', isBoss: false, homeX: 54, homeZ: 138, patrolRadius: 6.5, speed: 2.9 },
-      { id: 'pat_z1_hound_2', name: 'Spore-Hound', kind: 'hound', isBoss: false, homeX: 108, homeZ: 130, patrolRadius: 6.5, speed: 2.9 },
-      // Zone 2 (5)
-      { id: 'pat_z2_puff_1', name: 'Puffcap Brute', kind: 'puffcap', isBoss: false, homeX: 66, homeZ: 108, patrolRadius: 5.0, speed: 1.9 },
-      { id: 'pat_z2_puff_2', name: 'Puffcap Brute', kind: 'puffcap', isBoss: false, homeX: 98, homeZ: 74, patrolRadius: 5.0, speed: 1.9 },
-      { id: 'pat_z2_stalk_1', name: 'Tendril Stalker', kind: 'stalker', isBoss: false, homeX: 50, homeZ: 96, patrolRadius: 5.5, speed: 2.4 },
-      { id: 'pat_z2_stalk_2', name: 'Tendril Stalker', kind: 'stalker', isBoss: false, homeX: 112, homeZ: 98, patrolRadius: 5.5, speed: 2.4 },
-      { id: 'pat_z2_leech_1', name: 'Mire Leech', kind: 'leech', isBoss: false, homeX: 74, homeZ: 72, patrolRadius: 6.0, speed: 2.6 },
-      // Zone 3 (4)
-      { id: 'pat_z3_pike_1', name: 'Hollow Pikeman', kind: 'pikeman', isBoss: false, homeX: 62, homeZ: 46, patrolRadius: 5.5, speed: 2.1 },
-      { id: 'pat_z3_pike_2', name: 'Hollow Pikeman', kind: 'pikeman', isBoss: false, homeX: 98, homeZ: 42, patrolRadius: 5.5, speed: 2.1 },
-      { id: 'pat_z3_ash_1', name: 'Ash-Engine Hound', kind: 'ash_hound', isBoss: false, homeX: 58, homeZ: 32, patrolRadius: 6.5, speed: 3.1 },
-      { id: 'pat_z3_ash_2', name: 'Ash-Engine Hound', kind: 'ash_hound', isBoss: false, homeX: 102, homeZ: 30, patrolRadius: 6.5, speed: 3.1 },
-      // Boss
-      { id: 'boss_colossus', name: 'The Leaking Colossus', kind: 'boss', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.2, speed: 1.4 },
+    const raw: Array<Omit<MonsterSpawnDef, 'zone'>> = [
+      // Zone 1: 9 Tier 1 Packs (including 2 POI elites)
+      { id: 'pat_z1_1', name: 'Blighted Boar Pack', displayLabel: 'Blighted Boar Pack · Tier 1', tier: 1, kind: 'boar', isBoss: false, homeX: 112, homeZ: 300, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z1_2', name: 'Blighted Boar Pack', displayLabel: 'Blighted Boar Pack · Tier 1', tier: 1, kind: 'boar', isBoss: false, homeX: 158, homeZ: 294, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z1_3', name: 'Spore-Hound Pack', displayLabel: 'Spore-Hound Pack · Tier 1', tier: 1, kind: 'hound', isBoss: false, homeX: 90, homeZ: 282, patrolRadius: 7, speed: 2.9 },
+      { id: 'pat_z1_4', name: 'Spore-Hound Pack', displayLabel: 'Spore-Hound Pack · Tier 1', tier: 1, kind: 'hound', isBoss: false, homeX: 172, homeZ: 260, patrolRadius: 7, speed: 2.9 },
+      { id: 'pat_z1_5', name: 'Blighted Boar Pack', displayLabel: 'Blighted Boar Pack · Tier 1', tier: 1, kind: 'boar', isBoss: false, homeX: 100, homeZ: 248, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z1_6', name: 'Spore-Hound Pack', displayLabel: 'Spore-Hound Pack · Tier 1', tier: 1, kind: 'hound', isBoss: false, homeX: 162, homeZ: 240, patrolRadius: 6.5, speed: 2.9 },
+      { id: 'pat_z1_7', name: 'Feral Timber-Boar', displayLabel: 'Feral Timber-Boar · Tier 1', tier: 1, kind: 'boar', isBoss: false, homeX: 120, homeZ: 256, patrolRadius: 5.5, speed: 2.2 },
+      { id: 'poi_z1_guard_a', name: 'Watchtower Mauler', displayLabel: 'Watchtower Mauler · Elite Tier 1', tier: 1, kind: 'boar', isBoss: false, homeX: 66, homeZ: 292, patrolRadius: 4.5, speed: 2.3 },
+      { id: 'poi_z1_guard_b', name: 'Convoy Pack-Stalker', displayLabel: 'Convoy Pack-Stalker · Elite Tier 1', tier: 1, kind: 'hound', isBoss: false, homeX: 194, homeZ: 254, patrolRadius: 4.5, speed: 3.0 },
+
+      // Chokepoint 1 Gatekeeper (z ≈ 222)
+      { id: 'gk_z1_matriarch', name: 'The Mire-Tusk Matriarch', displayLabel: 'The Mire-Tusk Matriarch · Z1 Gatekeeper', tier: 1, isGatekeeper: 'z1', kind: 'boar', isBoss: true, homeX: 130, homeZ: 225, patrolRadius: 1.5, speed: 1.4 },
+
+      // Zone 2: 8 Tier 2 Packs (including POI elite)
+      { id: 'pat_z2_1', name: 'Puffcap Brute Pack', displayLabel: 'Puffcap Brute Pack · Tier 2', tier: 2, kind: 'puffcap', isBoss: false, homeX: 106, homeZ: 204, patrolRadius: 6, speed: 2.0 },
+      { id: 'pat_z2_2', name: 'Tendril Stalker Pack', displayLabel: 'Tendril Stalker Pack · Tier 2', tier: 2, kind: 'stalker', isBoss: false, homeX: 158, homeZ: 198, patrolRadius: 6, speed: 2.5 },
+      { id: 'pat_z2_3', name: 'Mire Leech Swarm', displayLabel: 'Mire Leech Swarm · Tier 2', tier: 2, kind: 'leech', isBoss: false, homeX: 84, homeZ: 184, patrolRadius: 6.5, speed: 2.7 },
+      { id: 'pat_z2_4', name: 'Tendril Stalker Pack', displayLabel: 'Tendril Stalker Pack · Tier 2', tier: 2, kind: 'stalker', isBoss: false, homeX: 178, homeZ: 182, patrolRadius: 6, speed: 2.5 },
+      { id: 'pat_z2_5', name: 'Puffcap Brute Pack', displayLabel: 'Puffcap Brute Pack · Tier 2', tier: 2, kind: 'puffcap', isBoss: false, homeX: 104, homeZ: 156, patrolRadius: 5.5, speed: 2.0 },
+      { id: 'pat_z2_6', name: 'Mire Leech Swarm', displayLabel: 'Mire Leech Swarm · Tier 2', tier: 2, kind: 'leech', isBoss: false, homeX: 160, homeZ: 148, patrolRadius: 6, speed: 2.7 },
+      { id: 'pat_z2_7', name: 'Blighted Bog-Hound', displayLabel: 'Blighted Bog-Hound · Tier 2', tier: 2, kind: 'hound', isBoss: false, homeX: 118, homeZ: 140, patrolRadius: 6, speed: 3.0 },
+      { id: 'poi_z2_guard', name: 'Outpost Alchem-Guard', displayLabel: 'Outpost Alchem-Guard · Elite Tier 2', tier: 2, kind: 'puffcap', isBoss: false, homeX: 70, homeZ: 152, patrolRadius: 4.5, speed: 2.1 },
+
+      // Chokepoint 2 Gatekeeper (z ≈ 118)
+      { id: 'gk_z2_warden', name: 'The Cinder-Bound Warden', displayLabel: 'The Cinder-Bound Warden · Z2 Gatekeeper', tier: 2, isGatekeeper: 'z2', kind: 'pikeman', isBoss: true, homeX: 130, homeZ: 121, patrolRadius: 1.5, speed: 1.5 },
+
+      // Zone 3: 8 Tier 3 Packs (including POI elite) + Boss
+      { id: 'pat_z3_1', name: 'Hollow Pikeman Squad', displayLabel: 'Hollow Pikeman Squad · Tier 3', tier: 3, kind: 'pikeman', isBoss: false, homeX: 108, homeZ: 100, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z3_2', name: 'Ash-Engine Hound Pack', displayLabel: 'Ash-Engine Hound Pack · Tier 3', tier: 3, kind: 'ash_hound', isBoss: false, homeX: 158, homeZ: 96, patrolRadius: 6.5, speed: 3.1 },
+      { id: 'pat_z3_3', name: 'Hollow Pikeman Squad', displayLabel: 'Hollow Pikeman Squad · Tier 3', tier: 3, kind: 'pikeman', isBoss: false, homeX: 86, homeZ: 82, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z3_4', name: 'Ash-Engine Hound Pack', displayLabel: 'Ash-Engine Hound Pack · Tier 3', tier: 3, kind: 'ash_hound', isBoss: false, homeX: 172, homeZ: 78, patrolRadius: 6.5, speed: 3.1 },
+      { id: 'pat_z3_5', name: 'Hollow Pikeman Squad', displayLabel: 'Hollow Pikeman Squad · Tier 3', tier: 3, kind: 'pikeman', isBoss: false, homeX: 102, homeZ: 60, patrolRadius: 6, speed: 2.2 },
+      { id: 'pat_z3_6', name: 'Ash-Engine Hound Pack', displayLabel: 'Ash-Engine Hound Pack · Tier 3', tier: 3, kind: 'ash_hound', isBoss: false, homeX: 158, homeZ: 54, patrolRadius: 6.5, speed: 3.1 },
+      { id: 'pat_z3_7', name: 'Crater Vanguard Guard', displayLabel: 'Crater Vanguard Guard · Tier 3', tier: 3, kind: 'pikeman', isBoss: false, homeX: 112, homeZ: 44, patrolRadius: 5.5, speed: 2.2 },
+      { id: 'poi_z3_guard', name: 'Siege-Battery Sentinel', displayLabel: 'Siege-Battery Sentinel · Elite Tier 3', tier: 3, kind: 'pikeman', isBoss: false, homeX: 188, homeZ: 62, patrolRadius: 4.5, speed: 2.3 },
+      { id: 'boss_colossus', name: 'The Leaking Colossus', displayLabel: 'The Leaking Colossus · Final Boss', tier: 3, kind: 'boss', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.5, speed: 1.4 },
     ];
 
-    for (const d of rawPatrols) {
+    for (const d of raw) {
       let hx = d.homeX;
       let hz = d.homeZ;
-      if (this.isSolidAt(hx, hz, 0.7)) {
+      if (!d.isGatekeeper && this.isSolidAt(hx, hz, 0.7)) {
         outer: for (let r = 1; r <= 4; r++) {
           for (let dz = -r; dz <= r; dz++) {
             for (let dx = -r; dx <= r; dx++) {
-              if (!this.isSolidAt(d.homeX + dx, d.homeZ + dz, 0.7)) {
-                hx = d.homeX + dx;
-                hz = d.homeZ + dz;
+              if (!this.isSolidAt(d.homeX + dx * 2, d.homeZ + dz * 2, 0.7)) {
+                hx = d.homeX + dx * 2;
+                hz = d.homeZ + dz * 2;
                 break outer;
               }
             }
@@ -667,51 +751,79 @@ export class WorldMap {
       this.patrols.push({ ...d, homeX: hx, homeZ: hz, zone: zoneForWorldZ(hz) });
     }
 
-    // Peaceful Zone 1 Wildlife (Stag & Fox)
+    // 7 Peaceful Z1 Wildlife
     this.wildlife.push(
-      { id: 'wild_stag_1', kind: 'stag', homeX: 54, homeZ: 168, patrolRadius: 5.5, speed: 2.0 },
-      { id: 'wild_stag_2', kind: 'stag', homeX: 112, homeZ: 166, patrolRadius: 5.5, speed: 2.0 },
-      { id: 'wild_fox_1', kind: 'fox', homeX: 60, homeZ: 140, patrolRadius: 4.5, speed: 2.4 },
-      { id: 'wild_fox_2', kind: 'fox', homeX: 104, homeZ: 142, patrolRadius: 4.5, speed: 2.4 }
+      { id: 'wild_stag_1', kind: 'stag', homeX: 82, homeZ: 304, patrolRadius: 6, speed: 2.0 },
+      { id: 'wild_stag_2', kind: 'stag', homeX: 174, homeZ: 298, patrolRadius: 6, speed: 2.0 },
+      { id: 'wild_stag_3', kind: 'stag', homeX: 76, homeZ: 254, patrolRadius: 5.5, speed: 2.0 },
+      { id: 'wild_fox_1', kind: 'fox', homeX: 94, homeZ: 288, patrolRadius: 5, speed: 2.4 },
+      { id: 'wild_fox_2', kind: 'fox', homeX: 162, homeZ: 278, patrolRadius: 5, speed: 2.4 },
+      { id: 'wild_fox_3', kind: 'fox', homeX: 180, homeZ: 238, patrolRadius: 5, speed: 2.4 },
+      { id: 'wild_fox_4', kind: 'fox', homeX: 88, homeZ: 238, patrolRadius: 5, speed: 2.4 }
     );
   }
 
-  public isNavigableCell(cx: number, cz: number, transport: TransportTier): boolean {
-    if (cx < 0 || cx >= WORLD_WIDTH || cz < 0 || cz >= WORLD_DEPTH) return false;
-    const idx = cz * WORLD_WIDTH + cx;
+  public isBarricadeBlocking(x: number, z: number, gatekeepers: GatekeeperFlags): boolean {
+    if (!gatekeepers.z1 && Math.abs(x - CHOKEPOINT_1_POS.x) <= CHOKEPOINT_HALF_WIDTH + 1 && Math.abs(z - CHOKEPOINT_1_POS.z) <= 2.2) {
+      return true;
+    }
+    if (!gatekeepers.z2 && Math.abs(x - CHOKEPOINT_2_POS.x) <= CHOKEPOINT_HALF_WIDTH + 1 && Math.abs(z - CHOKEPOINT_2_POS.z) <= 2.2) {
+      return true;
+    }
+    return false;
+  }
+
+  public isNavigableCell(
+    cx: number,
+    cz: number,
+    transport: TransportTier,
+    gatekeepers: GatekeeperFlags = { z1: false, z2: false }
+  ): boolean {
+    if (cx < 0 || cx >= NAV_COLS || cz < 0 || cz >= NAV_ROWS) return false;
+    const idx = cz * NAV_COLS + cx;
     if (this.solidGrid[idx] === 1) return false;
     if (transport !== 'backpack' && this.terrainGrid[idx] === 'roots') return false;
+    const wx = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+    const wz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+    if (this.isBarricadeBlocking(wx, wz, gatekeepers)) return false;
     return true;
   }
 
-  public isSolidAt(x: number, z: number, radius = 0.65): boolean {
+  public isSolidAt(
+    x: number,
+    z: number,
+    radius = 0.65,
+    gatekeepers: GatekeeperFlags = { z1: false, z2: false }
+  ): boolean {
     const checkPt = (px: number, pz: number): boolean => {
       if (px < 6 || px >= WORLD_WIDTH - 6 || pz < 6 || pz >= WORLD_DEPTH - 6) return true;
-      const cx = Math.floor(px);
-      const cz = Math.floor(pz);
-      if (cx < 0 || cx >= WORLD_WIDTH || cz < 0 || cz >= WORLD_DEPTH) return true;
-      if (this.solidGrid[cz * WORLD_WIDTH + cx] === 1) return true;
+      const cx = Math.floor(px / NAV_CELL_SIZE);
+      const cz = Math.floor(pz / NAV_CELL_SIZE);
+      if (cx < 0 || cx >= NAV_COLS || cz < 0 || cz >= NAV_ROWS) return true;
+      if (this.solidGrid[cz * NAV_COLS + cx] === 1) return true;
 
-      // Exact continuous perimeter walls (closed 4-sided Ashenford except North Gate)
+      if (this.isChokepointRidgeAt(px, pz)) return true;
+      if (this.isBarricadeBlocking(px, pz, gatekeepers)) return true;
+
       if (
         pz >= ASHENFORD_BOUNDS.minZ - 0.8 &&
         pz <= ASHENFORD_BOUNDS.maxZ + 0.8 &&
-        (Math.abs(px - ASHENFORD_BOUNDS.minX) <= 0.75 || Math.abs(px - ASHENFORD_BOUNDS.maxX) <= 0.75)
+        (Math.abs(px - ASHENFORD_BOUNDS.minX) <= 0.8 || Math.abs(px - ASHENFORD_BOUNDS.maxX) <= 0.8)
       ) {
         return true;
       }
       if (
-        Math.abs(pz - ASHENFORD_BOUNDS.maxZ) <= 0.75 &&
+        Math.abs(pz - ASHENFORD_BOUNDS.maxZ) <= 0.8 &&
         px >= ASHENFORD_BOUNDS.minX - 0.8 &&
         px <= ASHENFORD_BOUNDS.maxX + 0.8
       ) {
         return true;
       }
       if (
-        Math.abs(pz - ASHENFORD_BOUNDS.minZ) <= 0.75 &&
+        Math.abs(pz - ASHENFORD_BOUNDS.minZ) <= 0.8 &&
         px >= ASHENFORD_BOUNDS.minX - 0.8 &&
         px <= ASHENFORD_BOUNDS.maxX + 0.8 &&
-        Math.abs(px - GATE_POS.x) > 2.4
+        Math.abs(px - GATE_POS.x) > 2.8
       ) {
         return true;
       }
@@ -735,13 +847,14 @@ export class WorldMap {
     x1: number,
     z1: number,
     transport: TransportTier,
-    clearance = 0.65
+    clearance = 0.65,
+    gatekeepers: GatekeeperFlags = { z1: false, z2: false }
   ): boolean {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.05) return true;
-    const steps = Math.ceil(dist / 0.6);
+    const steps = Math.ceil(dist / 0.8);
     const nx = -dz / dist;
     const nz = dx / dist;
 
@@ -749,7 +862,7 @@ export class WorldMap {
       const t = i / steps;
       const px = x0 + dx * t;
       const pz = z0 + dz * t;
-      if (this.isSolidAt(px, pz, clearance)) return false;
+      if (this.isSolidAt(px, pz, clearance, gatekeepers)) return false;
       if (transport !== 'backpack') {
         if (this.terrainAt(px, pz) === 'roots') return false;
         if (this.terrainAt(px + nx * clearance, pz + nz * clearance) === 'roots') return false;

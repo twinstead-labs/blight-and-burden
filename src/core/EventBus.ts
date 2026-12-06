@@ -9,13 +9,15 @@ export interface WorldHoverPayload {
   terrain: TerrainType;
   terrainLabel: string;
   poiName?: string;
-  patrolName?: string;
+  patrolLabel?: string;
   pathResult: WorldPathResult;
 }
 
 export interface FpsPayload {
   medianFps: number;
   low1Fps: number;
+  calls?: number;
+  triangles?: number;
 }
 
 export interface ToastPayload {

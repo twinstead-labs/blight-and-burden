@@ -218,8 +218,8 @@ export class HudOverlay {
   private showHoverBadge(payload: WorldHoverPayload): void {
     const badge = this.hoverBadgeEl;
     const pr = payload.pathResult;
-    const prefix = payload.patrolName
-      ? `${payload.patrolName} Patrol`
+    const prefix = payload.patrolLabel
+      ? payload.patrolLabel
       : payload.poiName
         ? `${payload.poiName} (POI)`
         : payload.terrainLabel;
@@ -257,7 +257,9 @@ export class HudOverlay {
   }
 
   private updateFps(fps: FpsPayload): void {
-    const label = `${fps.medianFps} FPS`;
+    const dc = fps.calls !== undefined ? ` · ${fps.calls}dc` : '';
+    const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
+    const label = `${fps.medianFps} FPS${dc}${tris}`;
     if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
     this.fpsEl.className = fps.medianFps < 50 ? 'fps-chip warn' : 'fps-chip';
   }

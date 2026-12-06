@@ -1,12 +1,59 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { applyFogOfWar, type FogUniforms } from './FogOfWar.ts';
+
+export function ensureFloat32Attr(geom: THREE.BufferGeometry, name: string): void {
+  const attr = geom.getAttribute(name);
+  if (!attr) return;
+  if (!attr.normalized && attr instanceof THREE.BufferAttribute && attr.array instanceof Float32Array) {
+    return;
+  }
+  const itemSize = attr.itemSize;
+  const out = new Float32Array(attr.count * itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    out[i * itemSize] = attr.getX(i);
+    if (itemSize >= 2) out[i * itemSize + 1] = attr.getY(i);
+    if (itemSize >= 3) out[i * itemSize + 2] = attr.getZ(i);
+    if (itemSize >= 4) out[i * itemSize + 3] = attr.getW(i);
+  }
+  geom.setAttribute(name, new THREE.Float32BufferAttribute(out, itemSize));
+}
+
+function ensureUint16Attr(geom: THREE.BufferGeometry, name: string): void {
+  const attr = geom.getAttribute(name);
+  if (!attr) return;
+  if (!attr.normalized && attr instanceof THREE.BufferAttribute && attr.array instanceof Uint16Array) {
+    return;
+  }
+  const itemSize = attr.itemSize;
+  const out = new Uint16Array(attr.count * itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    out[i * itemSize] = Math.round(attr.getX(i));
+    if (itemSize >= 2) out[i * itemSize + 1] = Math.round(attr.getY(i));
+    if (itemSize >= 3) out[i * itemSize + 2] = Math.round(attr.getZ(i));
+    if (itemSize >= 4) out[i * itemSize + 3] = Math.round(attr.getW(i));
+  }
+  geom.setAttribute(name, new THREE.Uint16BufferAttribute(out, itemSize));
+}
 
 export function prepareMatteMaterials(
   root: THREE.Object3D,
   fogUniforms: FogUniforms,
-  options: { tintHex?: number; tintStrength?: number; keepMetallic?: boolean } = {}
+  options: {
+    tintHex?: number;
+    tintStrength?: number;
+    keepMetallic?: boolean;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+  } = {}
 ): void {
-  const { tintHex, tintStrength = 0.4, keepMetallic = false } = options;
+  const {
+    tintHex,
+    tintStrength = 0.4,
+    keepMetallic = false,
+    castShadow = true,
+    receiveShadow = true,
+  } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
   root.traverse((obj) => {
@@ -30,9 +77,205 @@ export function prepareMatteMaterials(
     });
 
     mesh.material = Array.isArray(mesh.material) ? clonedList : clonedList[0];
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
   });
+}
+
+function computeSkinnedMergeTransform(ref: THREE.SkinnedMesh, cand: THREE.SkinnedMesh): THREE.Matrix4 | null {
+  if (!ref.skeleton || !cand.skeleton) return null;
+  if (ref.skeleton.bones.length !== cand.skeleton.bones.length) return null;
+  for (let i = 0; i < ref.skeleton.bones.length; i++) {
+    if (ref.skeleton.bones[i] !== cand.skeleton.bones[i]) return null;
+  }
+  const len = ref.skeleton.boneInverses.length;
+  if (len === 0 || len !== cand.skeleton.boneInverses.length) return null;
+
+  const T = ref.skeleton.boneInverses[0].clone().invert().multiply(cand.skeleton.boneInverses[0]);
+  const prod = new THREE.Matrix4();
+  for (let k = 0; k < len; k++) {
+    prod.multiplyMatrices(ref.skeleton.boneInverses[k], T);
+    const pe = prod.elements;
+    const ce = cand.skeleton.boneInverses[k].elements;
+    for (let j = 0; j < 16; j++) {
+      if (Math.abs(pe[j] - ce[j]) > 1e-2) return null;
+    }
+  }
+  return ref.bindMatrix.clone().invert().multiply(T).multiply(cand.bindMatrix);
+}
+
+function collapseMultiMaterialUntexturedMesh(mesh: THREE.Mesh): boolean {
+  if (!Array.isArray(mesh.material) || mesh.material.length < 2) return false;
+  const mats = mesh.material;
+  const allUntextured = mats.every((m) => m instanceof THREE.MeshStandardMaterial && !m.map);
+  if (!allUntextured || mesh.geometry.groups.length === 0) return false;
+
+  const srcGroups = mesh.geometry.groups.map((g) => ({ ...g }));
+  const nonIndexed = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+  ensureFloat32Attr(nonIndexed, 'position');
+  ensureFloat32Attr(nonIndexed, 'normal');
+  const posAttr = nonIndexed.getAttribute('position');
+  if (!posAttr) return false;
+
+  const colors = new Float32Array(posAttr.count * 3);
+  colors.fill(1);
+  for (const grp of srcGroups) {
+    const mat = mats[grp.materialIndex ?? 0] as THREE.MeshStandardMaterial | undefined;
+    const c = mat?.color ?? new THREE.Color(0xffffff);
+    const end = Math.min(posAttr.count, grp.start + grp.count);
+    for (let v = grp.start; v < end; v++) {
+      colors[v * 3] = c.r;
+      colors[v * 3 + 1] = c.g;
+      colors[v * 3 + 2] = c.b;
+    }
+  }
+
+  nonIndexed.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  nonIndexed.clearGroups();
+  mesh.geometry = nonIndexed;
+  mesh.material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.08,
+  });
+  return true;
+}
+
+interface SkinnedEntry {
+  mesh: THREE.SkinnedMesh;
+  bakeMatrix: THREE.Matrix4;
+}
+
+function mergeSkinnedGroup(
+  parent: THREE.Object3D,
+  entries: SkinnedEntry[],
+  bakeVertexColors: boolean
+): void {
+  if (entries.length < 2) return;
+  const first = entries[0].mesh;
+
+  const baseAttrs = ['position', 'normal', 'skinIndex', 'skinWeight'];
+  const useUv = !bakeVertexColors && entries.every((e) => Boolean(e.mesh.geometry.getAttribute('uv')));
+  const keepAttrs = new Set<string>(useUv ? [...baseAttrs, 'uv'] : bakeVertexColors ? [...baseAttrs, 'color'] : baseAttrs);
+
+  const geoms: THREE.BufferGeometry[] = [];
+  for (const entry of entries) {
+    const m = entry.mesh;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.clearGroups();
+    ensureFloat32Attr(g, 'position');
+    ensureFloat32Attr(g, 'normal');
+    ensureFloat32Attr(g, 'uv');
+    ensureFloat32Attr(g, 'skinWeight');
+    ensureUint16Attr(g, 'skinIndex');
+    g.applyMatrix4(entry.bakeMatrix);
+    if (bakeVertexColors) {
+      const pos = g.getAttribute('position');
+      const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
+      const c = mat?.color ?? new THREE.Color(0xffffff);
+      const colors = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    }
+    for (const attrName of Object.keys(g.attributes)) {
+      if (!keepAttrs.has(attrName)) g.deleteAttribute(attrName);
+    }
+    geoms.push(g);
+  }
+
+  const mergedGeom = mergeGeometries(geoms, false);
+  if (!mergedGeom) return;
+
+  const outMat = bakeVertexColors
+    ? new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.08,
+      })
+    : Array.isArray(first.material)
+      ? first.material[0]
+      : first.material;
+
+  const merged = new THREE.SkinnedMesh(mergedGeom, outMat);
+  merged.name = first.name;
+  merged.bind(first.skeleton, first.bindMatrix.clone());
+  parent.add(merged);
+  for (const entry of entries) {
+    entry.mesh.removeFromParent();
+  }
+}
+
+/**
+ * Merges multi-part GLB SkinnedMeshes (KayKit 7-10 part humanoids -> 1 draw call via rigid skin-space transform G;
+ * Quaternius multi-material untextured animals -> 1 draw call via vertex colors) prior to SkeletonUtils.clone().
+ */
+export function optimizeSkinnedTemplate(root: THREE.Object3D): void {
+  const byParent = new Map<THREE.Object3D, THREE.SkinnedMesh[]>();
+  root.traverse((obj) => {
+    const sm = obj as THREE.SkinnedMesh;
+    if (sm.isSkinnedMesh && sm.parent) {
+      collapseMultiMaterialUntexturedMesh(sm);
+      let list = byParent.get(sm.parent);
+      if (!list) {
+        list = [];
+        byParent.set(sm.parent, list);
+      }
+      list.push(sm);
+    }
+  });
+
+  for (const [parent, list] of byParent) {
+    if (list.length < 2) continue;
+
+    // Partition into mutually skeleton-compatible clusters storing exact bind-space transforms
+    const clusters: SkinnedEntry[][] = [];
+    for (const sm of list) {
+      let matched = false;
+      for (const c of clusters) {
+        const gMat = computeSkinnedMergeTransform(c[0].mesh, sm);
+        if (gMat) {
+          c.push({ mesh: sm, bakeMatrix: gMat });
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        clusters.push([{ mesh: sm, bakeMatrix: new THREE.Matrix4() }]);
+      }
+    }
+
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue;
+      // Group textured meshes by texture uuid; group all untextured StandardMaterials together
+      const texturedByTex = new Map<string, SkinnedEntry[]>();
+      const untextured: SkinnedEntry[] = [];
+      for (const entry of cluster) {
+        const mat = Array.isArray(entry.mesh.material) ? entry.mesh.material[0] : entry.mesh.material;
+        const std = mat as THREE.MeshStandardMaterial | undefined;
+        if (std?.map) {
+          const key = std.map.uuid;
+          const bucket = texturedByTex.get(key) ?? [];
+          bucket.push(entry);
+          texturedByTex.set(key, bucket);
+        } else if (mat instanceof THREE.MeshStandardMaterial) {
+          untextured.push(entry);
+        }
+      }
+
+      for (const bucket of texturedByTex.values()) {
+        mergeSkinnedGroup(parent, bucket, false);
+      }
+      if (untextured.length >= 2) {
+        mergeSkinnedGroup(parent, untextured, true);
+      }
+    }
+  }
 }
 
 export interface InstancedAssetOptions {
@@ -40,6 +283,55 @@ export interface InstancedAssetOptions {
   receiveShadow?: boolean;
   tintHex?: number;
   tintStrength?: number;
+  frustumCulled?: boolean;
+}
+
+export function extractVertexColoredGeometry(
+  gltfScene: THREE.Object3D,
+  tintHex?: number,
+  tintStrength = 0.35
+): THREE.BufferGeometry | null {
+  gltfScene.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  gltfScene.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry && mesh.material) {
+      meshes.push(mesh);
+    }
+  });
+  if (meshes.length === 0) return null;
+
+  const allUntexturedStd = meshes.every((mesh) => {
+    const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    return srcMat instanceof THREE.MeshStandardMaterial && !srcMat.map;
+  });
+  if (!allUntexturedStd) return null;
+
+  const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
+  const geoms: THREE.BufferGeometry[] = [];
+  for (const mesh of meshes) {
+    const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    g.clearGroups();
+    ensureFloat32Attr(g, 'position');
+    ensureFloat32Attr(g, 'normal');
+    g.applyMatrix4(mesh.matrixWorld);
+    const c = srcMat.color.clone();
+    if (tintColor) c.lerp(tintColor, tintStrength);
+    const pos = g.getAttribute('position');
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    for (const attrName of Object.keys(g.attributes)) {
+      if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'color') g.deleteAttribute(attrName);
+    }
+    geoms.push(g);
+  }
+  return mergeGeometries(geoms, false);
 }
 
 /**
@@ -54,17 +346,54 @@ export function createInstancedAsset(
 ): THREE.InstancedMesh[] {
   if (worldMatrices.length === 0) return [];
 
-  const { castShadow = true, receiveShadow = true, tintHex, tintStrength = 0.35 } = options;
+  const {
+    castShadow = true,
+    receiveShadow = true,
+    tintHex,
+    tintStrength = 0.35,
+    frustumCulled = true,
+  } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
   gltfScene.updateMatrixWorld(true);
+  const meshes: THREE.Mesh[] = [];
+  gltfScene.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.isMesh && mesh.geometry && mesh.material) {
+      meshes.push(mesh);
+    }
+  });
+  if (meshes.length === 0) return [];
+
+  if (meshes.length >= 2) {
+    const mergedGeom = extractVertexColoredGeometry(gltfScene, tintHex, tintStrength);
+    if (mergedGeom) {
+      const mat = applyFogOfWar(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          vertexColors: true,
+          roughness: 0.9,
+          metalness: 0.08,
+        }),
+        fogUniforms
+      );
+      const inst = new THREE.InstancedMesh(mergedGeom, mat, worldMatrices.length);
+      for (let i = 0; i < worldMatrices.length; i++) {
+        inst.setMatrixAt(i, worldMatrices[i]);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.castShadow = castShadow;
+      inst.receiveShadow = receiveShadow;
+      inst.frustumCulled = frustumCulled;
+      return [inst];
+    }
+  }
+
   const result: THREE.InstancedMesh[] = [];
   const combined = new THREE.Matrix4();
 
-  gltfScene.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.geometry || !mesh.material) return;
-
+  for (const mesh of meshes) {
     const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     const mat = srcMat.clone();
     if (mat instanceof THREE.MeshStandardMaterial) {
@@ -82,12 +411,12 @@ export function createInstancedAsset(
       inst.setMatrixAt(i, combined);
     }
     inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
     inst.castShadow = castShadow;
     inst.receiveShadow = receiveShadow;
-    // Prevent premature culling across 160x220 world chunks
-    inst.frustumCulled = false;
+    inst.frustumCulled = frustumCulled;
     result.push(inst);
-  });
+  }
 
   return result;
 }

@@ -1,6 +1,16 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import { computeTerrainRates, COST_UNIT_M, type TransportTier } from '../data/terrain.ts';
-import { WORLD_DEPTH, WORLD_WIDTH, WorldMap } from './WorldMap.ts';
+import {
+  CHOKEPOINT_1_POS,
+  CHOKEPOINT_2_POS,
+  NAV_CELL_SIZE,
+  NAV_COLS,
+  NAV_ROWS,
+  WORLD_DEPTH,
+  WORLD_WIDTH,
+  WorldMap,
+  type GatekeeperFlags,
+} from './WorldMap.ts';
 
 export interface WorldPoint {
   x: number;
@@ -10,6 +20,7 @@ export interface WorldPoint {
 export interface WorldPathResult {
   reachable: boolean;
   blockedReason?: string;
+  redirectedByGatekeeper?: 'z1' | 'z2';
   waypoints: WorldPoint[];
   totalDistanceM: number;
   estimatedStam: number;
@@ -29,15 +40,17 @@ interface SearchNode {
   parentIdx: number;
 }
 
+export const MAX_ASTAR_ITERATIONS = 3500;
+
 const DIRS: ReadonlyArray<{ dx: number; dz: number; dist: number }> = [
-  { dx: 0, dz: -1, dist: 1 },
-  { dx: 1, dz: 0, dist: 1 },
-  { dx: 0, dz: 1, dist: 1 },
-  { dx: -1, dz: 0, dist: 1 },
-  { dx: 1, dz: -1, dist: Math.SQRT2 },
-  { dx: 1, dz: 1, dist: Math.SQRT2 },
-  { dx: -1, dz: 1, dist: Math.SQRT2 },
-  { dx: -1, dz: -1, dist: Math.SQRT2 },
+  { dx: 0, dz: -1, dist: NAV_CELL_SIZE },
+  { dx: 1, dz: 0, dist: NAV_CELL_SIZE },
+  { dx: 0, dz: 1, dist: NAV_CELL_SIZE },
+  { dx: -1, dz: 0, dist: NAV_CELL_SIZE },
+  { dx: 1, dz: -1, dist: NAV_CELL_SIZE * Math.SQRT2 },
+  { dx: 1, dz: 1, dist: NAV_CELL_SIZE * Math.SQRT2 },
+  { dx: -1, dz: 1, dist: NAV_CELL_SIZE * Math.SQRT2 },
+  { dx: -1, dz: -1, dist: NAV_CELL_SIZE * Math.SQRT2 },
 ];
 
 export function findWorldPath(
@@ -45,7 +58,8 @@ export function findWorldPath(
   start: WorldPoint,
   goal: WorldPoint,
   transport: TransportTier,
-  partyClasses: readonly SpecialistId[]
+  partyClasses: readonly SpecialistId[],
+  gatekeepers: GatekeeperFlags = { z1: false, z2: false }
 ): WorldPathResult {
   const fail = (reason: string): WorldPathResult => ({
     reachable: false,
@@ -57,23 +71,39 @@ export function findWorldPath(
     estimatedWheelDelta: 0,
   });
 
-  const goalTerrain = map.terrainAt(goal.x, goal.z);
+  // Locked-Zone Early-Out: redirect clicks north of a locked Chokepoint to its open staging apron
+  let effectiveGoal: WorldPoint = {
+    x: Math.max(2, Math.min(WORLD_WIDTH - 2, goal.x)),
+    z: Math.max(2, Math.min(WORLD_DEPTH - 2, goal.z)),
+  };
+  let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
+
+  if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
+    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 7 };
+    redirectedByGatekeeper = 'z1';
+  } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
+    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 7 };
+    redirectedByGatekeeper = 'z2';
+  }
+
+  const goalTerrain = map.terrainAt(effectiveGoal.x, effectiveGoal.z);
   const goalRate = computeTerrainRates(goalTerrain, transport, partyClasses);
-  if (!goalRate.allowed || map.isSolidAt(goal.x, goal.z, 0.25)) {
+  if (!goalRate.allowed || map.isSolidAt(effectiveGoal.x, effectiveGoal.z, 0.25, gatekeepers)) {
     return fail(goalRate.reason ?? 'Blocked');
   }
 
   // Straight LOS fast-path
-  if (map.hasLineOfSight(start.x, start.z, goal.x, goal.z, transport, 0.65)) {
-    const dist = Math.hypot(goal.x - start.x, goal.z - start.z);
+  if (map.hasLineOfSight(start.x, start.z, effectiveGoal.x, effectiveGoal.z, transport, 0.65, gatekeepers)) {
+    const dist = Math.hypot(effectiveGoal.x - start.x, effectiveGoal.z - start.z);
     const midRate = computeTerrainRates(
-      map.terrainAt((start.x + goal.x) * 0.5, (start.z + goal.z) * 0.5),
+      map.terrainAt((start.x + effectiveGoal.x) * 0.5, (start.z + effectiveGoal.z) * 0.5),
       transport,
       partyClasses
     );
     return {
       reachable: true,
-      waypoints: [{ x: goal.x, z: goal.z }],
+      redirectedByGatekeeper,
+      waypoints: [{ x: effectiveGoal.x, z: effectiveGoal.z }],
       totalDistanceM: dist,
       estimatedStam: (((midRate.stamPer20M + goalRate.stamPer20M) * 0.5) * dist) / COST_UNIT_M,
       estimatedSust: (((midRate.sustPer20M + goalRate.sustPer20M) * 0.5) * dist) / COST_UNIT_M,
@@ -81,24 +111,25 @@ export function findWorldPath(
     };
   }
 
-  const startCx = Math.max(0, Math.min(WORLD_WIDTH - 1, Math.floor(start.x)));
-  const startCz = Math.max(0, Math.min(WORLD_DEPTH - 1, Math.floor(start.z)));
-  const goalCx = Math.max(0, Math.min(WORLD_WIDTH - 1, Math.floor(goal.x)));
-  const goalCz = Math.max(0, Math.min(WORLD_DEPTH - 1, Math.floor(goal.z)));
+  const startCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(start.x / NAV_CELL_SIZE)));
+  const startCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(start.z / NAV_CELL_SIZE)));
+  const goalCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(effectiveGoal.x / NAV_CELL_SIZE)));
+  const goalCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(effectiveGoal.z / NAV_CELL_SIZE)));
 
-  if (!map.isNavigableCell(goalCx, goalCz, transport)) {
+  if (!map.isNavigableCell(goalCx, goalCz, transport, gatekeepers)) {
     return fail(goalRate.reason ?? 'Blocked');
   }
 
-  const totalCells = WORLD_WIDTH * WORLD_DEPTH;
+  const totalCells = NAV_COLS * NAV_ROWS;
   const gScore = new Float32Array(totalCells).fill(Infinity);
   const closed = new Uint8Array(totalCells);
   const nodes = new Array<SearchNode | undefined>(totalCells);
   const openSet: number[] = [];
 
-  const heuristic = (cx: number, cz: number): number => Math.hypot(cx - goalCx, cz - goalCz) * 0.8;
+  const heuristic = (cx: number, cz: number): number =>
+    Math.hypot(cx - goalCx, cz - goalCz) * NAV_CELL_SIZE * 1.1;
 
-  const startIdx = startCz * WORLD_WIDTH + startCx;
+  const startIdx = startCz * NAV_COLS + startCx;
   gScore[startIdx] = 0;
   nodes[startIdx] = {
     cx: startCx,
@@ -113,10 +144,13 @@ export function findWorldPath(
   };
   openSet.push(startIdx);
 
-  const goalIdx = goalCz * WORLD_WIDTH + goalCx;
+  const goalIdx = goalCz * NAV_COLS + goalCx;
   let reachedIdx = -1;
+  let iterations = 0;
 
-  while (openSet.length > 0) {
+  while (openSet.length > 0 && iterations < MAX_ASTAR_ITERATIONS) {
+    iterations++;
+
     let bestPos = 0;
     let bestF = nodes[openSet[0]]!.f;
     for (let i = 1; i < openSet.length; i++) {
@@ -143,14 +177,14 @@ export function findWorldPath(
     for (const dir of DIRS) {
       const ncx = cur.cx + dir.dx;
       const ncz = cur.cz + dir.dz;
-      if (!map.isNavigableCell(ncx, ncz, transport)) continue;
+      if (!map.isNavigableCell(ncx, ncz, transport, gatekeepers)) continue;
 
       if (dir.dx !== 0 && dir.dz !== 0) {
-        if (!map.isNavigableCell(cur.cx + dir.dx, cur.cz, transport)) continue;
-        if (!map.isNavigableCell(cur.cx, cur.cz + dir.dz, transport)) continue;
+        if (!map.isNavigableCell(cur.cx + dir.dx, cur.cz, transport, gatekeepers)) continue;
+        if (!map.isNavigableCell(cur.cx, cur.cz + dir.dz, transport, gatekeepers)) continue;
       }
 
-      const nIdx = ncz * WORLD_WIDTH + ncx;
+      const nIdx = ncz * NAV_COLS + ncx;
       if (closed[nIdx]) continue;
 
       const t = map.terrainGrid[nIdx];
@@ -179,18 +213,23 @@ export function findWorldPath(
     }
   }
 
-  if (reachedIdx === -1) return fail('No clear route');
+  if (reachedIdx === -1) {
+    return fail(iterations >= MAX_ASTAR_ITERATIONS ? 'Route too far or blocked' : 'No clear route');
+  }
 
   const endNode = nodes[reachedIdx]!;
   const rawPoints: WorldPoint[] = [];
   let cursor: SearchNode | undefined = endNode;
   while (cursor && cursor.parentIdx !== -1) {
-    rawPoints.push({ x: cursor.cx + 0.5, z: cursor.cz + 0.5 });
+    rawPoints.push({
+      x: cursor.cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5,
+      z: cursor.cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5,
+    });
     cursor = nodes[cursor.parentIdx];
   }
   rawPoints.reverse();
-  if (rawPoints.length > 0) rawPoints[rawPoints.length - 1] = { x: goal.x, z: goal.z };
-  else rawPoints.push({ x: goal.x, z: goal.z });
+  if (rawPoints.length > 0) rawPoints[rawPoints.length - 1] = { x: effectiveGoal.x, z: effectiveGoal.z };
+  else rawPoints.push({ x: effectiveGoal.x, z: effectiveGoal.z });
 
   const smoothed: WorldPoint[] = [];
   let anchor: WorldPoint = { x: start.x, z: start.z };
@@ -198,7 +237,7 @@ export function findWorldPath(
   while (i < rawPoints.length) {
     let farthest = i;
     for (let j = rawPoints.length - 1; j > i; j--) {
-      if (map.hasLineOfSight(anchor.x, anchor.z, rawPoints[j].x, rawPoints[j].z, transport, 0.65)) {
+      if (map.hasLineOfSight(anchor.x, anchor.z, rawPoints[j].x, rawPoints[j].z, transport, 0.65, gatekeepers)) {
         farthest = j;
         break;
       }
@@ -210,6 +249,7 @@ export function findWorldPath(
 
   return {
     reachable: true,
+    redirectedByGatekeeper,
     waypoints: smoothed,
     totalDistanceM: endNode.dist,
     estimatedStam: endNode.stam,

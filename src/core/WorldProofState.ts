@@ -18,10 +18,11 @@ import {
   START_POS,
   WorldMap,
   zoneForWorldZ,
+  type GatekeeperFlags,
   type ZoneId,
 } from './WorldMap.ts';
 
-export { ASHENFORD_BOUNDS, GATE_POS, START_POS, WorldMap, zoneForWorldZ, type ZoneId };
+export { ASHENFORD_BOUNDS, GATE_POS, START_POS, WorldMap, zoneForWorldZ, type GatekeeperFlags, type ZoneId };
 
 export interface CrewMember {
   id: SpecialistId;
@@ -80,6 +81,7 @@ export class WorldProofState {
   public wheelIntegrity = 100;
   public muleCalmness = 100;
   public totalDistanceM = 0;
+  public gatekeepersDefeated: GatekeeperFlags = { z1: false, z2: false };
   public muted = readPersistedMute();
   public isModalOpen = false;
   public readonly party: CrewMember[];
@@ -210,7 +212,7 @@ export class WorldProofState {
     }
 
     for (const cache of this.map.salvageCaches) {
-      if (!cache.looted && Math.hypot(newX - cache.x, newZ - cache.z) <= 2.4) {
+      if (!cache.looted && Math.hypot(newX - cache.x, newZ - cache.z) <= 2.6) {
         cache.looted = true;
         this.silver += 12;
         lootedSalvageId = cache.id;
@@ -221,7 +223,7 @@ export class WorldProofState {
 
     if (!toast) {
       for (const poi of this.map.pois) {
-        if (!poi.discovered && Math.hypot(newX - poi.x, newZ - poi.z) <= 4.4) {
+        if (!poi.discovered && Math.hypot(newX - poi.x, newZ - poi.z) <= 4.6) {
           poi.discovered = true;
           toast = { text: `${poi.name} — ${poi.loreText}`, tone: 'amber' };
           break;
@@ -230,7 +232,7 @@ export class WorldProofState {
     }
 
     if (!toast && terrain === 'waystation') {
-      const wsKey = newZ > 95 ? 'ws1' : 'ws2';
+      const wsKey = newZ > 180 ? 'ws1' : 'ws2';
       if (!this.visitedWaystations.has(wsKey)) {
         this.visitedWaystations.add(wsKey);
         toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };
@@ -245,6 +247,16 @@ export class WorldProofState {
     }
 
     return { moved: true, distanceM: dist, terrain, toast, lootedSalvageId };
+  }
+
+  public toggleGatekeepersDebug(): void {
+    const next = !(this.gatekeepersDefeated.z1 && this.gatekeepersDefeated.z2);
+    this.gatekeepersDefeated = { z1: next, z2: next };
+    EventBus.emit('toast:show', {
+      text: next ? '[Dev] Gatekeeper barricades OPENED across Z1/Z2/Z3' : '[Dev] Gatekeeper barricades LOCKED',
+      tone: 'amber',
+    });
+    EventBus.emit('state:changed', undefined);
   }
 
   public cycleTransport(): void {

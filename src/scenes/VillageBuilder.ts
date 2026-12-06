@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ASHENFORD_BOUNDS, GATE_POS, WorldMap } from '../core/WorldMap.ts';
 import { applyFogOfWar, type FogUniforms } from './FogOfWar.ts';
-import { createInstancedAsset, prepareMatteMaterials } from './InstancedHelper.ts';
+import { createInstancedAsset, ensureFloat32Attr, prepareMatteMaterials } from './InstancedHelper.ts';
 
 export type VillageFacilityId = 'blacksmith' | 'apothecary' | 'stables' | 'wall';
 export type UpgradeStage = 'ruin' | 'lv1' | 'lv2';
@@ -12,22 +13,20 @@ export interface VillageSlotHandle {
   setStage: (next: UpgradeStage) => void;
 }
 
+export interface LivestockAnimUnit {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer;
+}
+
 export interface VillageBuildResult {
   group: THREE.Group;
   slots: Record<VillageFacilityId, VillageSlotHandle>;
   lightAnchors: THREE.Vector3[];
-  animMixers: THREE.AnimationMixer[];
+  livestockUnits: LivestockAnimUnit[];
 }
 
 export interface VillageAssetBank {
   wallWood: THREE.Object3D;
-  wallStone: THREE.Object3D;
-  wallDoor: THREE.Object3D;
-  wallWindow: THREE.Object3D;
-  wallBroken: THREE.Object3D;
-  roofGable: THREE.Object3D;
-  roofHigh: THREE.Object3D;
-  chimney: THREE.Object3D;
   stallRed: THREE.Object3D;
   stallGreen: THREE.Object3D;
   fountain: THREE.Object3D;
@@ -43,21 +42,10 @@ export interface VillageAssetBank {
   horseGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
 }
 
-function measureUnitMatrix(obj: THREE.Object3D): { offsetX: number; offsetZ: number; minY: number; sizeX: number; sizeY: number; sizeZ: number } {
+function measureUnitMinY(obj: THREE.Object3D): number {
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
-  const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
-  return {
-    offsetX: -center.x,
-    offsetZ: -center.z,
-    minY: box.min.y,
-    sizeX: Math.max(0.05, size.x),
-    sizeY: Math.max(0.05, size.y),
-    sizeZ: Math.max(0.05, size.z),
-  };
+  return box.min.y;
 }
 
 export function buildAshenfordFortress(
@@ -68,118 +56,149 @@ export function buildAshenfordFortress(
 ): VillageBuildResult {
   const group = new THREE.Group();
   const lightAnchors: THREE.Vector3[] = [];
-  const animMixers: THREE.AnimationMixer[] = [];
+  const livestockUnits: LivestockAnimUnit[] = [];
   const plateauY = 0.6;
-
-  // Cobblestone plaza pavers inside Ashenford
-  const plazaMat = applyFogOfWar(
-    new THREE.MeshStandardMaterial({ color: 0x4b4a46, roughness: 0.94, metalness: 0.05 }),
-    fogUniforms
-  );
-  const plazaSlab = new THREE.Mesh(new THREE.BoxGeometry(24, 0.08, 22), plazaMat);
-  plazaSlab.position.set(80, plateauY + 0.02, 197);
-  plazaSlab.receiveShadow = true;
-  group.add(plazaSlab);
-
-  // 1. Closed 4-Sided Palisade Perimeter (x: 62..98, z: 184..210) with open North Gate (x ~ 80, z = 184)
-  const wallBox = measureUnitMatrix(assets.wallWood);
-  const segMatrices: THREE.Matrix4[] = [];
   const dummy = new THREE.Object3D();
 
-  // Horizontal North & South walls
+  // 1. Cobblestone Courtyard Cross-Walkways merged into 1 single draw call
+  const cobbleMat = applyFogOfWar(
+    new THREE.MeshStandardMaterial({ color: 0x52504c, roughness: 0.94, metalness: 0.05 }),
+    fogUniforms
+  );
+  const nsWalkGeo = new THREE.BoxGeometry(8, 0.07, 38).translate(130, plateauY + 0.02, 343);
+  const ewWalkGeo = new THREE.BoxGeometry(44, 0.07, 7).translate(130, plateauY + 0.02, 344);
+  const plazaGeo = new THREE.CylinderGeometry(7.2, 7.2, 0.08, 12).translate(130, plateauY + 0.025, 344);
+  const cobbleMerged = mergeGeometries([nsWalkGeo, ewWalkGeo, plazaGeo], false);
+  const cobbleMesh = new THREE.Mesh(cobbleMerged ?? nsWalkGeo, cobbleMat);
+  cobbleMesh.receiveShadow = true;
+  cobbleMesh.castShadow = false;
+  group.add(cobbleMesh);
+
+  // 2. Expanded Closed 4-Sided Palisade Perimeter (x: 102..158, z: 322..364) via InstancedMesh
+  const wallMinY = measureUnitMinY(assets.wallWood);
+  const segMatrices: THREE.Matrix4[] = [];
+
   for (let x = ASHENFORD_BOUNDS.minX + 1.0; x <= ASHENFORD_BOUNDS.maxX - 1.0; x += 1.6) {
-    if (Math.abs(x - GATE_POS.x) > 2.6) {
-      dummy.position.set(x, plateauY - wallBox.minY, ASHENFORD_BOUNDS.minZ);
+    if (Math.abs(x - GATE_POS.x) > 3.2) {
+      dummy.position.set(x, plateauY - wallMinY, ASHENFORD_BOUNDS.minZ);
       dummy.rotation.set(0, Math.PI / 2, 0);
-      dummy.scale.set(2.4, 2.8, 1.7);
+      dummy.scale.set(2.4, 2.9, 1.7);
       dummy.updateMatrix();
       segMatrices.push(dummy.matrix.clone());
     }
-    dummy.position.set(x, plateauY - wallBox.minY, ASHENFORD_BOUNDS.maxZ);
+    dummy.position.set(x, plateauY - wallMinY, ASHENFORD_BOUNDS.maxZ);
     dummy.rotation.set(0, Math.PI / 2, 0);
-    dummy.scale.set(2.4, 2.8, 1.7);
+    dummy.scale.set(2.4, 2.9, 1.7);
     dummy.updateMatrix();
     segMatrices.push(dummy.matrix.clone());
   }
 
-  // Vertical West & East walls
   for (let z = ASHENFORD_BOUNDS.minZ + 1.0; z <= ASHENFORD_BOUNDS.maxZ - 1.0; z += 1.6) {
     for (const x of [ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.maxX]) {
-      dummy.position.set(x, plateauY - wallBox.minY, z);
+      dummy.position.set(x, plateauY - wallMinY, z);
       dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(2.4, 2.8, 1.7);
+      dummy.scale.set(2.4, 2.9, 1.7);
       dummy.updateMatrix();
       segMatrices.push(dummy.matrix.clone());
     }
   }
-  for (const inst of createInstancedAsset(assets.wallWood, segMatrices, fogUniforms)) {
+  for (const inst of createInstancedAsset(assets.wallWood, segMatrices, fogUniforms, { castShadow: true, receiveShadow: false })) {
     group.add(inst);
   }
 
-  // 2. 4 Corner Watchtowers + Twin Gatehouse Towers (Stone base + Timber upper + Roof)
-  const towerMatStone = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5c5b57, roughness: 0.9, metalness: 0.08 }), fogUniforms);
-  const towerMatWood = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x563d28, roughness: 0.9, metalness: 0.05 }), fogUniforms);
-  const towerRoofMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x452b20, roughness: 0.9, metalness: 0.06 }), fogUniforms);
+  // 3. 4 Corner Watchtowers + Twin Gatehouse Towers (1 single vertex-colored InstancedMesh)
+  const towerMat = applyFogOfWar(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.08 }),
+    fogUniforms
+  );
+  const towerWoodMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5d422c, roughness: 0.9, metalness: 0.05 }), fogUniforms);
 
   const cornerCoords: Array<[number, number, boolean]> = [
     [ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.minZ, false],
     [ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.minZ, false],
     [ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.maxZ, false],
     [ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.maxZ, false],
-    [GATE_POS.x - 3.1, ASHENFORD_BOUNDS.minZ, true],
-    [GATE_POS.x + 3.1, ASHENFORD_BOUNDS.minZ, true],
+    [GATE_POS.x - 3.6, ASHENFORD_BOUNDS.minZ, true],
+    [GATE_POS.x + 3.6, ASHENFORD_BOUNDS.minZ, true],
   ];
 
-  for (const [tx, tz, isGate] of cornerCoords) {
-    const tGroup = new THREE.Group();
-    tGroup.position.set(tx, plateauY, tz);
-
-    const w = isGate ? 1.9 : 2.5;
-    const hBase = isGate ? 3.4 : 4.2;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(w, hBase, w), towerMatStone);
-    base.position.y = hBase * 0.5;
-    base.castShadow = true;
-    base.receiveShadow = true;
-    tGroup.add(base);
-
-    const top = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 1.2, w + 0.35), towerMatWood);
-    top.position.y = hBase + 0.6;
-    top.castShadow = true;
-    top.receiveShadow = true;
-    tGroup.add(top);
-
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.9, 1.8, 4), towerRoofMat);
-    roof.position.y = hBase + 2.05;
-    roof.rotation.y = Math.PI / 4;
-    roof.castShadow = true;
-    tGroup.add(roof);
-
-    if (isGate) {
-      const brazier = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffaa44 })
-      );
-      brazier.position.set(tx < GATE_POS.x ? 1.15 : -1.15, 2.35, -0.95);
-      tGroup.add(brazier);
-      lightAnchors.push(new THREE.Vector3(tx + (tx < GATE_POS.x ? 1.15 : -1.15), plateauY + 2.5, tz - 1.0));
+  const paintPart = (geom: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
+    const g = geom.index ? geom.toNonIndexed() : geom;
+    g.clearGroups();
+    const pos = g.getAttribute('position');
+    const c = new THREE.Color(hex);
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
     }
-    group.add(tGroup);
-  }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    for (const k of Object.keys(g.attributes)) {
+      if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
+    }
+    return g;
+  };
 
-  // Overhead Gatehouse Timber Crossbeam + Banner
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.7, 1.1), towerMatWood);
-  lintel.position.set(GATE_POS.x, plateauY + 3.45, ASHENFORD_BOUNDS.minZ);
-  lintel.castShadow = true;
+  const baseGeo = paintPart(new THREE.BoxGeometry(2.6, 4.2, 2.6).translate(0, 2.1, 0), 0x62605b);
+  const topGeo = paintPart(new THREE.BoxGeometry(3.0, 1.3, 3.0).translate(0, 4.85, 0), 0x5d422c);
+  const roofGeo = paintPart(new THREE.ConeGeometry(2.3, 1.9, 4).rotateY(Math.PI / 4).translate(0, 6.4, 0), 0x4d3024);
+  const mergedTowerGeo = mergeGeometries([baseGeo, topGeo, roofGeo], false) ?? baseGeo;
+
+  const instTowers = new THREE.InstancedMesh(mergedTowerGeo, towerMat, cornerCoords.length);
+  instTowers.castShadow = true;
+  instTowers.receiveShadow = true;
+
+  cornerCoords.forEach(([tx, tz, isGate], idx) => {
+    const sXZ = isGate ? 0.8 : 1.0;
+    const sY = isGate ? 0.86 : 1.0;
+    dummy.position.set(tx, plateauY, tz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sXZ, sY, sXZ);
+    dummy.updateMatrix();
+    instTowers.setMatrixAt(idx, dummy.matrix);
+  });
+  instTowers.instanceMatrix.needsUpdate = true;
+  instTowers.computeBoundingSphere();
+  instTowers.frustumCulled = true;
+  group.add(instTowers);
+
+  // Gatehouse Lintel & Banner + Single North Gate Torch Light Anchor
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.75, 1.2), towerWoodMat);
+  lintel.position.set(GATE_POS.x, plateauY + 3.55, ASHENFORD_BOUNDS.minZ);
+  lintel.castShadow = false;
   group.add(lintel);
+  lightAnchors.push(new THREE.Vector3(GATE_POS.x, plateauY + 2.8, ASHENFORD_BOUNDS.minZ - 1.2));
 
-  const banner = assets.banner.clone();
-  prepareMatteMaterials(banner, fogUniforms, { tintHex: 0xc26e29, tintStrength: 0.35 });
-  banner.position.set(GATE_POS.x, plateauY + 2.9, ASHENFORD_BOUNDS.minZ - 0.6);
-  banner.scale.setScalar(1.8);
-  group.add(banner);
+  const gateBanner = assets.banner.clone();
+  prepareMatteMaterials(gateBanner, fogUniforms, { tintHex: 0xc26e29, tintStrength: 0.35, castShadow: false, receiveShadow: false });
+  gateBanner.position.set(GATE_POS.x, plateauY + 2.9, ASHENFORD_BOUNDS.minZ - 0.7);
+  gateBanner.scale.setScalar(1.9);
+  group.add(gateBanner);
 
-  // 3. Helper to assemble sturdy multi-block Kenney/Procedural buildings cleanly
-  const buildHouse = (
+  // 4. All 8 Medieval Buildings & Upgradeable Wing Slots batched into 3 InstancedMeshes (walls, roofs, windows)
+  const houseWallMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.05 }), fogUniforms);
+  const houseRoofMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.06 }), fogUniforms);
+  const houseWinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
+  const totalBuildings = 8;
+  const houseWalls = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), houseWallMat, totalBuildings);
+  const houseRoofs = new THREE.InstancedMesh(new THREE.ConeGeometry(0.78, 1, 4).rotateY(Math.PI / 4), houseRoofMat, totalBuildings);
+  const houseWindows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), houseWinMat, totalBuildings);
+  houseWalls.castShadow = true;
+  houseWalls.receiveShadow = true;
+  houseRoofs.castShadow = true;
+  houseRoofs.receiveShadow = true;
+  houseWindows.castShadow = false;
+  houseWindows.receiveShadow = false;
+
+  const colScratch = new THREE.Color();
+  const baseObj = new THREE.Object3D();
+  const subObj = new THREE.Object3D();
+  const combinedMat = new THREE.Matrix4();
+
+  const setBuildingInstance = (
+    idx: number,
     x: number,
     z: number,
     width: number,
@@ -187,138 +206,86 @@ export function buildAshenfordFortress(
     height: number,
     wallCol: number,
     roofCol: number,
-    yaw = 0,
-    damaged = false
-  ): THREE.Group => {
-    const g = new THREE.Group();
-    g.position.set(x, plateauY, z);
-    g.rotation.y = yaw;
+    yaw: number,
+    damaged: boolean
+  ) => {
+    baseObj.position.set(x, plateauY, z);
+    baseObj.rotation.set(0, yaw, 0);
+    baseObj.scale.set(1, 1, 1);
+    baseObj.updateMatrix();
 
-    const wMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.9, metalness: 0.05 }), fogUniforms);
-    const trimMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.9, metalness: 0.05 }), fogUniforms);
-    const rMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: roofCol, roughness: 0.88, metalness: 0.06 }), fogUniforms);
+    const h = damaged ? height * 0.72 : height;
+    subObj.position.set(0, h * 0.5, 0);
+    subObj.rotation.set(0, 0, 0);
+    subObj.scale.set(width, h, depth);
+    subObj.updateMatrix();
+    combinedMat.multiplyMatrices(baseObj.matrix, subObj.matrix);
+    houseWalls.setMatrixAt(idx, combinedMat);
+    houseWalls.setColorAt(idx, colScratch.setHex(wallCol));
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(width, damaged ? height * 0.72 : height, depth), wMat);
-    body.position.y = (damaged ? height * 0.72 : height) * 0.5;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    g.add(body);
+    const span = Math.max(width, depth);
+    subObj.position.set(0, h + height * 0.32, 0);
+    subObj.rotation.set(0, 0, damaged ? 0.09 : 0);
+    subObj.scale.set(span * (damaged ? 0.86 : 1), height * 0.72 * (damaged ? 0.68 : 1), span * (damaged ? 0.86 : 1));
+    subObj.updateMatrix();
+    combinedMat.multiplyMatrices(baseObj.matrix, subObj.matrix);
+    houseRoofs.setMatrixAt(idx, combinedMat);
+    houseRoofs.setColorAt(idx, colScratch.setHex(roofCol));
 
-    // Timber beams
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.22, depth + 0.14), trimMat);
-    beam.position.y = (damaged ? height * 0.7 : height) - 0.12;
-    g.add(beam);
-
-    // Gable / Pitched Roof (shifted/tilted slightly when 'ruin')
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(width, depth) * 0.78, height * 0.72, 4), rMat);
-    roof.position.y = (damaged ? height * 0.7 : height) + height * 0.34;
-    roof.rotation.y = Math.PI / 4;
-    if (damaged) {
-      roof.scale.set(0.86, 0.68, 0.86);
-      roof.rotation.z = 0.09;
-    }
-    roof.castShadow = true;
-    roof.receiveShadow = true;
-    g.add(roof);
-
-    // Warm window glow strip facing plaza
-    const win = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.8),
-      new THREE.MeshBasicMaterial({ color: damaged ? 0x6b4b2a : 0xffb357 })
-    );
-    win.position.set(0, height * 0.42, depth * 0.5 + 0.03);
-    g.add(win);
-
-    return g;
+    subObj.position.set(0, height * 0.4, depth * 0.5 + 0.04);
+    subObj.rotation.set(0, 0, 0);
+    subObj.scale.set(1.1, 0.85, 1);
+    subObj.updateMatrix();
+    combinedMat.multiplyMatrices(baseObj.matrix, subObj.matrix);
+    houseWindows.setMatrixAt(idx, combinedMat);
+    houseWindows.setColorAt(idx, colScratch.setHex(damaged ? 0x6b4b2a : 0xffb357));
   };
 
-  // Fixed Ashenford Landmarks (NW Hall, N Granary, Storehouses)
-  group.add(buildHouse(68.5, 192.5, 6.2, 5.2, 3.2, 0xb8ad97, 0x5c3629, Math.PI * 0.15, false)); // Ashenford Hall
-  group.add(buildHouse(75.5, 204.2, 4.4, 3.8, 2.7, 0x9b8e78, 0x4f3b2b, 0, false)); // Granary Quarters
-  group.add(buildHouse(85.2, 205.5, 4.2, 3.6, 2.6, 0x8f836f, 0x473628, 0, false)); // Guardhouse
+  const syncBuildingMeshes = () => {
+    houseWalls.instanceMatrix.needsUpdate = true;
+    houseRoofs.instanceMatrix.needsUpdate = true;
+    houseWindows.instanceMatrix.needsUpdate = true;
+    if (houseWalls.instanceColor) houseWalls.instanceColor.needsUpdate = true;
+    if (houseRoofs.instanceColor) houseRoofs.instanceColor.needsUpdate = true;
+    if (houseWindows.instanceColor) houseWindows.instanceColor.needsUpdate = true;
+    houseWalls.computeBoundingSphere();
+    houseRoofs.computeBoundingSphere();
+    houseWindows.computeBoundingSphere();
+  };
 
-  // Central Village Well (Kenney fountain) & Market Stalls
-  const well = assets.fountain.clone();
-  prepareMatteMaterials(well, fogUniforms);
-  well.position.set(80, plateauY, 198);
-  well.scale.setScalar(1.35);
-  group.add(well);
+  setBuildingInstance(0, 110.5, 333.0, 7.0, 5.6, 3.4, 0xc2b69f, 0x61392b, Math.PI * 0.14, false); // Ashenford Hall
+  setBuildingInstance(1, 121.0, 329.5, 5.0, 4.4, 2.9, 0x9e917b, 0x523c2c, 0, false); // North Watch Barracks
+  setBuildingInstance(2, 122.0, 357.5, 5.2, 4.2, 2.8, 0xa89b84, 0x4d3a2c, Math.PI, false); // South Granary
+  setBuildingInstance(3, 139.0, 357.5, 4.6, 4.0, 2.7, 0x968973, 0x573b2c, Math.PI, false); // Cottage East
+  setBuildingInstance(4, 108.5, 344.0, 4.4, 3.8, 2.6, 0x8f836f, 0x473628, Math.PI / 2, false); // Cottage West
 
-  const stall1 = assets.stallRed.clone();
-  prepareMatteMaterials(stall1, fogUniforms);
-  stall1.position.set(84.2, plateauY, 195.6);
-  stall1.scale.setScalar(2.1);
-  stall1.rotation.y = -Math.PI / 3;
-  group.add(stall1);
-
-  const stall2 = assets.stallGreen.clone();
-  prepareMatteMaterials(stall2, fogUniforms);
-  stall2.position.set(75.8, plateauY, 195.8);
-  stall2.scale.setScalar(2.1);
-  stall2.rotation.y = Math.PI / 3;
-  group.add(stall2);
-
-  // Supply crates, barrels, campfire, parked town cart & lanterns
-  const campfire = assets.campfire.clone();
-  prepareMatteMaterials(campfire, fogUniforms);
-  campfire.position.set(80, plateauY, 192.5);
-  campfire.scale.setScalar(2.1);
-  group.add(campfire);
-  const campFlame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.28, 0.72, 6),
-    new THREE.MeshBasicMaterial({ color: 0xff9b33 })
-  );
-  campFlame.position.set(80, plateauY + 0.48, 192.5);
-  group.add(campFlame);
-  lightAnchors.push(new THREE.Vector3(80, plateauY + 1.4, 192.5));
-
-  for (const [cx, cz, s] of [[73.5, 194.2, 1.4], [85.6, 198.2, 1.3], [78.4, 201.5, 1.2]]) {
-    const cr = assets.crates.clone();
-    prepareMatteMaterials(cr, fogUniforms);
-    cr.position.set(cx, plateauY, cz);
-    cr.scale.setScalar(s);
-    group.add(cr);
-  }
-  const parkedCart = assets.cart.clone();
-  prepareMatteMaterials(parkedCart, fogUniforms);
-  parkedCart.position.set(85.2, plateauY, 191.5);
-  parkedCart.scale.setScalar(1.9);
-  parkedCart.rotation.y = 0.6;
-  group.add(parkedCart);
-
-  // 4. 4 Future-Proof Upgradeable Village Facility Slots (Day 1 starts on 'ruin')
   const makeSlot = (
     id: VillageFacilityId,
+    slotIdx: number,
     x: number,
     z: number,
     rotY: number,
     w: number,
     d: number
   ): VillageSlotHandle => {
-    const slotGroup = new THREE.Group();
-    const ruinMesh = buildHouse(x, z, w, d, 2.8, 0x736b5f, 0x3b2d24, rotY, true);
-    const lv1Mesh = buildHouse(x, z, w, d, 3.0, 0x9c8e78, 0x5c3629, rotY, false);
-    const lv2Mesh = buildHouse(x, z, w + 0.6, d + 0.6, 3.5, 0xc2b296, 0x7a422b, rotY, false);
-    slotGroup.add(ruinMesh, lv1Mesh, lv2Mesh);
-    group.add(slotGroup);
-
     const handle: VillageSlotHandle = {
       id,
       stage: 'ruin',
       setStage: (next) => {
         handle.stage = next;
-        ruinMesh.visible = next === 'ruin';
-        lv1Mesh.visible = next === 'lv1';
-        lv2Mesh.visible = next === 'lv2';
+        if (next === 'ruin') setBuildingInstance(slotIdx, x, z, w, d, 3.0, 0x736b5f, 0x3b2d24, rotY, true);
+        else if (next === 'lv1') setBuildingInstance(slotIdx, x, z, w, d, 3.2, 0x9c8e78, 0x5c3629, rotY, false);
+        else setBuildingInstance(slotIdx, x, z, w + 0.8, d + 0.8, 3.7, 0xc2b296, 0x7a422b, rotY, false);
+        syncBuildingMeshes();
       },
     };
     handle.setStage('ruin');
     return handle;
   };
 
-  const blacksmithSlot = makeSlot('blacksmith', 91.0, 192.2, -Math.PI * 0.15, 5.4, 4.6);
-  const apothecarySlot = makeSlot('apothecary', 68.5, 203.2, Math.PI * 0.2, 5.0, 4.4);
-  const stablesSlot = makeSlot('stables', 91.5, 203.8, -Math.PI * 0.25, 5.4, 4.4);
+  const blacksmithSlot = makeSlot('blacksmith', 5, 148.0, 333.0, -Math.PI * 0.16, 6.2, 5.2);
+  const apothecarySlot = makeSlot('apothecary', 6, 112.0, 353.0, Math.PI * 0.2, 5.8, 4.8);
+  const stablesSlot = makeSlot('stables', 7, 148.5, 355.0, -Math.PI * 0.24, 6.4, 5.0);
   const wallSlot: VillageSlotHandle = {
     id: 'wall',
     stage: 'ruin',
@@ -326,11 +293,139 @@ export function buildAshenfordFortress(
       wallSlot.stage = next;
     },
   };
-  lightAnchors.push(new THREE.Vector3(88.8, plateauY + 1.6, 192.8)); // Blacksmith forge glow
+  group.add(houseWalls, houseRoofs, houseWindows);
+  lightAnchors.push(new THREE.Vector3(145.5, plateauY + 1.8, 334.0)); // Blacksmith forge glow
 
-  // 5. Fenced Livestock Pen (SE inside fortress) with animated Cow & Horse
+  // Central Plaza Well + Campfire Hearth (decorative small props -> castShadow=false)
+  const well = assets.fountain.clone();
+  prepareMatteMaterials(well, fogUniforms, { castShadow: false, receiveShadow: false });
+  well.position.set(130, plateauY, 344);
+  well.scale.setScalar(1.45);
+  group.add(well);
+
+  const campfire = assets.campfire.clone();
+  prepareMatteMaterials(campfire, fogUniforms, { castShadow: false, receiveShadow: false });
+  campfire.position.set(130, plateauY, 337.5);
+  campfire.scale.setScalar(2.2);
+  group.add(campfire);
+  const campFlame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.32, 0.85, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff9b33 })
+  );
+  campFlame.position.set(130, plateauY + 0.52, 337.5);
+  group.add(campFlame);
+  lightAnchors.push(new THREE.Vector3(130, plateauY + 1.8, 337.5));
+
+  // 5. Instanced Village Props (Market Stalls, Lantern Posts, Crates, Log Stacks)
+  const stallRedMats: THREE.Matrix4[] = [];
+  const stallGreenMats: THREE.Matrix4[] = [];
+  for (const [x, z, ry] of [[136.5, 340.5, -Math.PI / 3], [136.5, 347.5, -Math.PI * 0.6]]) {
+    dummy.position.set(x, plateauY, z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.setScalar(2.1);
+    dummy.updateMatrix();
+    stallRedMats.push(dummy.matrix.clone());
+  }
+  for (const [x, z, ry] of [[123.5, 340.5, Math.PI / 3], [123.5, 347.5, Math.PI * 0.6]]) {
+    dummy.position.set(x, plateauY, z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.setScalar(2.1);
+    dummy.updateMatrix();
+    stallGreenMats.push(dummy.matrix.clone());
+  }
+  for (const inst of createInstancedAsset(assets.stallRed, stallRedMats, fogUniforms, { castShadow: false, receiveShadow: false })) group.add(inst);
+  for (const inst of createInstancedAsset(assets.stallGreen, stallGreenMats, fogUniforms, { castShadow: false, receiveShadow: false })) group.add(inst);
+
+  const crateMats: THREE.Matrix4[] = [];
+  for (const [x, z, ry, s] of [
+    [117.0, 336.5, 0.3, 1.4],
+    [138.0, 336.0, -0.4, 1.3],
+    [125.0, 351.0, 0.2, 1.3],
+    [141.5, 335.5, 0.8, 1.4],
+    [119.5, 353.5, -0.5, 1.3],
+  ]) {
+    dummy.position.set(x, plateauY, z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.setScalar(s);
+    dummy.updateMatrix();
+    crateMats.push(dummy.matrix.clone());
+  }
+  for (const inst of createInstancedAsset(assets.crates, crateMats, fogUniforms, { castShadow: false, receiveShadow: false })) group.add(inst);
+
+  const lanternMats: THREE.Matrix4[] = [];
+  for (const [x, z] of [
+    [126.2, 331.0],
+    [133.8, 331.0],
+    [124.2, 344.0],
+    [135.8, 344.0],
+    [126.2, 354.0],
+    [133.8, 354.0],
+  ]) {
+    dummy.position.set(x, plateauY, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(2.2);
+    dummy.updateMatrix();
+    lanternMats.push(dummy.matrix.clone());
+  }
+  for (const inst of createInstancedAsset(assets.lantern, lanternMats, fogUniforms, { castShadow: false, receiveShadow: false })) group.add(inst);
+
+  const logMats: THREE.Matrix4[] = [];
+  for (const [x, z, ry] of [[143.0, 338.5, 0.2], [116.0, 350.0, 1.1]]) {
+    dummy.position.set(x, plateauY, z);
+    dummy.rotation.set(0, ry, 0);
+    dummy.scale.setScalar(1.4);
+    dummy.updateMatrix();
+    logMats.push(dummy.matrix.clone());
+  }
+  for (const inst of createInstancedAsset(assets.logs, logMats, fogUniforms, { castShadow: false, receiveShadow: false })) group.add(inst);
+
+  assets.cart.updateMatrixWorld(true);
+  const cartGeoms: THREE.BufferGeometry[] = [];
+  let cartMat: THREE.Material | null = null;
+  assets.cart.traverse((child) => {
+    const m = child as THREE.Mesh;
+    if (!m.isMesh || !m.geometry || !m.material) return;
+    if (!cartMat) {
+      const orig = Array.isArray(m.material) ? m.material[0] : m.material;
+      cartMat = orig.clone();
+      if (cartMat instanceof THREE.MeshStandardMaterial) {
+        cartMat.roughness = Math.max(cartMat.roughness ?? 0.85, 0.85);
+        cartMat.metalness = Math.min(cartMat.metalness ?? 0.1, 0.25);
+      }
+      applyFogOfWar(cartMat, fogUniforms);
+    }
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.clearGroups();
+    ensureFloat32Attr(g, 'position');
+    ensureFloat32Attr(g, 'normal');
+    ensureFloat32Attr(g, 'uv');
+    g.applyMatrix4(m.matrixWorld);
+    for (const k of Object.keys(g.attributes)) {
+      if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+    }
+    cartGeoms.push(g);
+  });
+  const mergedCartGeom = cartGeoms.length > 0 ? mergeGeometries(cartGeoms, false) : null;
+  if (mergedCartGeom && cartMat) {
+    const parkedCart = new THREE.Mesh(mergedCartGeom, cartMat);
+    parkedCart.castShadow = false;
+    parkedCart.receiveShadow = false;
+    parkedCart.position.set(136.5, plateauY, 333.5);
+    parkedCart.scale.setScalar(2.0);
+    parkedCart.rotation.y = 0.55;
+    group.add(parkedCart);
+  } else {
+    const parkedCart = assets.cart.clone();
+    prepareMatteMaterials(parkedCart, fogUniforms, { castShadow: false, receiveShadow: false });
+    parkedCart.position.set(136.5, plateauY, 333.5);
+    parkedCart.scale.setScalar(2.0);
+    parkedCart.rotation.y = 0.55;
+    group.add(parkedCart);
+  }
+
+  // 6. Fenced SE Livestock Pen (castShadow = false on low fences & animals)
   const fenceMats: THREE.Matrix4[] = [];
-  const penBox = { minX: 87.5, maxX: 95.5, minZ: 196.8, maxZ: 201.6 };
+  const penBox = { minX: 141.0, maxX: 155.0, minZ: 344.5, maxZ: 350.5 };
   for (let x = penBox.minX + 0.8; x <= penBox.maxX - 0.8; x += 1.6) {
     for (const z of [penBox.minZ, penBox.maxZ]) {
       dummy.position.set(x, plateauY, z);
@@ -347,16 +442,16 @@ export function buildAshenfordFortress(
     dummy.updateMatrix();
     fenceMats.push(dummy.matrix.clone());
   }
-  for (const inst of createInstancedAsset(assets.fence, fenceMats, fogUniforms)) {
+  for (const inst of createInstancedAsset(assets.fence, fenceMats, fogUniforms, { castShadow: false, receiveShadow: false })) {
     group.add(inst);
   }
 
   for (const [aniGltf, ax, az, ry, sc] of [
-    [assets.cowGltf, 90.0, 199.0, 0.7, 0.42] as const,
-    [assets.horseGltf, 93.4, 199.4, -0.9, 0.44] as const,
+    [assets.cowGltf, 145.0, 347.5, 0.7, 0.44] as const,
+    [assets.horseGltf, 150.5, 347.8, -0.9, 0.46] as const,
   ]) {
     const model = cloneSkinned(aniGltf.scene);
-    prepareMatteMaterials(model, fogUniforms);
+    prepareMatteMaterials(model, fogUniforms, { castShadow: false, receiveShadow: false });
     model.position.set(ax, plateauY, az);
     model.rotation.y = ry;
     model.scale.setScalar(sc);
@@ -365,7 +460,7 @@ export function buildAshenfordFortress(
     if (clip) {
       const mixer = new THREE.AnimationMixer(model);
       mixer.clipAction(clip).play();
-      animMixers.push(mixer);
+      livestockUnits.push({ root: model, mixer });
     }
   }
 
@@ -378,6 +473,6 @@ export function buildAshenfordFortress(
       wall: wallSlot,
     },
     lightAnchors,
-    animMixers,
+    livestockUnits,
   };
 }

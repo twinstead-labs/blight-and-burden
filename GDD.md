@@ -1,4 +1,4 @@
-# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v2.0)
+# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v2.1)
 
 - **Title:** `Blight & Burden`
 - **Target Jam:** OpenGame Game Jam #1 (`opengame.io/jam`) — Deadline: **18 Dec 2026 23:59 PT (19 Dec 14:59 WIB)**
@@ -15,11 +15,11 @@
 - **Era:** Classical Kingdom + Lost Alchemy War-Craft (swords, shields, bows/crossbows, armor, lanterns, wooden carts, alchemical siege engines — **strictly NO modern firearms**).
 - **Timeline:** **18 years** after the Great War ended in a fragile truce. The crowns rebuilt grand cities and forgot border villages like **Ashenford**. Over 18 years, abandoned alchemical war-engines corroded and began leaking toxic blight into the forest, twisting wildlife and creeping toward Ashenford.
 - **Player Role:** **Quartermaster** (off-field commander managing crew, supplies, pack grid, routes, and watches — does not occupy a combat slot).
-- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(x:80, z:22)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:80, z:184)`**.
+- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(x:130, z:32)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:130, z:322)`**.
 - **Defeat Condition:** Village **Blight Creep** reaches **100%**. *(Party wipe is NOT game over; see §7.4).*
 
 ### 1.2 Day 1 Starting State (Immediate 30-Second Onboarding)
-- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:80, z:178)`**.
+- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:130, z:314)`**.
 - **Starter Party (4 Crew, Lv.1):** `Vanguard`, `Hunter`, `Field Cook`, `Herbalist`. *(`Scout` and `Tinker` are immediately available on the Ashenford Granary recruit board for `10 Provisions` each).*
 - **Starter Pack (`Backpack 4×2`):** `1 Dry Rations`, `1 Clean Waterskin`, `1 Field Bandage`, `1 Pickaxe` *(4 empty slots open for loot)*.
 - **Starter Currency:** `15 Silver`, `4 Provisions`.
@@ -147,15 +147,17 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ---
 
-## 5. 3D Miniature Diorama Overworld (`160m × 220m`) & The Homeward March
+## 5. 3D Miniature Diorama Overworld (`260m × 380m`) & The Homeward March
 
-### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, North = `-Z`)
-- **World Bounds & Safe Haven:** `160m × 220m` terrain (`x ∈ [0, 160]`, `z ∈ [0, 220]`), framed by undulating hills (`0.4m..4.8m`) and dense instanced forest groves. **Ashenford Fortress (`x: 62..98, z: 184..210`)** is a closed 4-sided walled plateau (`y = 0.6m`) with 4 corner towers, livestock pen, upgradeable building slots, and zero travel drain (`0 / 0`).
-- **North Gate & Start:** Open North Gatehouse at **`(x:80, z:184)`**; Day 1 expedition starts just north of the gate at **`(x:80, z:178)`** (`15 Silver, 4 Prov`).
-- **S-Curve Valley Road & 4 Branching POIs:** Single `simplex-noise` S-curve **Main Dirt Road** connecting North Gate `(80, 184)` → Waystation 1 → Waystation 2 → Boss Crater `(80, 22)`, with branching dirt footpaths to **4 Lore/Salvage POIs**: Z1 West *Ruined Watchtower*, Z1 East *Overgrown Supply Convoy*, Z2 *Sunken Alchemy Outpost*, Z3 *Shattered Siege Battery*.
-- **Zone 1 — *The Mossy Fringe* (`z: 120..184`):** **River 1** (`~z = 150`, depressed below `y = -0.35m`) spanned by `3` Arched Wooden Bridges; **Waystation 1** near `(80, 126)` (`2 Timber`).
-- **Zone 2 — *The Spore Mire* (`z: 56..120`):** **River 2** (`~z = 88`) spanned by `3` Arched Wooden Bridges; **Waystation 2** near `(80, 64)` (`2 Timber + 1 Crystal`).
-- **Zone 3 — *The Ash Scar* (`z: 10..56`):** Expedition Trail III leads to **Boss Crater** at **`(x:80, z:22)`**.
+### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, `80m` Endless Vista Skirt)
+- **Playable Bounds & Vista Skirt:** `260m × 380m` (`x ∈ [0, 260]`, `z ∈ [0, 380]`), surrounded seamlessly by an **`80m`** non-playable Endless Horizon Vista Skirt (`420m × 540m` total mesh) dissolving into twilight mist.
+- **Expanded Ashenford Fortress (`x: 102..158, z: 322..364`, `56m × 42m`):** Closed 4-sided walled plateau (`y = 0.6m`) with 4 corner towers, cobblestone courtyard wings, livestock pen, and zero drain. Open North Gate at **`(x:130, z:322)`**; Day 1 starts at **`(x:130, z:314)`** (`15 Silver, 4 Prov`).
+- **Zone Progression & Mandatory Chokepoint Gatekeepers (`z ≈ 222` & `z ≈ 118`):** Steep impassable canyon ridges divide zones, leaving ONLY 1 fortified chokepoint pass (`~10m` wide) per border sealed by a barricade until its Gatekeeper falls:
+  - **Zone 1 — *The Mossy Fringe* (`z: 222..322`):** Tier 1 packs (Lv.1–2), **River 1** (`~z = 272`, `3` Arched Bridges), **Waystation 1** near `(130, 234)`, `2` Z1 POIs (*Ruined Watchtower* & *Overgrown Supply Convoy*).
+  - **Chokepoint 1 (`z ≈ 222`, *The Bridge of Thorns*):** Thorny barricade guarded by **The Mire-Tusk Matriarch** (`165 HP`, drops Field Relic + `-12%` Creep).
+  - **Zone 2 — *The Spore Mire* (`z: 118..222`):** Tier 2 packs (Lv.3–4), **River 2** (`~z = 170`, `3` Arched Bridges), **Waystation 2** near `(130, 130)`, Z2 POI (*Sunken Alchemy Outpost*).
+  - **Chokepoint 2 (`z ≈ 118`, *The Ash-Gate Crossing*):** Iron barricade guarded by **The Cinder-Bound Warden** (`240 HP`, drops Grand Relic + Crystal + `-12%` Creep).
+  - **Zone 3 — *The Ash Scar* (`z: 18..118`):** Tier 3 packs (Lv.4–5), Z3 POI (*Shattered Siege Battery*), **Boss Crater** at **`(x:130, z:32)`**.
 
 | Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `6.5 m/s`) | Rules & Interactions |
 | :--- | :---: | :--- |
@@ -217,12 +219,12 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 - **2 HUD Currencies:** **Provisions** (`1 Meat = +4 Prov`; `1 Dry Ration = 2 Prov`; `Recruit Crew = 10 Prov`, max roster 8) and **Silver**.
 - **Strict "1 Day" Rule:** `+1 Day` triggers on every Camp Night AND **every return to Ashenford** (even after 2 steps).
-- **Blight Creep (`0% → 100%`):** Base `+4%/day` → `+2%/day` (Wall Lv.1) → `+1%/day` & `-20%` pushback (Wall Lv.2). At `≥50%`, village Clean Waterskin costs double (`12 → 24 Silver`).
+- **Blight Creep (`0% → 100%`):** Base **`+2.5%/day`** → **`+1.5%/day`** (Wall Lv.1) → **`+0.75%/day`** & `-20%` pushback (Wall Lv.2); each defeated Gatekeeper immediately reduces Blight Creep by **`-12%`**. At `≥50%`, village Clean Waterskin costs double (`12 → 24 Silver`).
 - **4 Visual Ruins (1-Click Restore Panels + 4 Living NPCs with Reactive 1-Line Barks):**
   1. **Blacksmith (*Garrick*):** Lv.1 (`50 Silver + 2 Timber` → Tools, Repair Kit, Tier 1 Gear, Field Relic restore) | Lv.2 (`120 Silver + 2 Timber + 1 Crystal` → Tier 2 Gear, Grand Relic restore).
   2. **Apothecary (*Maren*):** Lv.1 (`40 Silver + 1 Timber` → Bandage, Antidote, Tonic) | Lv.2 (`100 Silver + 2 Timber` → `-25%` cost & `+25%` potency).
   3. **Wainwright & Stables (*Alden*):** Lv.1 (`60 Silver + 2 Timber` → Pack Mule & Fodder) | Lv.2 (`140 Silver + 3 Timber + 1 Crystal` → Expedition Cart & `2×2` Lead-Lined Partition).
-  4. **Ashenford Wall (*Captain Serra*):** Lv.1 (`55 Silver + 3 Timber` → Creep `2%/day`, `110 Max Stam`) | Lv.2 (`130 Silver + 4 Timber + 1 Crystal` → Creep `1%/day`, `-20%` pushback, `115 Max Stam`).
+  4. **Ashenford Wall (*Captain Serra*):** Lv.1 (`55 Silver + 3 Timber` → Creep `1.5%/day`, `110 Max Stam`) | Lv.2 (`130 Silver + 4 Timber + 1 Crystal` → Creep `0.75%/day`, `-20%` pushback, `115 Max Stam`).
 - **§7.4 Party Wipe & Anti-Softlock:**
   - On party wipe: pack loot is lost, **but all equipped Weapons, Armor, and War-Relics are automatically recovered to the Ashenford chest**.
   - Village upgrades, Waystations, and defeated Boss status persist permanently.
