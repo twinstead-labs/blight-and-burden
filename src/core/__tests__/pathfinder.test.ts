@@ -2,54 +2,48 @@ import { describe, expect, it } from 'vitest';
 import { findWorldPath } from '../Pathfinder.ts';
 import { GATE_POS, START_POS, WorldMap } from '../WorldMap.ts';
 
-describe('Checkpoint 2.0 Continuous 100x120 Pathfinder & LOS Smoothing', () => {
+describe('Checkpoint 2.5 160x220 Pathfinder, Bridges & 4-Sided Fortress Gate', () => {
   const map = new WorldMap();
 
-  it('uses straight line-of-sight fast path on clear terrain', () => {
-    const res = findWorldPath(map, { x: START_POS.x, y: START_POS.y }, { x: START_POS.x, y: START_POS.y - 120 }, 'backpack', ['vanguard']);
+  it('uses straight line-of-sight fast path on open valley road', () => {
+    const res = findWorldPath(map, { x: START_POS.x, z: START_POS.z }, { x: START_POS.x, z: START_POS.z - 8 }, 'backpack', ['vanguard']);
     expect(res.reachable).toBe(true);
     expect(res.waypoints.length).toBe(1);
-    expect(res.totalDistancePx).toBeCloseTo(120, 0);
+    expect(res.totalDistanceM).toBeCloseTo(8, 0);
   });
 
-  it('routes smoothly from Ashenford Plaza out through Northern Gate', () => {
-    const res = findWorldPath(map, { x: 1400, y: 3680 }, { x: START_POS.x, y: START_POS.y }, 'cart', ['vanguard']);
+  it('routes smoothly from inside Ashenford Plaza out through North Gate only', () => {
+    const res = findWorldPath(map, { x: 74, z: 194 }, { x: START_POS.x, z: START_POS.z }, 'cart', ['vanguard']);
     expect(res.reachable).toBe(true);
-    expect(res.waypoints.length).toBeGreaterThanOrEqual(2);
-    // Waypoints should steer cleanly around palisade wall via Gate opening (~x=1600)
-    const minDistToGate = Math.min(...res.waypoints.map((w) => Math.hypot(w.x - GATE_POS.x, w.y - GATE_POS.y)));
-    expect(minDistToGate).toBeLessThan(120);
+    expect(res.waypoints.some((w) => Math.hypot(w.x - GATE_POS.x, w.z - GATE_POS.z) < 6)).toBe(true);
   });
 
-  it('blocks non-bridge river tiles and routes around impassable water across Wooden Bridge', () => {
-    const r1Y = map.river1CenterY(1100);
-    const blockedWater = findWorldPath(map, { x: 1100, y: r1Y + 120 }, { x: 1100, y: r1Y }, 'backpack', ['vanguard']);
+  it('blocks non-bridge river cells and routes across Arched Wooden Bridge', () => {
+    const midBridge = map.bridges[1];
+    const startX = midBridge.x + 6;
+    const r1Z = map.river1CenterZ(startX);
+    const findClearZ = (x: number, baseZ: number, dir: 1 | -1) => {
+      for (let dz = 0; dz < 6; dz++) {
+        const z = baseZ + dz * dir;
+        if (!map.isSolidAt(x, z, 0.4)) return z;
+      }
+      return baseZ;
+    };
+    const sZ = findClearZ(startX, r1Z + 8, 1);
+    const gZ = findClearZ(startX, r1Z - 8, -1);
+
+    const blockedWater = findWorldPath(map, { x: startX, z: sZ }, { x: startX, z: r1Z }, 'backpack', ['vanguard']);
     expect(blockedWater.reachable).toBe(false);
     expect(blockedWater.blockedReason).toBe('Impassable River');
 
-    const crossBridge = findWorldPath(map, { x: 1100, y: r1Y + 120 }, { x: 1100, y: r1Y - 120 }, 'cart', ['vanguard']);
+    const crossBridge = findWorldPath(map, { x: startX, z: sZ }, { x: startX, z: gZ }, 'cart', ['vanguard']);
     expect(crossBridge.reachable).toBe(true);
-    expect(crossBridge.totalDistancePx).toBeGreaterThan(240);
+    expect(crossBridge.totalDistanceM).toBeGreaterThan(16);
   });
 
-  it('blocks Narrow Roots goal when carrying Cart or Mule', () => {
-    // Locate a real roots cell on the generated map
-    let rootPt: { x: number; y: number } | null = null;
-    for (let cy = 10; cy < 105 && !rootPt; cy++) {
-      for (let cx = 6; cx < 94; cx++) {
-        if (map.terrainGrid[cy * 100 + cx] === 'roots' && map.solidGrid[cy * 100 + cx] === 0) {
-          rootPt = { x: cx * 32 + 16, y: cy * 32 + 16 };
-          break;
-        }
-      }
-    }
-    expect(rootPt).not.toBeNull();
-
-    const blockedCart = findWorldPath(map, START_POS, rootPt!, 'cart', ['vanguard']);
-    expect(blockedCart.reachable).toBe(false);
-    expect(blockedCart.blockedReason).toBe('Blocked: Cart');
-
-    const allowedBackpack = findWorldPath(map, START_POS, rootPt!, 'backpack', ['scout']);
-    expect(allowedBackpack.reachable).toBe(true);
+  it('connects S-curve Valley Road all the way to Boss Crater (80, 22)', () => {
+    const res = findWorldPath(map, START_POS, { x: 80, z: 22 }, 'cart', ['vanguard']);
+    expect(res.reachable).toBe(true);
+    expect(res.totalDistanceM).toBeGreaterThan(140);
   });
 });

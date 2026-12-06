@@ -6,23 +6,22 @@ import {
 } from '../data/specialists.ts';
 import {
   computeTerrainRates,
-  COST_UNIT_PX,
-  PIXELS_PER_METER,
-  SPORE_ROLL_INTERVAL_PX,
+  COST_UNIT_M,
+  SPORE_ROLL_INTERVAL_M,
   type TerrainType,
   type TransportTier,
 } from '../data/terrain.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import {
+  ASHENFORD_BOUNDS,
   GATE_POS,
   START_POS,
-  VILLAGE_TOP_Y,
   WorldMap,
-  zoneForWorldY,
+  zoneForWorldZ,
   type ZoneId,
 } from './WorldMap.ts';
 
-export { GATE_POS, START_POS, VILLAGE_TOP_Y, WorldMap, zoneForWorldY, type ZoneId };
+export { ASHENFORD_BOUNDS, GATE_POS, START_POS, WorldMap, zoneForWorldZ, type ZoneId };
 
 export interface CrewMember {
   id: SpecialistId;
@@ -42,7 +41,7 @@ export interface CrewMember {
 
 export interface MovementOutcome {
   moved: boolean;
-  distancePx: number;
+  distanceM: number;
   terrain: TerrainType;
   toast?: ToastPayload;
   lootedSalvageId?: string;
@@ -72,7 +71,7 @@ function writePersistedMute(muted: boolean): void {
 export class WorldProofState {
   public readonly map: WorldMap;
   public partyX: number = START_POS.x;
-  public partyY: number = START_POS.y;
+  public partyZ: number = START_POS.z;
   public day = 1;
   public silver = 15;
   public provisions = 4;
@@ -80,7 +79,7 @@ export class WorldProofState {
   public transport: TransportTier = 'backpack';
   public wheelIntegrity = 100;
   public muleCalmness = 100;
-  public totalDistancePx = 0;
+  public totalDistanceM = 0;
   public muted = readPersistedMute();
   public isModalOpen = false;
   public readonly party: CrewMember[];
@@ -88,11 +87,11 @@ export class WorldProofState {
   private stamDebt = 0;
   private sustDebt = 0;
   private wheelDebt = 0;
-  private sporeDistanceAccum = 0;
+  private sporeDistAccum = 0;
   private visitedWaystations = new Set<string>();
   private lastHudBroadcastDist = 0;
 
-  constructor(seed = 18042026) {
+  constructor(seed = 20261206) {
     this.party = STARTER_PARTY_IDS.map((id) => {
       const bp = SPECIALISTS[id];
       return {
@@ -115,17 +114,22 @@ export class WorldProofState {
     this.map = new WorldMap(seed);
   }
 
-  public isInsideAshenford(_x: number = this.partyX, y: number = this.partyY): boolean {
-    return y > VILLAGE_TOP_Y;
+  public isInsideAshenford(x: number = this.partyX, z: number = this.partyZ): boolean {
+    return (
+      x >= ASHENFORD_BOUNDS.minX &&
+      x <= ASHENFORD_BOUNDS.maxX &&
+      z >= ASHENFORD_BOUNDS.minZ &&
+      z <= ASHENFORD_BOUNDS.maxZ
+    );
   }
 
   public getCurrentZone(): ZoneId {
-    return zoneForWorldY(this.partyY);
+    return zoneForWorldZ(this.partyZ);
   }
 
   public getLocationPillText(): string {
     if (this.isInsideAshenford()) {
-      return 'Ashenford Village';
+      return 'Ashenford Fortress';
     }
     const z = this.getCurrentZone();
     if (z === 1) return 'Zone 1 · Mossy Fringe';
@@ -135,42 +139,40 @@ export class WorldProofState {
 
   public getDistanceToGateMeters(): number {
     if (this.isInsideAshenford()) return 0;
-    const px = Math.hypot(this.partyX - GATE_POS.x, this.partyY - GATE_POS.y);
-    return Math.round(px / PIXELS_PER_METER);
+    return Math.round(Math.hypot(this.partyX - GATE_POS.x, this.partyZ - GATE_POS.z));
   }
 
   public getPartyClasses(): SpecialistId[] {
     return this.party.map((c) => c.id);
   }
 
-  public getSightRadiusPx(): number {
-    return this.getPartyClasses().includes('scout') ? 320 : 240;
+  public getSightRadiusM(): number {
+    return this.getPartyClasses().includes('scout') ? 32 : 24;
   }
 
-  public advanceMovement(newX: number, newY: number): MovementOutcome {
+  public advanceMovement(newX: number, newZ: number): MovementOutcome {
     const dx = newX - this.partyX;
-    const dy = newY - this.partyY;
-    const dist = Math.hypot(dx, dy);
-    if (dist <= 0.001) {
-      return { moved: false, distancePx: 0, terrain: this.map.terrainAt(this.partyX, this.partyY) };
+    const dz = newZ - this.partyZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist <= 0.0005) {
+      return { moved: false, distanceM: 0, terrain: this.map.terrainAt(this.partyX, this.partyZ) };
     }
 
-    const wasInVillage = this.isInsideAshenford(this.partyX, this.partyY);
+    const wasInFort = this.isInsideAshenford(this.partyX, this.partyZ);
     this.partyX = newX;
-    this.partyY = newY;
-    this.totalDistancePx += dist;
+    this.partyZ = newZ;
+    this.totalDistanceM += dist;
 
-    const terrain = this.map.terrainAt(newX, newY);
+    const terrain = this.map.terrainAt(newX, newZ);
     let toast: ToastPayload | undefined;
     let lootedSalvageId: string | undefined;
 
-    // Strict Ashenford Village safe zone: zero stamina/sustenance/wheel/spore drain
-    if (!this.isInsideAshenford(newX, newY) && terrain !== 'gate' && terrain !== 'waystation') {
+    if (!this.isInsideAshenford(newX, newZ) && terrain !== 'gate' && terrain !== 'waystation') {
       const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
-      this.stamDebt += (rate.stamPer640Px * dist) / COST_UNIT_PX;
-      this.sustDebt += (rate.sustPer640Px * dist) / COST_UNIT_PX;
-      if (rate.wheelPer640Px < 0) {
-        this.wheelDebt += (Math.abs(rate.wheelPer640Px) * dist) / COST_UNIT_PX;
+      this.stamDebt += (rate.stamPer20M * dist) / COST_UNIT_M;
+      this.sustDebt += (rate.sustPer20M * dist) / COST_UNIT_M;
+      if (rate.wheelPer20M < 0) {
+        this.wheelDebt += (Math.abs(rate.wheelPer20M) * dist) / COST_UNIT_M;
       }
 
       if (this.stamDebt >= 1) {
@@ -190,26 +192,25 @@ export class WorldProofState {
       }
 
       if (terrain === 'spore') {
-        this.sporeDistanceAccum += dist;
-        if (this.sporeDistanceAccum >= SPORE_ROLL_INTERVAL_PX) {
-          this.sporeDistanceAccum -= SPORE_ROLL_INTERVAL_PX;
-          if (rate.calmPer320Px < 0) {
-            this.muleCalmness = Math.max(0, this.muleCalmness + rate.calmPer320Px);
+        this.sporeDistAccum += dist;
+        if (this.sporeDistAccum >= SPORE_ROLL_INTERVAL_M) {
+          this.sporeDistAccum -= SPORE_ROLL_INTERVAL_M;
+          if (rate.calmPer15M < 0) {
+            this.muleCalmness = Math.max(0, this.muleCalmness + rate.calmPer15M);
           }
         }
       }
     }
 
-    if (wasInVillage !== this.isInsideAshenford(newX, newY)) {
+    if (wasInFort !== this.isInsideAshenford(newX, newZ)) {
       toast = {
-        text: this.isInsideAshenford(newX, newY) ? 'Entered Ashenford Village (Safe Zone).' : 'Marched north past Ashenford Gate.',
+        text: this.isInsideAshenford(newX, newZ) ? 'Entered Ashenford Fortress (Safe Zone).' : 'Marched north past Ashenford Gate.',
         tone: 'info',
       };
     }
 
-    // One-time War Salvage proximity pickup
     for (const cache of this.map.salvageCaches) {
-      if (!cache.looted && Math.hypot(newX - cache.x, newY - cache.y) <= 34) {
+      if (!cache.looted && Math.hypot(newX - cache.x, newZ - cache.z) <= 2.4) {
         cache.looted = true;
         this.silver += 12;
         lootedSalvageId = cache.id;
@@ -218,8 +219,18 @@ export class WorldProofState {
       }
     }
 
+    if (!toast) {
+      for (const poi of this.map.pois) {
+        if (!poi.discovered && Math.hypot(newX - poi.x, newZ - poi.z) <= 4.4) {
+          poi.discovered = true;
+          toast = { text: `${poi.name} — ${poi.loreText}`, tone: 'amber' };
+          break;
+        }
+      }
+    }
+
     if (!toast && terrain === 'waystation') {
-      const wsKey = newY > 1800 ? 'ws1' : 'ws2';
+      const wsKey = newZ > 95 ? 'ws1' : 'ws2';
       if (!this.visitedWaystations.has(wsKey)) {
         this.visitedWaystations.add(wsKey);
         toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };
@@ -228,13 +239,12 @@ export class WorldProofState {
 
     if (toast) EventBus.emit('toast:show', toast);
 
-    // Avoid firing HUD state:changed on every 2px microstep unless metrics changed or every 16px
-    if (toast || this.totalDistancePx - this.lastHudBroadcastDist >= 16 || wasInVillage !== this.isInsideAshenford(newX, newY)) {
-      this.lastHudBroadcastDist = this.totalDistancePx;
+    if (toast || this.totalDistanceM - this.lastHudBroadcastDist >= 0.8 || wasInFort !== this.isInsideAshenford(newX, newZ)) {
+      this.lastHudBroadcastDist = this.totalDistanceM;
       EventBus.emit('state:changed', undefined);
     }
 
-    return { moved: true, distancePx: dist, terrain, toast, lootedSalvageId };
+    return { moved: true, distanceM: dist, terrain, toast, lootedSalvageId };
   }
 
   public cycleTransport(): void {

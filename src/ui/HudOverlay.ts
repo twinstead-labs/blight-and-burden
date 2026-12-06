@@ -1,6 +1,5 @@
 import { EventBus, type FpsPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
-import { PIXELS_PER_METER } from '../data/terrain.ts';
 
 export class HudOverlay {
   private readonly root: HTMLElement;
@@ -35,7 +34,7 @@ export class HudOverlay {
     this.renderShell();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click ground or hold WASD to explore North', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD to explore North (Scroll to zoom)', tone: 'amber' });
   }
 
   private renderShell(): void {
@@ -164,8 +163,8 @@ export class HudOverlay {
     const meters = this.state.getDistanceToGateMeters();
     const gateText = this.state.isInsideAshenford()
       ? '· Safe Zone (0 Drain)'
-      : meters <= 3
-        ? '· At Ashenford Gate'
+      : meters <= 1
+        ? '· At Gate'
         : `· ${meters}m to Gate`;
     if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
 
@@ -213,29 +212,33 @@ export class HudOverlay {
     }
     this.toastTimer = window.setTimeout(() => {
       el.classList.remove('visible');
-    }, 1800);
+    }, 2200);
   }
 
   private showHoverBadge(payload: WorldHoverPayload): void {
     const badge = this.hoverBadgeEl;
     const pr = payload.pathResult;
-    const prefix = payload.patrolName ? `${payload.patrolName} · ${payload.terrainLabel}` : payload.terrainLabel;
+    const prefix = payload.patrolName
+      ? `${payload.patrolName} Patrol`
+      : payload.poiName
+        ? `${payload.poiName} (POI)`
+        : payload.terrainLabel;
     let text: string;
     let cls: string;
 
     if (!pr.reachable) {
       text = `${prefix} · ${pr.blockedReason ?? 'Blocked'}`;
       cls = 'tile-hover-badge blocked';
-    } else if (pr.totalDistancePx < 10) {
+    } else if (pr.totalDistanceM < 0.8) {
       text = `${prefix} · Current Position`;
       cls = 'tile-hover-badge info';
     } else {
-      const meters = Math.max(1, Math.round(pr.totalDistancePx / PIXELS_PER_METER));
-      const stam = Math.round(pr.estimatedStam);
-      const sust = Math.round(pr.estimatedSust);
+      const meters = Math.max(1, Math.round(pr.totalDistanceM));
+      const stam = pr.estimatedStam.toFixed(1).replace(/\.0$/, '');
+      const sust = pr.estimatedSust.toFixed(1).replace(/\.0$/, '');
       const wheel = Math.round(pr.estimatedWheelDelta);
       const extra = wheel < 0 ? ` / ${wheel} Wheel` : '';
-      text = `${prefix} · ${meters}m: -${stam} Stam / -${sust} Sust${extra}`;
+      text = `${prefix} · ${meters}m: ~${stam} Stam / ${sust} Sust${extra}`;
       cls = 'tile-hover-badge';
     }
 

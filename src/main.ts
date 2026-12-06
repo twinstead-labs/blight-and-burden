@@ -5,7 +5,7 @@ import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
 import './ui/styles.css';
 import { WorldProofState } from './core/WorldProofState.ts';
-import { createPhaserGame } from './game.ts';
+import { createDioramaGame } from './game.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 
 const gameRoot = document.getElementById('game-root');
@@ -16,5 +16,5 @@ if (!gameRoot || !hudRoot) {
 }
 
 const state = new WorldProofState();
-createPhaserGame(gameRoot, state);
+createDioramaGame(gameRoot, state);
 new HudOverlay(hudRoot, state);

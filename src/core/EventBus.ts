@@ -3,11 +3,12 @@ import type { WorldPathResult } from './Pathfinder.ts';
 
 export interface WorldHoverPayload {
   worldX: number;
-  worldY: number;
+  worldZ: number;
   screenX: number;
   screenY: number;
   terrain: TerrainType;
   terrainLabel: string;
+  poiName?: string;
   patrolName?: string;
   pathResult: WorldPathResult;
 }

@@ -1,10 +1,10 @@
-# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v1.3)
+# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v2.0)
 
 - **Title:** `Blight & Burden`
 - **Target Jam:** OpenGame Game Jam #1 (`opengame.io/jam`) — Deadline: **18 Dec 2026 23:59 PT (19 Dec 14:59 WIB)**
 - **Primary Genre Track:** `Strategy` (Cross-submit Chroma Awards: *Puzzle & Strategy*, deadline 7 Jan 2027)
 - **Platform:** Desktop Browser (Mouse + Keyboard, responsive resize, 100% offline first-frame)
-- **Engine:** Phaser 3 + TypeScript + Vite (Single-threaded static build, target 10–22 MB, 60 FPS)
+- **Engine:** Three.js + TypeScript + Vite (3D Miniature Diorama Overworld + Turn-Based Strategy Core, target `8–14 MB`, 60 FPS)
 - **In-Game Language:** English
 
 ---
@@ -15,11 +15,11 @@
 - **Era:** Classical Kingdom + Lost Alchemy War-Craft (swords, shields, bows/crossbows, armor, lanterns, wooden carts, alchemical siege engines — **strictly NO modern firearms**).
 - **Timeline:** **18 years** after the Great War ended in a fragile truce. The crowns rebuilt grand cities and forgot border villages like **Ashenford**. Over 18 years, abandoned alchemical war-engines corroded and began leaking toxic blight into the forest, twisting wildlife and creeping toward Ashenford.
 - **Player Role:** **Quartermaster** (off-field commander managing crew, supplies, pack grid, routes, and watches — does not occupy a combat slot).
-- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(1600, 448)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford Gate `(1600, 3456)`**.
+- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(x:80, z:22)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:80, z:184)`**.
 - **Defeat Condition:** Village **Blight Creep** reaches **100%**. *(Party wipe is NOT game over; see §7.4).*
 
 ### 1.2 Day 1 Starting State (Immediate 30-Second Onboarding)
-- **Start Position:** Immediately outside Ashenford Gate at world coordinates **`(x:1600, y:3360)`**.
+- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:80, z:178)`**.
 - **Starter Party (4 Crew, Lv.1):** `Vanguard`, `Hunter`, `Field Cook`, `Herbalist`. *(`Scout` and `Tinker` are immediately available on the Ashenford Granary recruit board for `10 Provisions` each).*
 - **Starter Pack (`Backpack 4×2`):** `1 Dry Rations`, `1 Clean Waterskin`, `1 Field Bandage`, `1 Pickaxe` *(4 empty slots open for loot)*.
 - **Starter Currency:** `15 Silver`, `4 Provisions`.
@@ -104,7 +104,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ### 4.2 Spatial Contagion (4 Orthogonal Neighbors: Up/Down/Left/Right)
 - **Raw Blight Crystal (`1×1`, stack 1):** Every Camp Night, adjacent Food/Water becomes `Spoiled` (`0 HP` + `Blighted` if eaten).
-- **Blight Core (`2×2`, stack 1):** Every **640 px (`20m`)** AND every **Camp Night**, adjacent Food/Water becomes `Spoiled` and adjacent Tools lose `-1 Durability`.
+- **Blight Core (`2×2`, stack 1):** Every **40m** traveled AND every **Camp Night**, adjacent Food/Water becomes `Spoiled` and adjacent Tools lose `-1 Durability`.
 - **Counterplay:** Buffer with non-food/non-tool items (`Monster Parts`, `Timber`, `Bandages`, `[Broken] War-Relics`, empty slots) OR place inside the Cart's bottom-right **`2×2` Lead-Lined Partition**.
 
 ### 4.3 Item & Tool Catalog
@@ -113,7 +113,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 | :--- | :--- | :---: | :---: | :--- |
 | **Food (Party)** | Dry Rations | 2 | `2 Prov` / — | `+30 Sust, +5 HP` all crew. `0%` Noise. |
 | **Food (Party)** | Clean Meat / Greens | 2 | — / `+4 Prov` | Raw: `+20 Sust`. Camp Cook *Hot Rations*: instant `+55 Sust, +18 HP` (`+28` Cart), `+15% Noise`. |
-| **Water (Party)** | Clean Waterskin | 2 | `12 Silver` *(24 at ≥50% Creep)* | Map/Camp only: `+25 Sust` all crew + **`Refreshed`** (`-35%` map Stamina cost, min `1`, for next `1280 px` / `40m`). |
+| **Water (Party)** | Clean Waterskin | 2 | `12 Silver` *(24 at ≥50% Creep)* | Map/Camp only: `+25 Sust` all crew + **`Refreshed`** (`-35%` map Stamina cost, min `1`, for next `60m`). |
 | **Fodder** | Mule Fodder | 3 | `8 Silver` / `3` | Feeds Pack Mule for 1 Camp Night. |
 | **Medicine (1 Crew)** | Field Bandage | 2 | `18 Silver` / `7` | `+28 HP`. *(+25% w/ Apothecary Lv.2).* |
 | **Medicine (1 Crew)** | Herbal Antidote | 2 | `22 Silver` / `9` | Cures `Blighted` + `+10 HP`. |
@@ -147,27 +147,25 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ---
 
-## 5. Hybrid Free-Roam Overworld (`3200×3840`) & The Homeward March
+## 5. 3D Miniature Diorama Overworld (`160m × 220m`) & The Homeward March
 
-### 5.1 Hybrid Free-Roam Map Layout (`1m = 32 px`, `100×120` NavGrid)
-- **World Bounds & Safe Haven:** `3200 × 3840` world px (`100m × 120m`), surrounded by an impassable `160 px` dense forest border on West, East, and North. **Ashenford Village (`y: 3488..3840`)** is a fully walkable, pre-revealed safe zone (`0` Stamina/Sustenance/Spore drain).
-- **Ashenford Palisade (`y = 3456`):** Continuous wooden palisade with open **Northern Gate at `(1600, 3456)`**. Day 1 begins just north of the gate at **`(1600, 3360)`**.
-- **Winding Dirt Road:** Single organic `simplex-noise` **Main Dirt Road** connecting Ashenford Gate (`(1600, 3456)`) → Waystation 1 → Waystation 2 → Boss Crater (`(1600, 448)`), replacing manual Worn Trail paving.
-- **Zone 1 — *The Mossy Fringe* (`y: 2304..3456`):** **River 1** (`~y = 2880`) spanned by `3` Wooden Bridges; **Waystation 1** near `(1600, 2368)` (`2 Timber`).
-- **Zone 2 — *The Spore Mire* (`y: 1152..2304`):** **River 2** (`~y = 1728`) spanned by `3` Wooden Bridges; **Waystation 2** near `(1600, 1216)` (`2 Timber + 1 Crystal`).
-- **Zone 3 — *The Ash Scar* (`y: 160..1152`):** Expedition Trail III leads to **Boss Crater** at **`(1600, 448)`**.
+### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, North = `-Z`)
+- **World Bounds & Safe Haven:** `160m × 220m` terrain (`x ∈ [0, 160]`, `z ∈ [0, 220]`), framed by undulating hills (`0.4m..4.8m`) and dense instanced forest groves. **Ashenford Fortress (`x: 62..98, z: 184..210`)** is a closed 4-sided walled plateau (`y = 0.6m`) with 4 corner towers, livestock pen, upgradeable building slots, and zero travel drain (`0 / 0`).
+- **North Gate & Start:** Open North Gatehouse at **`(x:80, z:184)`**; Day 1 expedition starts just north of the gate at **`(x:80, z:178)`** (`15 Silver, 4 Prov`).
+- **S-Curve Valley Road & 4 Branching POIs:** Single `simplex-noise` S-curve **Main Dirt Road** connecting North Gate `(80, 184)` → Waystation 1 → Waystation 2 → Boss Crater `(80, 22)`, with branching dirt footpaths to **4 Lore/Salvage POIs**: Z1 West *Ruined Watchtower*, Z1 East *Overgrown Supply Convoy*, Z2 *Sunken Alchemy Outpost*, Z3 *Shattered Siege Battery*.
+- **Zone 1 — *The Mossy Fringe* (`z: 120..184`):** **River 1** (`~z = 150`, depressed below `y = -0.35m`) spanned by `3` Arched Wooden Bridges; **Waystation 1** near `(80, 126)` (`2 Timber`).
+- **Zone 2 — *The Spore Mire* (`z: 56..120`):** **River 2** (`~z = 88`) spanned by `3` Arched Wooden Bridges; **Waystation 2** near `(80, 64)` (`2 Timber + 1 Crystal`).
+- **Zone 3 — *The Ash Scar* (`z: 10..56`):** Expedition Trail III leads to **Boss Crater** at **`(x:80, z:22)`**.
 
-| Terrain Region | Continuous Cost (`Stam / Sust` per `640 px` = `20m`) | Rules & Interactions |
+| Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `6.5 m/s`) | Rules & Interactions |
 | :--- | :---: | :--- |
-| **Ashenford Village** | `0 / 0` | Pre-revealed safe hub (`y > 3488`). Zero travel drain, houses Hall/Apothecary/Forge/Shop/Stables. |
-| **Main Dirt Road** | `5.0 / 2.5` | Organic winding expedition highway linking Gate, Waystations, and Boss Crater. |
-| **Forest / Ash Scar** | `7.5 / 5.0` | Standard continuous woodland / scorched border terrain between roads and rivers. |
-| **Narrow Roots** | `5.0 / 2.5` | **Backpack ONLY.** With Scout: `2.5 / 2.5` per `640 px`. |
-| **Mire / Mud** | `12.5 / 7.5` | Boggy hollows. Cart pays `22.5 Stam` (`15.0` w/ Vanguard) & `-10 Wheel Integrity / 640 px`. |
-| **Spore Fog** | `10.0 / 5.0` | Every `320 px` (`10m`): `40%` `Blighted` roll (`10%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
-| **River (Non-Bridge)** | **Impassable** | Continuous `simplex-noise` east-west waterway. Filter Kettle refills work within `48 px` of River or Bridge (`1×/spot/day`). |
-| **River Bridge** | `7.5 / 5.0` | Wooden bridge spanning continuous River water (`3` crossings per river). |
-| **War Salvage** | `7.5 / 5.0` | One-time loot cache: Silver, Timber, or `[Broken] War-Relic`. |
+| **Ashenford Fortress** | `0 / 0` | Pre-revealed closed 4-sided safe hub (`x: 62..98, z: 184..210`). Zero drain; Hall/Blacksmith/Apothecary/Stables slots. |
+| **Main Dirt Road** | `3.5 / 1.8` (`1.12×` speed) | S-curve valley road & POI footpaths linking Gate, Waystations, POIs, and Boss Crater. |
+| **Forest / Bridge / Salvage** | `5.0 / 2.5` (`1.0×` speed) | Contoured woodland, arched wooden bridges (`2–3` per river), and one-time War Salvage caches. |
+| **Narrow Roots** | `4.0 / 2.0` (`0.9×` speed) | **Backpack ONLY.** With Scout: `2.5 / 1.5` per `20m`. |
+| **Mire / Mud** | `9.0 / 4.0` (`0.70×` speed) | Boggy hollows. Cart pays `14.0 Stam` (`10.0` w/ Vanguard) & `-5 Wheel Integrity / 20m`. |
+| **Spore Fog** | `7.0 / 3.2` (`0.9×` speed) | Every `15m`: `25%` `Blighted` roll (`6%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
+| **River (Non-Bridge)** | **Impassable** | Carved riverbed below `WATER_LEVEL = -0.35m` (`Beer-Lambert` shader). Filter Kettle refills within `2.5m` of river/bridge (`1×/spot/day`). |
 
 ### 5.2 Enemy Roster (7 Regular + 1 Boss)
 *(Standard encounters: 2–3 enemies by zone; Boss spawns with `1 Ash-Engine Hound`).*

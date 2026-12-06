@@ -1,168 +1,192 @@
-import type Phaser from 'phaser';
-import type { TerrainType, TransportTier } from '../data/terrain.ts';
+import type { TerrainType } from '../data/terrain.ts';
 import { EventBus } from './EventBus.ts';
-import { PALISADE_Y } from './WorldMap.ts';
 import type { WorldProofState } from './WorldProofState.ts';
 
-export class AudioManager {
-  private readonly scene: Phaser.Scene;
-  private readonly state: WorldProofState;
+type BgmKey = 'bgm_village' | 'bgm_explore_z1' | 'bgm_mire_z23' | 'bgm_battle';
+type SfxKey = 'footstep_grass' | 'footstep_dirt' | 'footstep_wood' | 'footstep_mud' | 'ui_click';
 
+export class AudioManager {
+  private readonly state: WorldProofState;
+  private ctx: AudioContext | null = null;
+  private sfxBuffers = new Map<SfxKey, AudioBuffer>();
+  private loadingSfx = false;
   private unlocked = false;
-  private activeBgmKey: 'bgm_village' | 'bgm_forest' | null = null;
-  private bgmInstances: Partial<Record<'bgm_village' | 'bgm_forest', Phaser.Sound.BaseSound>> = {};
-  private loadingBgmKeys = new Set<string>();
-  private stepAccumPx = 0;
-  private creakCooldownMs = 0;
-  private unsubMute?: () => void;
   private destroyed = false;
+
+  private activeBgmKey: BgmKey | null = null;
+  private bgmEls = new Map<BgmKey, HTMLAudioElement>();
+  private bgmTargets = new Map<BgmKey, number>();
+  private stepAccumM = 0;
+  private inBattleMode = false;
+  private unsubs: Array<() => void> = [];
 
   private readonly onGesture = (): void => {
     if (this.destroyed || this.unlocked) return;
     this.unlocked = true;
-    this.resumeAudioContextSafe();
-    this.syncBgmForPosition(this.state.partyY);
+    this.ensureAudioContext();
+    this.syncBgmForPosition(this.state.partyX, this.state.partyZ);
   };
 
-  private readonly onVisibilityChange = (): void => {
+  private readonly onVisibility = (): void => {
     if (this.destroyed) return;
-    const ctx = this.getWebAudioContext();
-    if (!ctx) return;
     if (document.hidden) {
-      if (ctx.state === 'running') {
-        ctx.suspend().catch(() => {});
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
       }
+      for (const a of this.bgmEls.values()) a.pause();
     } else if (this.unlocked && !this.state.muted) {
-      ctx.resume().catch(() => {});
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (this.activeBgmKey) {
+        const el = this.bgmEls.get(this.activeBgmKey);
+        el?.play().catch(() => {});
+      }
     }
   };
 
-  constructor(scene: Phaser.Scene, state: WorldProofState) {
-    this.scene = scene;
+  constructor(state: WorldProofState) {
     this.state = state;
-
     window.addEventListener('pointerdown', this.onGesture, { passive: true });
     window.addEventListener('keydown', this.onGesture, { passive: true });
-    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener('visibilitychange', this.onVisibility);
 
-    this.unsubMute = EventBus.on('audio:mute-changed', (muted) => {
-      this.applyMuteState(muted);
-    });
+    this.unsubs.push(
+      EventBus.on('audio:mute-changed', (muted) => this.applyMuteState(muted)),
+      EventBus.on('toast:show', () => this.playUiClick())
+    );
   }
 
-  private getWebAudioContext(): AudioContext | null {
-    const mgr = this.scene.sound as unknown as { context?: AudioContext };
-    return mgr?.context ?? null;
-  }
-
-  private resumeAudioContextSafe(): void {
-    const ctx = this.getWebAudioContext();
-    if (ctx && ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+  private ensureAudioContext(): void {
+    if (!this.ctx && typeof AudioContext !== 'undefined') {
+      this.ctx = new AudioContext();
     }
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.loadingSfx && this.ctx) {
+      this.loadingSfx = true;
+      void this.preloadSfxBuffers();
+    }
+  }
+
+  private async preloadSfxBuffers(): Promise<void> {
+    const keys: SfxKey[] = ['footstep_grass', 'footstep_dirt', 'footstep_wood', 'footstep_mud', 'ui_click'];
+    await Promise.all(
+      keys.map(async (k) => {
+        try {
+          const resp = await fetch(`./assets/audio/${k}.ogg`);
+          if (!resp.ok || !this.ctx || this.destroyed) return;
+          const buf = await resp.arrayBuffer();
+          const decoded = await this.ctx.decodeAudioData(buf);
+          if (!this.destroyed) this.sfxBuffers.set(k, decoded);
+        } catch {
+          // Safe fallback if offline decode fails
+        }
+      })
+    );
   }
 
   private applyMuteState(muted: boolean): void {
-    this.scene.sound.mute = muted;
+    for (const [k, a] of this.bgmEls) {
+      a.muted = muted;
+      if (muted) a.pause();
+      else if (this.unlocked && k === this.activeBgmKey) a.play().catch(() => {});
+    }
     if (!muted && this.unlocked) {
-      this.resumeAudioContextSafe();
-      this.syncBgmForPosition(this.state.partyY);
+      this.activeBgmKey = null;
+      this.ensureAudioContext();
+      this.syncBgmForPosition(this.state.partyX, this.state.partyZ);
     }
   }
 
-  public syncBgmForPosition(partyY: number): void {
-    if (this.destroyed || !this.unlocked || this.state.muted) return;
-    const target: 'bgm_village' | 'bgm_forest' = partyY > PALISADE_Y ? 'bgm_village' : 'bgm_forest';
+  public playBattleMusic(enabled = true): void {
+    this.inBattleMode = enabled;
+    if (enabled) this.switchBgm('bgm_battle');
+    else this.syncBgmForPosition(this.state.partyX, this.state.partyZ);
+  }
+
+  public syncBgmForPosition(x: number, z: number): void {
+    if (this.destroyed || !this.unlocked || this.inBattleMode) return;
+    let next: BgmKey;
+    if (this.state.isInsideAshenford(x, z)) next = 'bgm_village';
+    else if (z >= 120) next = 'bgm_explore_z1';
+    else next = 'bgm_mire_z23';
+
+    this.switchBgm(next);
+  }
+
+  private switchBgm(target: BgmKey): void {
     if (this.activeBgmKey === target) return;
-
     this.activeBgmKey = target;
-    const other: 'bgm_village' | 'bgm_forest' = target === 'bgm_village' ? 'bgm_forest' : 'bgm_village';
 
-    const prevSound = this.bgmInstances[other];
-    if (prevSound && prevSound.isPlaying) {
-      this.scene.tweens.add({
-        targets: prevSound,
-        volume: 0,
-        duration: 450,
-        onComplete: () => {
-          if (this.activeBgmKey !== other) prevSound.pause();
-        },
-      });
+    for (const [k] of this.bgmEls) {
+      this.bgmTargets.set(k, k === target && !this.state.muted ? 0.24 : 0);
     }
 
-    let nextSound = this.bgmInstances[target];
-    if (!nextSound && !this.scene.cache.audio.exists(target)) {
-      if (!this.loadingBgmKeys.has(target)) {
-        this.loadingBgmKeys.add(target);
-        this.scene.load.audio(target, `./assets/audio/${target}.ogg`);
-        this.scene.load.once(`filecomplete-audio-${target}`, () => {
-          this.loadingBgmKeys.delete(target);
-          if (!this.destroyed && !this.state.muted && this.activeBgmKey === target) {
-            this.playAndFadeInBgm(target);
-          }
-        });
-        this.scene.load.start();
-      }
-      return;
+    if (this.state.muted) return;
+
+    let el = this.bgmEls.get(target);
+    if (!el && typeof Audio !== 'undefined') {
+      el = new Audio(`./assets/audio/${target}.ogg`);
+      el.loop = true;
+      el.volume = 0;
+      el.muted = this.state.muted;
+      this.bgmEls.set(target, el);
     }
-
-    this.playAndFadeInBgm(target);
-  }
-
-  private playAndFadeInBgm(target: 'bgm_village' | 'bgm_forest'): void {
-    if (this.destroyed || this.state.muted) return;
-    let nextSound = this.bgmInstances[target];
-    if (!nextSound && this.scene.cache.audio.exists(target)) {
-      nextSound = this.scene.sound.add(target, { loop: true, volume: 0 });
-      this.bgmInstances[target] = nextSound;
-    }
-
-    if (nextSound) {
-      if (!nextSound.isPlaying) {
-        if (nextSound.isPaused) nextSound.resume();
-        else nextSound.play({ loop: true, volume: 0 });
-      }
-      this.scene.tweens.add({
-        targets: nextSound,
-        volume: 0.28,
-        duration: 500,
-      });
+    this.bgmTargets.set(target, 0.24);
+    if (el && this.unlocked && !this.state.muted && !document.hidden) {
+      el.play().catch(() => {});
     }
   }
 
   public playUiClick(): void {
     if (this.destroyed || !this.unlocked || this.state.muted || document.hidden) return;
-    if (this.scene.cache.audio.exists('ui_click')) {
-      this.scene.sound.play('ui_click', { volume: 0.35 });
-    }
+    this.playBuffer('ui_click', 0.28, 1.0);
   }
 
-  public recordTravel(distancePx: number, dtMs: number, terrain: TerrainType, transport: TransportTier): void {
+  private playBuffer(key: SfxKey, volume: number, rate: number): void {
+    const buf = this.sfxBuffers.get(key);
+    if (!buf || !this.ctx || this.ctx.state !== 'running') return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const gain = this.ctx.createGain();
+    gain.gain.value = volume;
+    src.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start();
+  }
+
+  public update(dt: number, movedM: number, terrain: TerrainType): void {
     if (this.destroyed) return;
-    this.creakCooldownMs = Math.max(0, this.creakCooldownMs - dtMs);
-    if (distancePx <= 0.1) return;
 
-    this.syncBgmForPosition(this.state.partyY);
-    this.stepAccumPx += distancePx;
+    // Smooth crossfade volumes every frame
+    for (const [k, el] of this.bgmEls) {
+      const targetVol = this.state.muted ? 0 : (this.bgmTargets.get(k) ?? 0);
+      if (Math.abs(el.volume - targetVol) > 0.005) {
+        el.volume = Math.max(0, Math.min(1, el.volume + (targetVol - el.volume) * Math.min(1, dt * 2.8)));
+      } else {
+        el.volume = targetVol;
+        if (targetVol === 0 && !el.paused) el.pause();
+      }
+    }
 
-    if (this.stepAccumPx >= 34) {
-      this.stepAccumPx -= 34;
-      if (this.unlocked && !this.state.muted && !document.hidden) {
-        const key =
-          terrain === 'mud' || terrain === 'spore'
-            ? 'footstep_mud'
-            : terrain === 'bridge' || terrain === 'village'
-              ? 'footstep_wood'
-              : 'footstep_grass';
-        if (this.scene.cache.audio.exists(key)) {
-          this.scene.sound.play(key, {
-            volume: 0.16,
-            rate: 0.92 + Math.random() * 0.16,
-          });
-        }
-        if (transport === 'cart' && this.creakCooldownMs <= 0 && this.scene.cache.audio.exists('cart_creak')) {
-          this.scene.sound.play('cart_creak', { volume: 0.14 });
-          this.creakCooldownMs = 3400;
+    if (movedM > 0.001) {
+      this.syncBgmForPosition(this.state.partyX, this.state.partyZ);
+      this.stepAccumM += movedM;
+      if (this.stepAccumM >= 1.35) {
+        this.stepAccumM -= 1.35;
+        if (this.unlocked && !this.state.muted && !document.hidden) {
+          const sfxKey: SfxKey =
+            terrain === 'mud' || terrain === 'spore'
+              ? 'footstep_mud'
+              : terrain === 'bridge' || terrain === 'village' || terrain === 'gate'
+                ? 'footstep_wood'
+                : terrain === 'road' || terrain === 'poi'
+                  ? 'footstep_dirt'
+                  : 'footstep_grass';
+          this.playBuffer(sfxKey, 0.16, 0.92 + Math.random() * 0.16);
         }
       }
     }
@@ -172,12 +196,17 @@ export class AudioManager {
     this.destroyed = true;
     window.removeEventListener('pointerdown', this.onGesture);
     window.removeEventListener('keydown', this.onGesture);
-    document.removeEventListener('visibilitychange', this.onVisibilityChange);
-    this.unsubMute?.();
-    for (const s of Object.values(this.bgmInstances)) {
-      s?.stop();
-      s?.destroy();
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.unsubs.forEach((fn) => fn());
+    this.unsubs = [];
+    for (const el of this.bgmEls.values()) {
+      el.pause();
+      el.src = '';
     }
-    this.bgmInstances = {};
+    this.bgmEls.clear();
+    if (this.ctx) {
+      this.ctx.close().catch(() => {});
+      this.ctx = null;
+    }
   }
 }
