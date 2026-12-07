@@ -1,10 +1,10 @@
-# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v2.1)
+# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v3.0 — Wartales Edition)
 
 - **Title:** `Blight & Burden`
 - **Target Jam:** OpenGame Game Jam #1 (`opengame.io/jam`) — Deadline: **18 Dec 2026 23:59 PT (19 Dec 14:59 WIB)**
 - **Primary Genre Track:** `Strategy` (Cross-submit Chroma Awards: *Puzzle & Strategy*, deadline 7 Jan 2027)
 - **Platform:** Desktop Browser (Mouse + Keyboard, responsive resize, 100% offline first-frame)
-- **Engine:** Three.js + TypeScript + Vite (3D Miniature Diorama Overworld + Turn-Based Strategy Core, target `8–14 MB`, 60 FPS)
+- **Engine:** Three.js + TypeScript + Vite (3D Wartales-style Diorama Overworld + `12 × 9` Tactical Grid Combat + Dark Strategy Core, `dist/` `< 22 MB`, 60 FPS)
 - **In-Game Language:** English
 
 ---
@@ -15,15 +15,15 @@
 - **Era:** Classical Kingdom + Lost Alchemy War-Craft (swords, shields, bows/crossbows, armor, lanterns, wooden carts, alchemical siege engines — **strictly NO modern firearms**).
 - **Timeline:** **18 years** after the Great War ended in a fragile truce. The crowns rebuilt grand cities and forgot border villages like **Ashenford**. Over 18 years, abandoned alchemical war-engines corroded and began leaking toxic blight into the forest, twisting wildlife and creeping toward Ashenford.
 - **Player Role:** **Quartermaster** (off-field commander managing crew, supplies, pack grid, routes, and watches — does not occupy a combat slot).
-- **Win Condition:** Slay **The Leaking Colossus** at Boss Crater `(x:130, z:32)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:130, z:322)`**.
+- **Win Condition:** Slay **The Leaking Colossus** (`Mutant`) at Boss Crater `(x:210, z:48)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:210, z:548)`**.
 - **Defeat Condition:** Village **Blight Creep** reaches **100%**. *(Party wipe is NOT game over; see §7.4).*
 
 ### 1.2 Day 1 Starting State (Immediate 30-Second Onboarding)
-- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:130, z:314)`**.
+- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:210, z:538)`**.
 - **Starter Party (4 Crew, Lv.1):** `Vanguard`, `Hunter`, `Field Cook`, `Herbalist`. *(`Scout` and `Tinker` are immediately available on the Ashenford Granary recruit board for `10 Provisions` each).*
 - **Starter Pack (`Backpack 4×2`):** `1 Dry Rations`, `1 Clean Waterskin`, `1 Field Bandage`, `1 Pickaxe` *(4 empty slots open for loot)*.
 - **Starter Currency:** `15 Silver`, `4 Provisions`.
-- **Organic 3-Minute Flow:** Adjacent north tile glows (`Click tile or WASD to march`); guaranteed 1 War Salvage/hunt tile and 1 light Zone 1 encounter within 2 steps.
+- **Organic 3-Minute Flow:** Adjacent north trail glows (`Click tile or WASD to march`); guaranteed War Salvage/hunt & light Zone 1 encounter along the first stretch.
 
 ### 1.3 Cinematic 4-Panel Prologue (Max 1 Sharp Sentence/Panel)
 Click anywhere or press `Space` to advance; `[Skip]` always visible.
@@ -37,195 +37,127 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 ## 2. Crew System: 6 Specialists (Permanent Max 4 per Expedition)
 
 - **Composition:** 100% free (duplicates allowed; permanent 4-slot party size).
-- **3 Status Bars ONLY (No Morale):**
+- **Resource Separation (Overworld vs Combat):**
   1. **HP** (Red).
-  2. **Sustenance** (Amber — `Max 100`). At `0`: `-10 HP` per map step/night & blocks natural Stamina recovery.
-  3. **Stamina** (Green — `Max 100`; `110` Wall Lv.1; `115` Wall Lv.2). At `0`: applies `Exhausted` (`-30% ATK`, `-3 SPD`).
-- **3 Position Tags:** `Melee` (Front `100%` / Back `-40%` DMG), `Ranged/Support` (Back `100%` / Front `-25%` DMG), `Flexible` (`100%` both rows).
-- **Locked Primary Specialist Names:** `Torin` (Vanguard), `Rowan` (Hunter), `Pip` (Scout), `Bramwell` (Field Cook), `Tamsin` (Tinker), `Oona` (Herbalist).
+  2. **Sustenance** (Amber — `Max 100`). At `0`: `-10 HP` per map/night step & blocks natural Stamina recovery.
+  3. **Stamina** (Green — `Max 100` — **Overworld ONLY**; `110` Wall Lv.1; `115` Wall Lv.2). At `0`, crew enters combat **`Exhausted`** (`-25% DMG, -1 Move`).
+  4. **Valor Points (`Max 6` shared party pool — Combat ONLY):** Basic attacks cost `0 VP`; Signature skills cost `1 VP`; Tactical skills cost `2 VP`. Refills to `6/6` at Camp or Ashenford + `+1 VP` on specific skills/kills.
+- **Locked Primary Specialist Names & Mixamo Rigs:**
+  - `Torin` (**Vanguard** — `torin_paladin.glb`, Frontline Tank)
+  - `Rowan` (**Hunter** — `rowan_erika.glb`, Ranged Marksman)
+  - `Pip` (**Scout** — `pip_heraklios.glb`, Skirmisher / Flanker)
+  - `Bramwell` (**Field Cook** — `bramwell_brute.glb`, Fire Bruiser)
+  - `Tamsin` (**Tinker** — `tamsin_dreyar.glb`, Trap / Debuff Bruiser)
+  - `Oona` (**Herbalist** — `oona_arissa.glb`, Healer / Cleanser)
 - **Duplicate/Replacement Recruit Name Pool:** `["Caleb", "Fenna", "Orin", "Brynn", "Hal", "Mylo", "Doren", "Vesper"]` *(guarantees two crew members never share the same name in the Night Roster or HUD)*.
 
-### 2.1 Specialist Blueprint
+### 2.1 Specialist Blueprint (3 Combat Skills Each + Overworld / Camp Passives)
 
-| Specialist | Tag | Base Stats (HP/ATK/DEF/SPD) | Basic Attack (0 Stam, 1.0×) | Combat Skill (8–12 Stam) | Map & Logistics Passive | Camp Duty (1 Unique) |
+| Specialist | Rig (`Mixamo`) | Base Stats (HP/ATK/DEF/Move) | `0 VP` Basic | `1 VP` Signature | `2 VP` Tactical | Map & Camp Passive |
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- |
-| **Vanguard** *(Tier S)* | `Melee` | `110 / 10 / 9 / 5` | **Cleave:** Heavy single-target strike. | **Bulwark & Reins** (`10 Stam`): Taunt 2r (**redirects ALL enemy single-target attacks including `⚔️ Back` and `🐴/🛞 Transport` to Vanguard**), `-40%` DMG taken, `+35` Mule Calmness. | **Caravan Muscle:** Cart Mud cost `2× → 1.25×`; prevents Mule panic in Spore Fog. | **Fortify:** `-8%` Ambush chance + `+2 DEF` to Front Row if ambushed. |
-| **Hunter** *(Tier A)* | `Ranged/Support` | `75 / 16 / 4 / 8` | **Piercing Shot:** Hits any enemy row. | **Vital Harvest** (`10 Stam`, `1.35×`): `+40%` DMG vs `Marked`; kill guarantees rare Monster Part drop. | **Butcher's Eye:** `+1` Clean Meat on hunt tiles & `+1` bonus Monster Part after combat. | **Set Snare:** `50%` chance to gain `1 Clean Meat` if night has no Ambush. |
-| **Scout** *(Tier A)* | `Flexible` | `70 / 12 / 4 / 10` | **Quick Slash:** Optional free row-swap after attacking. | **Expose Weakness** (`8 Stam`, `0.8×`): Inflicts `Marked` (`+35%` DMG taken, 2r) & cancels `⚠️ Heavy Charge`. | **Pathfinder:** `+1` Fog-of-War radius, peeks adjacent danger icons, Narrow Roots `6 → 4 Stam`. | **Conceal Camp:** Cuts total camp `Noise` by `-35%` & party acts first on Ambush. |
-| **Field Cook** *(Tier B)* | `Flexible` | `85 / 10 / 6 / 6` | **Iron Ladle / Ember Toss:** Strike front/mid foe. | **Pitch-Oil Flare** (`11 Stam`, `0.85×` to 2 foes): Inflicts `Burn` (2r, `+50%` vs spore), party `+15% Crit` (2r) + orange glow flash. | **Torchbearer:** Cuts Spore Fog `Blighted` proc chance `40% → 10%` for entire party. | **Hot Rations:** Consumes `1 Clean Meat` **immediately in Camp** to apply `+55 Sust, +18 HP` all (`+28 HP` w/ Cart, `+15% Noise`) — **does NOT add an item to grid**. |
-| **Tinker** *(Tier B)* | `Melee` | `80 / 11 / 7 / 5` | **Wrench Bash:** `-3 DEF` (2r, non-stacking / refresh only). | **Shrapnel Trap** (`12 Stam`, `1.4×`): Active **2 rounds or until triggered**. Detonates **BEFORE** an enemy attack hits Back Row or Transport, **canceling that attack**, dealing `1.4×` DMG + `Stunned` 1r. | **Salvager & Miner:** `+1` yield on Crystal/Timber tiles & `50%` chance to save Pickaxe durability. *(All crews may mine w/ Pickaxe).* | **Field Repair:** Restores `+35%` Cart Wheel Integrity OR `+2` Durability to 1 tool. |
-| **Herbalist** *(Tier C)* | `Ranged/Support` | `60 / 6 / 3 / 7` | **Blight Lancet:** If target has `Burn` or `Blighted`, extends duration `+1r` (cap 3r). | **Field Triage** (`10 Stam`): Heals `+30 HP` (1 ally), cures `Blighted`, clears 1 `Strain`. | **Forager & Purifier:** `+1` Wild Herbs on flora tiles & `50%` chance to save Filter Kettle durability. | **Brew & Tend:** Crafts `1 Wild Herbs` → `1 Antidote` or `1 Tonic` *(blocked if grid full & no stackable slot)* & halts overnight `Blighted` tick. |
+| **Vanguard** *(Torin)* | `Paladin` | `115 / 12 / 9 / 4` | **Shield Cleave:** Strike + engage target. | **Bulwark & Reins:** Taunt nearby foes 2r, `-40%` DMG taken, `+1 VP` on block. | **Bastion Slam:** Line pushback + `Stunned` 1r on Engaged foe. | **Caravan Muscle:** Mud Cart Stam `11 → 8`; Mule panic immunity; Camp Fortify `-8%` Ambush. |
+| **Hunter** *(Rowan)* | `Erika Archer` | `78 / 16 / 4 / 4` | **Piercing Shot:** Long-range `5`-tile shot. | **Vital Harvest:** `1.35×` shot (`+40%` vs `Marked`), kill `+1 VP` & rare drop. | **Pinning Volley:** `3×3` AoE arrow rain (`-2 Move` 1r). | **Butcher's Eye:** `+1` Clean Meat / bonus Monster Part; Camp Set Snare. |
+| **Scout** *(Pip)* | `Heraklios` | `74 / 13 / 4 / 6` | **Quick Slash:** Strike + disengage step (`No AoO`). | **Expose Weakness:** `Marked` (`+35%` DMG taken, 2r) & cancels Orange `Enemy Tell`. | **Shadow Flank:** Leap behind foe (`Flank +30%` guaranteed) + `Bleed`. | **Pathfinder:** `+15m` sight radius, Roots `1.8 / 1.2`, Camp `-35%` Noise. |
+| **Field Cook** *(Bramwell)* | `Brute` | `92 / 14 / 6 / 4` | **Heavy Cleaver:** Strike adjacent foe (`+1 VP` vs Burning). | **Pitch-Oil Toss:** Splash `Burn` 2r (`1.5×` vs spore) on `2×2` tiles. | **Boil-Over Charge:** High-impact knockback + party `+15% Crit` 2r. | **Torchbearer & Hot Rations:** Cuts Spore Blight `25% → 6%`; instant Camp `+55 Sust, +18 HP` (`+28` Cart). |
+| **Tinker** *(Tamsin)* | `Dreyar` | `84 / 12 / 7 / 4` | **Wrench Bash:** `-3 DEF` 2r (refresh). | **Shrapnel Trap:** Arm `1`-tile mine (cancels mover + `Stunned` 1r). | **Alchemical Bomb:** `3×3` AoE armor shred (`-4 DEF`) + `Burn`. | **Salvager & Field Repair:** `+1` Crystal/Timber; `50%` save Pickaxe; Camp `+35%` Wheel or `+2` Dur. |
+| **Herbalist** *(Oona)* | `Arissa` | `66 / 9 / 3 / 5` | **Blight Lancet:** Strike (`+1r` extends DoT). | **Field Triage:** Heal `+32 HP` (allied target, range 4), cures `Blighted`. | **Purifying Mist:** `3×3` allied heal `+22 HP`, cleanse all DoTs, `+1 VP`. | **Forager & Brew:** `+1` Herbs, `50%` save Filter Kettle; Camp Brew Antidote/Tonic & halt `Blighted` tick. |
 
-### 2.2 Fast Leveling Curve (Max Lv.5 — No Extra Action Buttons)
-- **XP Thresholds:** `Lv.2 (60 XP)` → `Lv.3 (140 XP)` → `Lv.4 (260 XP)` → `Lv.5 (420 XP)`. *(Combat: `25–50 XP`; Landmark/Harvest: `10–15 XP`).*
+### 2.2 Fast Leveling Curve (Max Lv.5)
+- **XP Thresholds:** `Lv.2 (60 XP)` → `Lv.3 (140 XP)` → `Lv.4 (260 XP)` → `Lv.5 (420 XP)`.
 - **Stat Growth per Level:** `+10% Max HP`, `+1 ATK`, `+1 DEF`.
 - **Recruit Catch-Up:** New recruits join at `Math.max(1, highestRosterLevel - 1)`.
-- **12 Passive/Skill Upgrades (Lv.3 & Lv.5):**
-  - **Vanguard:** Lv.3 Bulwark DMG cut `40% → 55%` | Lv.5 Cleave inflicts `-20% ATK` (1r).
-  - **Hunter:** Lv.3 Piercing Shot `+15% Crit` | Lv.5 Vital Harvest Marked bonus `40% → 65%`.
-  - **Scout:** Lv.3 Expose Weakness also applies `-2 SPD` | Lv.5 Quick Slash `+30% DMG` vs `Marked` & restores `+5 Stamina` on hit.
-  - **Field Cook:** Lv.3 Hot Rations grants extra `+10 HP` | Lv.5 Pitch-Oil Flare hits **all enemies**.
-  - **Tinker:** Lv.3 Shrapnel Trap `+40% DMG` | Lv.5 Wrench Bash `-5 DEF` (non-stacking).
-  - **Herbalist:** Lv.3 Field Triage heals `+42 HP` | Lv.5 Field Triage also heals `+15 HP` to all other allies.
+- **Lv.3 & Lv.5 Skill Upgrades:** Unlock enhanced multipliers, extra VP generation, wider AoE, and `-DEF`/`+Crit` bonuses on each specialist's 3 skills.
 
 ---
 
-## 3. Tactical 2-Row Combat System (30–60s/Battle)
+## 3. 3D Tactical Grid Combat (`12 × 9` Tiles, `2m × 2m` Each)
 
-- **Formation:** Front Row (`1–4`), Back Row (`1–4`), Transport Slot behind Back Row.
-  - **Exposed Line:** Empty Front Row strips melee protection from Back Row and exposes Transport directly to melee foes.
-  - **Row Swap:** Costs 1 turn (`[3] Swap Row`), except Scout's free post-attack swap.
-- **Locked Damage Formula:** `Damage = Math.max(2, Math.round(ATK * SkillMult - DEF * 0.6))` *(Crit: `1.5×`; Spore weakness to Burn: `1.5×` DoT tick)*.
-- **Turn Order:** Sorted by `SPD`.
-- **Enemy Intent Icons:** `⚔️ Front` | `⚔️ Back` | `🐴/🛞 Target Transport` | `🔀 Drag/Shove` | `⚠️ Heavy Charge` (cancelable by Scout).
-- **Quartermaster Commands (2 Separate HUD Buttons):**
-  - **`[Q] Use Supply` (1-Round Cooldown — usable R1, R3, R5…):** Use 1 Medicine/Tonic from grid without spending a crew turn.
-  - **`[B] Drop Bait` (Always Active):** Discard 1 Food item from grid. Guarantees `100%` safe flee vs regular enemies; vs **Boss / Homeward March pursuers**, distracts them for 1 full turn (no free flee).
-- **Battle Fatigue:** Normal Combat **Round 4+** (`-5 Stam`/crew/round); Boss & Homeward March Pursuers **Round 6+** (`-5 Stam`/crew/round).
-- **5 Status Effects (DoT Duration Capped at 3 Rounds):** `Blighted` (`-6 HP/r`, `-40%` heal), `Burn` (`-6 HP/r`, `-9 HP` vs spore), `Marked` (`+35%` DMG taken, 2r), `Exhausted` (`0 Stam`: `-30% ATK, -3 SPD`), `Stunned` / `Panicked` (Mule at `0 Calmness` drops 1 random item; recoverable only if battle won).
+- **Battlefield:** `12 × 9` tactical arena (`24m × 18m`, procedural obstacles matching Z1–Z3 biome terrain).
+- **Alternating Free-Pick Turn Order (`Ally ↔ Enemy`):** Player picks ANY ready crew member next (displayed on temporary Battle Turn Ribbon).
+- **Engagement & Attack of Opportunity (`AoO`):** Moving adjacent to an enemy engages them; stepping away triggers a free `AoO` strike unless using `Disengage` or Scout passive.
+- **Flank / Backstab (`+30% DMG`):** Attacking from an engaged enemy's flank or rear deals `+30% DMG`.
+- **Orange `1-Turn Enemy Tell` Zones:** Heavy/AoE monster & boss skills project glowing orange ground telegraph tiles on Round `N` that detonate at start of Round `N+1` (counterable via step-out, pushback, stun, or Scout *Expose Weakness*).
+- **Locked Damage Formula:** `Damage = Math.max(2, Math.round(ATK * SkillMult - DEF * 0.6))` *(+`30%` Flank/Backstab; `1.5×` Crit; `1.5×` Burn tick vs spore)*.
+- **Quartermaster Commands:** `[Q] Use Supply` (1-round cooldown) & `[B] Drop Bait` (`100%` flee vs squads; `1`-turn stun/distract vs Bosses/Pursuers).
+- **Status Effects (Capped 3 Rounds):** `Blighted` (`-6 HP/r, -40% heal`), `Burn` (`-6 HP/r, -9 vs spore`), `Marked` (`+35% DMG taken`), `Exhausted` (`-25% DMG, -1 Move`), `Stunned` / `Bleed` / `Panicked`.
 
 ---
 
 ## 4. Grid Inventory, Transport & Spatial Contagion
 
-- **Grid Dimensions Locked as `Cols × Rows` (Landscape Orientation):**
-  - **Backpack:** **`4×2`** (`8` slots)
-  - **Pack Mule:** **`5×3`** (`15` slots)
-  - **Expedition Cart:** **`6×4`** (`24` slots)
-- **Interaction:** Click-to-Pick & Click-to-Place swap (NO Tetris rotation; Right-Click Quick Use for Rations/Waterskin). All regular items = `1×1`; **Blight Core = `2×2`**.
-
-### 4.1 Transport Tiers
-
-| Transport | Grid (`Cols×Rows`) | Cost | Movement & Terrain | Noise & Combat Risk | Special Trait |
-| :--- | :---: | :---: | :--- | :--- | :--- |
-| **Backpack** | `4×2` (8) | Free | `1×` Stam. **Only transport allowed on Narrow Roots.** | `0%` Noise. **Untargetable** in combat. | Zero upkeep. |
-| **Pack Mule** | `5×3` (15) | `90 Silver` *(Stables Lv.1)* | `1×` Stam (no Narrow Roots). | `+10%` Noise. **Calmness (0–100)**: `0` = Panicked (drops 1 item). | Needs `1 Mule Fodder`/Camp (`-35 Calmness` if unfed). |
-| **Expedition Cart** | `6×4` (24) | `220 Silver` *(Stables Lv.2)* | Mud `2×` (`1.25×` w/ Vanguard). | `+25%` Noise. **Wheel Integrity (0–100)**: `<50%` = 2× move cost; `0%` = immobilized until repaired or **Dump Load** *(permanently discard 2 non-Core item slots from Cart → emergency `+25% Wheel Integrity`)*. | Built-in Field Stove (`+10 HP` on Hot Rations); supports **Lead-Lined Partition** (`110 Silver` → **bottom-right `2×2` zone on Cart is immune & blocks contagion**, fitting `2×2 Blight Core` directly for 100% isolation or shielding 4 items). |
-
-### 4.2 Spatial Contagion (4 Orthogonal Neighbors: Up/Down/Left/Right)
-- **Raw Blight Crystal (`1×1`, stack 1):** Every Camp Night, adjacent Food/Water becomes `Spoiled` (`0 HP` + `Blighted` if eaten).
-- **Blight Core (`2×2`, stack 1):** Every **40m** traveled AND every **Camp Night**, adjacent Food/Water becomes `Spoiled` and adjacent Tools lose `-1 Durability`.
-- **Counterplay:** Buffer with non-food/non-tool items (`Monster Parts`, `Timber`, `Bandages`, `[Broken] War-Relics`, empty slots) OR place inside the Cart's bottom-right **`2×2` Lead-Lined Partition**.
-
-### 4.3 Item & Tool Catalog
-
-| Category | Item | Stack | Cost (Buy/Sell) | Effect |
-| :--- | :--- | :---: | :---: | :--- |
-| **Food (Party)** | Dry Rations | 2 | `2 Prov` / — | `+30 Sust, +5 HP` all crew. `0%` Noise. |
-| **Food (Party)** | Clean Meat / Greens | 2 | — / `+4 Prov` | Raw: `+20 Sust`. Camp Cook *Hot Rations*: instant `+55 Sust, +18 HP` (`+28` Cart), `+15% Noise`. |
-| **Water (Party)** | Clean Waterskin | 2 | `12 Silver` *(24 at ≥50% Creep)* | Map/Camp only: `+25 Sust` all crew + **`Refreshed`** (`-35%` map Stamina cost, min `1`, for next `60m`). |
-| **Fodder** | Mule Fodder | 3 | `8 Silver` / `3` | Feeds Pack Mule for 1 Camp Night. |
-| **Medicine (1 Crew)** | Field Bandage | 2 | `18 Silver` / `7` | `+28 HP`. *(+25% w/ Apothecary Lv.2).* |
-| **Medicine (1 Crew)** | Herbal Antidote | 2 | `22 Silver` / `9` | Cures `Blighted` + `+10 HP`. |
-| **Medicine (1 Crew)** | Bitterleaf Tonic | 2 | `25 Silver` / `10` | `+45 Stamina` + `Strain`. 2nd use before sleep = **`Tonic Sickness`** (`-15 HP`, `-25%` accuracy). |
-| **Material** | Wild Herbs | 3 | — / `8 Silver` | Herbalist Camp *Brew & Tend* → `1 Antidote` or `1 Tonic`. |
-| **Tool** | Pickaxe / Hatchet | 1 (4 Dur) | `25 Silver` | Harvests `Clean Timber` & `Raw Blight Crystal`. |
-| **Tool** | Filter Kettle | 1 (4 Dur) | `30 Silver` | Refills `1 Clean Waterskin` free at River tiles (1×/tile/day). |
-| **Tool** | Repair Kit | 1 (2 Dur) | `30 Silver` | Restores `+40 Wheel Integrity` OR `+2 Durability` to 1 tool. |
-| **Loot** | Monster Parts (Z1/Z2/Z3) | 2 | — / `20 / 35 / 55 Silver` | Sold to Village Trader. Contagion-safe buffer. |
-| **Loot** | Clean Timber | 2 | — / `12 Silver` | Village Ruins upgrades & Waystations. Contagion-safe buffer. |
-| **Loot** | Raw Blight Crystal | 1 | — / `75 Silver` | Tier 2 Gear, Grand Relic restore, Waystation 2. **Spreads contagion.** |
-| **Loot** | `[Broken]` Field Relic | 1 | — / **`35 Silver`** | Unusable in field; restore at Blacksmith Lv.1 (`45 Silver`). Contagion-safe buffer. |
-| **Loot** | `[Broken]` Grand Relic | 1 | — / **`60 Silver`** | Unusable in field; restore at Blacksmith Lv.2 (`75 Silver + 1 Crystal`). Contagion-safe buffer. |
-
-### 4.4 Equipment (4 Tiers) & 8 Curated Lost War-Relics
-2 slots per crew (**Weapon**, **Armor**):
-- **Tier 0 — Worn:** Starting gear.
-- **Tier 1 — Iron (`Blacksmith Lv.1`, `45 Silver`):** Weapon `+3 ATK` | Armor `+18 Max HP, +2 DEF`.
-- **Tier 2 — Blight-Forged (`Blacksmith Lv.2`, `90 Silver + 1 Crystal`):** Weapon `+6 ATK` | Armor `+35 Max HP, +4 DEF, 30%` Blight resist.
-- **Tier Relic — 8 Uncraftable Lost War-Relics:**
-  - *4 Field Relics (Z1–Z2 drops, Restore at Blacksmith Lv.1 for `45 Silver`):*
-    1. **Sapper's Breaching Maul** *(Weapon — `Melee`)*: `+4 ATK`, ignores `30%` enemy DEF.
-    2. **Borderland Crossbow** *(Weapon — `Ranged/Support`)*: `+4 ATK`, `+10% Crit`, ignores Front-Row `-25%` penalty.
-    3. **Alchemist's Censer** *(Weapon — `Flexible`)*: `+4 ATK`, `30%` chance on Basic Attack to inflict `Burn` (2r).
-    4. **Outrider's Brigandine** *(Armor — Universal)*: `+22 Max HP, +2 DEF, +2 SPD`.
-  - *4 Grand Relics (Z2–Z3/Boss drops, Restore at Blacksmith Lv.2 for `75 Silver + 1 Crystal`):*
-    5. **Sunfire Halberd** *(Weapon — Universal)*: `+7 ATK`, `+25% DMG` vs `Burn` or `Blighted` foes.
-    6. **Vanguard's Siege Plate** *(Armor — Universal)*: `+45 Max HP, +5 DEF`, **immune to `Drag/Shove`**.
-    7. **Warden's Lead-Lined Coat** *(Armor — Universal)*: `+35 Max HP, +4 DEF`, **immune to `Blighted`**.
-    8. **Quartermaster's Bandolier** *(Armor — Universal)*: `+30 Max HP, +3 DEF`, wearer's Skill costs `-3 Stamina`.
+- **Grid Dimensions Locked as `Cols × Rows`:** **Backpack `4×2` (8)** | **Pack Mule `5×3` (15, `90 Silver`)** | **Expedition Cart `6×4` (24, `220 Silver`, supports `110 Silver` bottom-right `2×2` Lead-Lined Partition)**.
+- **Spatial Contagion:**
+  - **Raw Blight Crystal (`1×1`):** Spoils adjacent Food/Water every Camp Night.
+  - **Blight Core (`2×2`):** Every **`60m`** traveled AND every **Camp Night**, spoils adjacent Food/Water & degrades adjacent Tools (`-1 Dur`). Insulated inside the Cart's `2×2` Lead-Lined Partition or buffered with non-food/non-tool items.
+- **Waterskin Refreshed:** Lasts **`90m`** (`-35%` overworld Stamina cost, min `1`).
+- **Equipment (4 Tiers) & 8 Curated Lost War-Relics:** Preserved identically from v2.1 (Worn / Iron / Blight-Forged + 4 Field Relics + 4 Grand Relics).
 
 ---
 
-## 5. 3D Miniature Diorama Overworld (`260m × 380m`) & The Homeward March
+## 5. `420m × 640m` Wartales Overworld, Chunk Streaming & Roster
 
-### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, `80m` Endless Vista Skirt)
-- **Playable Bounds & Vista Skirt:** `260m × 380m` (`x ∈ [0, 260]`, `z ∈ [0, 380]`), surrounded seamlessly by an **`80m`** non-playable Endless Horizon Vista Skirt (`420m × 540m` total mesh) dissolving into twilight mist.
-- **Expanded Ashenford Fortress (`x: 102..158, z: 322..364`, `56m × 42m`):** Closed 4-sided walled plateau (`y = 0.6m`) with 4 corner towers, cobblestone courtyard wings, livestock pen, and zero drain. Open North Gate at **`(x:130, z:322)`**; Day 1 starts at **`(x:130, z:314)`** (`15 Silver, 4 Prov`).
-- **Zone Progression & Mandatory Chokepoint Gatekeepers (`z ≈ 222` & `z ≈ 118`):** Steep impassable canyon ridges divide zones, leaving ONLY 1 fortified chokepoint pass (`~10m` wide) per border sealed by a barricade until its Gatekeeper falls:
-  - **Zone 1 — *The Mossy Fringe* (`z: 222..322`):** Tier 1 packs (Lv.1–2), **River 1** (`~z = 272`, `3` Arched Bridges), **Waystation 1** near `(130, 234)`, `2` Z1 POIs (*Ruined Watchtower* & *Overgrown Supply Convoy*).
-  - **Chokepoint 1 (`z ≈ 222`, *The Bridge of Thorns*):** Thorny barricade guarded by **The Mire-Tusk Matriarch** (`165 HP`, drops Field Relic + `-12%` Creep).
-  - **Zone 2 — *The Spore Mire* (`z: 118..222`):** Tier 2 packs (Lv.3–4), **River 2** (`~z = 170`, `3` Arched Bridges), **Waystation 2** near `(130, 130)`, Z2 POI (*Sunken Alchemy Outpost*).
-  - **Chokepoint 2 (`z ≈ 118`, *The Ash-Gate Crossing*):** Iron barricade guarded by **The Cinder-Bound Warden** (`240 HP`, drops Grand Relic + Crystal + `-12%` Creep).
-  - **Zone 3 — *The Ash Scar* (`z: 18..118`):** Tier 3 packs (Lv.4–5), Z3 POI (*Shattered Siege Battery*), **Boss Crater** at **`(x:130, z:32)`**.
+### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, `80m` Vista Skirt)
+- **Playable Bounds & Vista Skirt:** `420m × 640m` playable (`x ∈ [0, 420]`, `z ∈ [0, 640]`), surrounded seamlessly by an **`80m`** Endless Horizon Vista Skirt (`580m × 800m` total mesh) fading smoothly into zone atmospheric mist.
+- **Chunk Streaming & Optimization:** Terrain/props/trees partitioned into **`80m × 80m`** chunks streamed active within **`150m`** of camera; `4m` A* navigation grid (`105 × 160`); `210 × 320` Fog-of-War texture; diorama camera zoom **`25m–85m`**; `baseSpeed = 5.0 m/s`.
+- **Day/Night Cycle:** `1 day = 3.5 minutes` of real-time overworld exploration (gradual dawn → dusk → twilight). **Night (`20:00–05:00`)** spawns aggressive **Night Stalker** ambush packs (`Wolf` / `Romero` / `Maynard` squads) with eerie moonlit fog.
+- **Expanded Ashenford Fortress (`x: 170..250, z: 548..608`, `80m × 60m`):** Closed 4-sided fortified bastion (`y = 0.6m`) with `Quaternius_Village` houses, ruined upgradeable wings, cobblestone walkways, pen (`Cow`/`Horse`), NPCs (`Quaternius_Modular_NPC`), and `0/0` drain. North Gate `(210, 548)`; Day 1 Start `(210, 538)`.
+- **Zone Progression & Chokepoint Gatekeepers (`z ≈ 370` & `z ≈ 190`):**
+  - **Zone 1 — *The Mossy Fringe* (`z: 370..548`):** Conifers & mossy soil (`forest_soil`), River 1 (`3` arched bridges).
+  - **Chokepoint 1 (`z ≈ 370`, *Bridge of Thorns*):** Sealed pass guarded by **The Mire-Tusk Sovereign** (`boss_maw.glb`, `220 HP`, drops Field Relic + `-12%` Creep).
+  - **Zone 2 — *The Spore Mire* (`z: 190..370`):** Muddy mire (`mud_road`), twisted trees, spore vents, River 2 (`3` arched bridges).
+  - **Chokepoint 2 (`z ≈ 190`, *Ash-Gate Crossing*):** Iron-alchemical gate guarded by **The Cinder-Bound Warlord** (`boss_warrok.glb`, `300 HP`, drops Grand Relic + Crystal + `-12%` Creep).
+  - **Zone 3 — *The Ash Scar* (`z: 20..190`):** Scorched ash (`burned_ash`), dead trees, **Boss Crater** at **`(210, 48)`** guarded by **The Leaking Colossus** (`boss_mutant.glb`, `420 HP`, drops `2×2 Blight Core` + Grand Relic).
+- **12+ Branching POIs:** `4` Major Lore/Expedition Trails (including `3` Lost Expeditions), `2` Waystations (`z ≈ 392`, `z ≈ 212`), `4` War Salvage Caches, and `2–4` Wild Groves / Harvest Nodes.
 
-| Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `6.5 m/s`) | Rules & Interactions |
+| Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `5.0 m/s`) | Rules & Interactions |
 | :--- | :---: | :--- |
-| **Ashenford Fortress** | `0 / 0` | Pre-revealed closed 4-sided safe hub (`x: 62..98, z: 184..210`). Zero drain; Hall/Blacksmith/Apothecary/Stables slots. |
-| **Main Dirt Road** | `3.5 / 1.8` (`1.12×` speed) | S-curve valley road & POI footpaths linking Gate, Waystations, POIs, and Boss Crater. |
-| **Forest / Bridge / Salvage** | `5.0 / 2.5` (`1.0×` speed) | Contoured woodland, arched wooden bridges (`2–3` per river), and one-time War Salvage caches. |
-| **Narrow Roots** | `4.0 / 2.0` (`0.9×` speed) | **Backpack ONLY.** With Scout: `2.5 / 1.5` per `20m`. |
-| **Mire / Mud** | `9.0 / 4.0` (`0.70×` speed) | Boggy hollows. Cart pays `14.0 Stam` (`10.0` w/ Vanguard) & `-5 Wheel Integrity / 20m`. |
-| **Spore Fog** | `7.0 / 3.2` (`0.9×` speed) | Every `15m`: `25%` `Blighted` roll (`6%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
-| **River (Non-Bridge)** | **Impassable** | Carved riverbed below `WATER_LEVEL = -0.35m` (`Beer-Lambert` shader). Filter Kettle refills within `2.5m` of river/bridge (`1×/spot/day`). |
+| **Ashenford Fortress** | `0 / 0` | Pre-revealed `80m × 60m` fortified bastion (`x: 170..250, z: 548..608`). Zero drain; full Village Upgrade slots. |
+| **Main Dirt Road** | `2.5 / 1.2` (`1.12×` speed) | S-curve highway & POI spurs linking North Gate, Waystations, POIs, Chokepoints, and Boss Crater. |
+| **Forest / Bridge / Salvage** | `3.5 / 1.8` (`1.0×` speed) | Contoured Poly Haven terrain, wooden bridges, Salvage caches, Wild Groves. |
+| **Narrow Roots** | `3.0 / 1.5` (`0.9×` speed) | **Backpack ONLY.** With Scout: `1.8 / 1.2` per `20m`. |
+| **Mire / Mud** | `7.0 / 3.2` (`0.70×` speed) | Boggy hollows. Cart pays `11.0 Stam` (`8.0` w/ Vanguard) & `-4 Wheel Integrity / 20m`. |
+| **Spore Fog** | `5.5 / 2.5` (`0.9×` speed) | Every `20m`: `25%` `Blighted` roll (`6%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
+| **River (Non-Bridge)** | **Impassable** | Carved riverbed below `WATER_LEVEL = -0.35m` (`Beer-Lambert` water). Filter Kettle refills at banks/bridges. |
 
-### 5.2 Enemy Roster (7 Regular + 1 Boss)
-*(Standard encounters: 2–3 enemies by zone; Boss spawns with `1 Ash-Engine Hound`).*
-
-| Zone | Enemy | Stats (HP/ATK/DEF/SPD) | Intent Pattern & Notes | Primary Drops |
-| :--- | :--- | :---: | :--- | :--- |
-| Z1 | **Blighted Boar** | `42 / 11 / 3 / 6` | `⚔️ Front` / `⚠️ Gore Charge` (`1.6×`, cancelable). | Clean Meat, Z1 Parts |
-| Z1 | **Spore-Hound** | `30 / 9 / 2 / 9` | `🐴/🛞 Transport` (`-30 Calm` / `-15 Wheel`) / `⚔️ Front`. | Z1 Parts |
-| Z2 | **Puffcap Brute** | `68 / 14 / 5 / 4` | **Weak to `Burn` (`1.5×`)**. `⚠️ Spore Burst` (`Blighted` ×2, cancelable) / `⚔️ Front`. | Z2 Parts |
-| Z2 | **Tendril Stalker** | `48 / 12 / 3 / 8` | `🔀 Drag` (Back → Front) / `⚔️ Front`. | Z2 Parts, Field Relic chance |
-| Z2 | **Mire Leech** | `38 / 10 / 2 / 10` | `🐴/🛞 Transport` + `Blighted` / `⚔️ Back`. | Z2 Parts |
-| Z3 | **Hollow Pikeman** | `82 / 17 / 9 / 6` | High DEF (countered by Tinker). `⚔️ Front` / `🔀 Shove` (Front → Back). | Z3 Parts, Grand Relic chance |
-| Z3 | **Ash-Engine Hound** | `58 / 16 / 4 / 11` | **Homeward March Pursuer.** `🐴/🛞 Transport` / `⚔️ Back` + `Blighted`. | Z3 Parts, Crystal chance |
-| **Boss** | **The Leaking Colossus** | `320 / 24 / 8 / 6` | Fixed cycle: **R1** `⚔️ Cleave Front` (`1.0×`) → **R2** `🔀 Shockwave Shove` (`0.9×` + swap + `-15 Wheel/-25 Calm`) → **R3** `⚠️ Alchemical Vent` (`1.25×` AoE + `Blighted`, cancelable!). **Weak to `Burn` & DEF shred.** | **Guaranteed: `2×2 Blight Core` + 1 `[Broken] Grand Relic`** |
+### 5.2 Mixed-Squad Enemy Roster (`3–5` Foes per Encounter) & 3 Bosses
+- **8 Mixed-Squad Monsters + Wildlife:**
+  - *Tier 1 (Z1 + Night):* `Wolf` (`Animals/Wolf.glb`), **Risen Deserter** (`mob_romero.glb`), **Blighted Thrall** (`mob_zombiegirl.glb`), plus `mob_drake.glb` (**Mire Stalker**).
+  - *Tier 2 (Z2):* **Spore-Host** (`mob_parasite.glb`), **Bog Hulker** (`mob_maynard.glb`), **Rot-Mail Guard** (`mob_brady.glb`).
+  - *Tier 3 (Z3 + Pursuers):* **Bone Phalanx** (`mob_skeletonzombie.glb`), **Ash-Engine Brute** (`mob_warzombie.glb`).
+- **3 Named Bosses (Each Accompanied by `1–2` Squad Escorts):**
+  1. **The Mire-Tusk Sovereign** (`boss_maw.glb`) — Chokepoint 1 (`z ≈ 370`).
+  2. **The Cinder-Bound Warlord** (`boss_warrok.glb`) — Chokepoint 2 (`z ≈ 190`).
+  3. **The Leaking Colossus** (`boss_mutant.glb`) — Boss Crater (`(210, 48)`).
 
 ### 5.3 The Homeward March (Climax Rules)
-- Triggered upon loading `2×2 Blight Core`: banner `THE HOMEWARD MARCH — THE BLIGHT PURSUES!`.
-- **Waystation fast-travel DISABLED** (Waystations remain `0% Ambush` rest stops).
-- **2 Guaranteed Pursuer Ambushes** (`2 Ash-Engine Hounds`) crossing Z3→Z2 and Z2→Z1 borders.
-- **Anti-Rage-Quit:** If party wipes during march, **Boss stays permanently dead** and `Blight Core` returns to Row 1 guarded only by `2 Ash-Engine Hounds`.
+- Triggered upon loading `2×2 Blight Core` at Boss Crater: banner `THE HOMEWARD MARCH — THE BLIGHT PURSUES!`.
+- Waystation fast-travel disabled (`0%` Ambush safety remains), `2` guaranteed Ash-Scar pursuer squads intercepting Z3→Z2 & Z2→Z1 borders, anti-rage-quit persistence intact.
 
 ---
 
 ## 6. Single-Screen Camp System (Strict Resolution Order)
-
-- **Top Panel — *Camp Duties*:** Select **Max 2 Duties per night** (or `[Skip Duties]`).
-- **Bottom Panel — *Night Roster*:**
-  - 3 Fixed Durations (all advance **+1 Day**):
-    - **Brief Rest (`4h` / 1 Watch):** `1 Rest = +35 Stam`, `-10 Sust`, Ambush `-10%`.
-    - **Standard Watch (`8h` / 2 Watches):** `1 Rest = +35`, **`2 consecutive = +85 Stam` (Deep Sleep)**, `-20 Sust`, Ambush `0%`.
-    - **Full Rest (`12h` / 3 Watches):** **`3 consecutive = 100% Stam` + clears `Strain`/`Exhausted`**, `-30 Sust`, Ambush `+10%`.
-  - **3 One-Click `Standing Orders` Presets:**
-    1. **Balanced:** 1 rotating Guard per Watch (prioritizing highest Guard value).
-    2. **High Alert:** 2 Guards per Watch (max safety, lower recovery).
-    3. **Full Sleep:** 0 Guards across all Watches (max recovery; `Surprised!` risk outside Waystations).
-- **Ambush % Formula (Live per Watch):**
-  `Raw = BaseZone (Z1:15 / Z2:30 / Z3:45) + Noise (Pack:0 / Mule:10 / Cart:25 / HotRations:15; ×0.65 if Scout Conceal) + DurationMod (-10/0/+10) - GuardSum (Vanguard:18, Scout:15, Hunter/Tinker/Cook:10, Herbalist:6) - Fortify (8)`
-  - **Hard Floor outside Waystations:** `Z1 min 5%`, `Z2 min 10%`, `Z3 min 15%`. **Waystation:** always `0%`.
-  - **Ambush:** Only `Guard` crew act Round 1 (Front Row); `Rest` crew join Round 2. `0` Guards → **`Surprised!`** (enemies get 1 free round + Mule `-40 Calmness`).
-- **Strict `CampResolver` Execution Sequence:**
-  1. Execute chosen Camp Duties *(block `Brew & Tend` if grid full & no stackable slot; apply `Hot Rations` immediately)*.
-  2. Roll & resolve Ambush per Watch (with Mule Fodder check).
-  3. Deduct overnight Sustenance & apply Stamina/Deep Sleep recovery.
-  4. Advance **`+1 Day`**, increase Blight Creep, and trigger overnight **Spatial Contagion**.
+Unchanged from v2.1 (`Max 2 Camp Duties`, `4h/8h/12h` Night Roster watches, `Balanced / High Alert / Full Sleep` presets, Waystations `0%` Ambush, strict 4-step `CampResolver`).
 
 ---
 
 ## 7. Ashenford Village Economy, Ruins & Anti-Softlock
+- **Blight Creep (`0% → 100%`):** Base **`+2.0%/day`** → **`+1.2%/day`** (Wall Lv.1) → **`+0.6%/day`** & `-20%` pushback (Wall Lv.2); `-12%` immediately per Gatekeeper defeated.
+- **4 Upgradeable Facilities & Living NPCs (`Quaternius_Modular_NPC`):** Blacksmith (*Garrick*), Apothecary (*Maren*), Wainwright & Stables (*Alden*), Ashenford Wall (*Captain Serra*).
+- **§7.4 Party Wipe & Anti-Softlock:** Equipped Gear & War-Relics auto-recovered, permanent facility/boss state, free Lv.1 volunteers below 4 crew, emergency rations if Prov < 2.
 
-- **2 HUD Currencies:** **Provisions** (`1 Meat = +4 Prov`; `1 Dry Ration = 2 Prov`; `Recruit Crew = 10 Prov`, max roster 8) and **Silver**.
-- **Strict "1 Day" Rule:** `+1 Day` triggers on every Camp Night AND **every return to Ashenford** (even after 2 steps).
-- **Blight Creep (`0% → 100%`):** Base **`+2.5%/day`** → **`+1.5%/day`** (Wall Lv.1) → **`+0.75%/day`** & `-20%` pushback (Wall Lv.2); each defeated Gatekeeper immediately reduces Blight Creep by **`-12%`**. At `≥50%`, village Clean Waterskin costs double (`12 → 24 Silver`).
-- **4 Visual Ruins (1-Click Restore Panels + 4 Living NPCs with Reactive 1-Line Barks):**
-  1. **Blacksmith (*Garrick*):** Lv.1 (`50 Silver + 2 Timber` → Tools, Repair Kit, Tier 1 Gear, Field Relic restore) | Lv.2 (`120 Silver + 2 Timber + 1 Crystal` → Tier 2 Gear, Grand Relic restore).
-  2. **Apothecary (*Maren*):** Lv.1 (`40 Silver + 1 Timber` → Bandage, Antidote, Tonic) | Lv.2 (`100 Silver + 2 Timber` → `-25%` cost & `+25%` potency).
-  3. **Wainwright & Stables (*Alden*):** Lv.1 (`60 Silver + 2 Timber` → Pack Mule & Fodder) | Lv.2 (`140 Silver + 3 Timber + 1 Crystal` → Expedition Cart & `2×2` Lead-Lined Partition).
-  4. **Ashenford Wall (*Captain Serra*):** Lv.1 (`55 Silver + 3 Timber` → Creep `1.5%/day`, `110 Max Stam`) | Lv.2 (`130 Silver + 4 Timber + 1 Crystal` → Creep `0.75%/day`, `-20%` pushback, `115 Max Stam`).
-- **§7.4 Party Wipe & Anti-Softlock:**
-  - On party wipe: pack loot is lost, **but all equipped Weapons, Armor, and War-Relics are automatically recovered to the Ashenford chest**.
-  - Village upgrades, Waystations, and defeated Boss status persist permanently.
-  - Ashenford always offers free Lv.1 volunteers until roster ≥ 4, a free spare Backpack, and `1` emergency Dry Ration if Provisions < 2.
+---
+
+## 8. Narrative, Horror & Atmosphere Addendum (Gate 3.x Targets)
+- **3 Seeded Lost Expeditions:** Visual vignettes across Z1–Z3 (abandoned wagon, scorched camp, cracked core rig) staffed by frozen `death`-posed Mixamo guards (`guard_castle.glb`) and reactive crew dialogue clues.
+- **Biome Atmospheric Identity:** Distinct horizon fog colors, floating ash/spore particle drifts, and per-zone music (`bgm_village`, `bgm_explore_z1`, `bgm_mire_z23`, `bgm_ash_z3`, `bgm_battle`).
+- **Crew Personality Matrix & Banter (`Proximity Clues` at `25–35m`):** 2-line reactive call-and-response exchanges when nearing Bosses, Lost Expeditions, or Chokepoints.
+- **Diegetic Dread:** Torchlight flicker near threat, ambient sound drop (`< 25m`), Web Audio heartbeat + low-pass filter muffle, instanced wheel/bootprint decals on damp mud/ash.
+- **6–8 Grimdark Moral Dilemma Cards & 3-Slide Epilogue:** Choice events on the road + bittersweet post-victory Epilogue with Journey Stats and Sequel Hook.
+
+---
+
+## 9. Mini HUD & Viewport Discipline (`>90%` Playable Canvas)
+- **Collapsible Companions Strip (Top-Left):** Compact crew cards using existing `sheet_1` portraits (`36×36px`) + crisp HP/Sust/Stam bars.
+- **Slim Status Pill (Top-Center):** Zone / Clock (`Day/Night`) / Day Counter / Blight Creep / Silver / Prov / Mute / Transport (`[T]`).
+- **Compact Action Dock (Bottom-Right):** `[I]` Pack, `[C]` Camp, `[M]` Map, `[Space]` Act.
+- **Contextual Battle UI:** Alternating Turn Order ribbon, Valor Point (`0–6`) pips, and 3-skill bar appear **ONLY** during `12 × 9` Battle Mode.
