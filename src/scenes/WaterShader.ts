@@ -11,17 +11,16 @@ export interface RiverWaterObject {
 export function createBeerLambertWater(
   map: WorldMap,
   fogUniforms: FogUniforms,
-  fogColorHex: number,
   fogDensity: number
 ): RiverWaterObject {
-  // River 1 (~z=272) & River 2 (~z=170) extending into 80m vista skirt at 1.0m resolution
+  // River 1 (~z=460) & River 2 (~z=280) extending into 80m vista skirt at 2.0m resolution
   const bands: Array<[number, number]> = [
-    [258, 286],
-    [156, 184],
+    [442, 478],
+    [262, 298],
   ];
-  const xMin = -65;
-  const xMax = WORLD_WIDTH + 65;
-  const step = 1.0;
+  const xMin = -72;
+  const xMax = WORLD_WIDTH + 72;
+  const step = 3.0;
   const xCount = Math.floor((xMax - xMin) / step) + 1;
 
   const positions: number[] = [];
@@ -75,8 +74,6 @@ export function createBeerLambertWater(
   geometry.setAttribute('aBridgeShade', new THREE.Float32BufferAttribute(bridgeShades, 1));
   geometry.setIndex(indices);
 
-  const fogColor = new THREE.Color(fogColorHex);
-
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -85,7 +82,7 @@ export function createBeerLambertWater(
       uFogTex: fogUniforms.uFogTex,
       uPartyPos: fogUniforms.uPartyPos,
       uVisionRadius: fogUniforms.uVisionRadius,
-      uFogColor: { value: fogColor },
+      uFogColor: fogUniforms.uFogColor,
       uFogDensity: { value: fogDensity },
     },
     vertexShader: `
@@ -155,11 +152,11 @@ export function createBeerLambertWater(
         vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
         float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
         float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.08, distance(vWorldPos.xz, uPartyPos));
-        vec3 fowUnexploredCol = vec3(0.027, 0.043, 0.078);
-        vec3 fowExploredCol = vec3(0.085, 0.125, 0.205);
-        vec3 fowMemory = mix(waterCol * 0.68, fowExploredCol, 0.22);
+        vec3 fowUnexploredCol = mix(vec3(0.027, 0.043, 0.078), uFogColor * 0.48, 0.62);
+        vec3 fowExploredCol = mix(vec3(0.085, 0.125, 0.205), uFogColor * 0.78, 0.68);
+        vec3 fowMemory = mix(waterCol * 0.72, fowExploredCol, 0.24);
         vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
-        vec3 fowShroud = mix(waterCol * 0.10, fowUnexploredCol, 0.72);
+        vec3 fowShroud = mix(waterCol * 0.22, fowUnexploredCol, 0.68);
         vec3 finalCol = mix(fowShroud, fowRevealed, smoothstep(0.04, 0.88, fowExplored));
 
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vWorldPos.xz, vWorldPos.xz - worldSize)));

@@ -1,24 +1,38 @@
 import { EventBus, type FpsPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 
+const SUN_SVG =
+  '<svg class="clock-ico sun" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+
+const MOON_SVG =
+  '<svg class="clock-ico moon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.8 10.6A5.2 5.2 0 0 1 5.4 3.2a5.3 5.3 0 1 0 7.4 7.4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+
 export class HudOverlay {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
 
+  private clockIconEl!: HTMLElement;
+  private clockTextEl!: HTMLElement;
   private zoneEl!: HTMLElement;
   private gateEl!: HTMLElement;
-  private dayEl!: HTMLElement;
   private creepEl!: HTMLElement;
   private silverEl!: HTMLElement;
   private provEl!: HTMLElement;
+  private vpEl!: HTMLElement;
+  private fpsEl!: HTMLElement;
+
+  private drawerEl!: HTMLElement;
+  private drawerToggleBtn!: HTMLButtonElement;
+  private partyListEl!: HTMLElement;
+  private companionsCollapsed = false;
+
   private transportBtn!: HTMLButtonElement;
   private muteBtn!: HTMLButtonElement;
-  private fpsEl!: HTMLElement;
   private toastEl!: HTMLElement;
-  private partyStripEl!: HTMLElement;
   private hoverBadgeEl!: HTMLElement;
 
   private toastTimer?: number;
+  private lastHoverPaintMs = 0;
   private crewEls: Array<{
     hp: HTMLElement;
     sust: HTMLElement;
@@ -34,87 +48,106 @@ export class HudOverlay {
     this.renderShell();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click ground or hold WASD to explore North (Scroll to zoom)', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD to explore North · [N] Time · [T] Cart · [V] Audio', tone: 'amber' });
   }
 
   private renderShell(): void {
     this.root.innerHTML = `
-      <div class="hud-top-row">
-        <div class="hud-pill">
-          <span class="hud-title">Blight &amp; Burden</span>
-          <span class="hud-divider"></span>
-          <span class="hud-zone-meta" id="hud-zone"></span>
-          <span class="hud-gate-dist" id="hud-gate-dist"></span>
+      <div class="hud-top-band">
+        <div class="hud-companions" id="hud-companions">
+          <button type="button" class="drawer-header" id="btn-companions-toggle">
+            <span class="drawer-title">Companions</span>
+            <span class="drawer-arrow" id="companions-arrow">▾</span>
+          </button>
+          <div class="party-list" id="hud-party"></div>
         </div>
-        <div class="hud-pill">
-          <span class="hud-stat">Day <strong id="hud-day">1</strong></span>
-          <span class="hud-divider"></span>
+
+        <div class="hud-ribbon" id="hud-ribbon">
+          <span class="clock-chip">
+            <span id="hud-clock-icon">${SUN_SVG}</span>
+            <strong id="hud-clock-text">Day 1 · 08:00 · Morning</strong>
+          </span>
+          <span class="hud-div"></span>
+          <span class="hud-zone" id="hud-zone"></span>
+          <span class="hud-gate" id="hud-gate-dist"></span>
+          <span class="hud-div"></span>
           <span class="hud-stat blight">Blight <strong id="hud-creep">0%</strong></span>
-          <span class="hud-divider"></span>
+          <span class="hud-div"></span>
           <span class="hud-stat amber"><strong id="hud-silver">15</strong> Silver</span>
-          <span class="hud-divider"></span>
+          <span class="hud-div"></span>
           <span class="hud-stat"><strong id="hud-prov">4</strong> Prov</span>
-          <span class="hud-divider"></span>
-          <button type="button" class="pill-btn" id="btn-transport"></button>
-          <button type="button" class="pill-btn" id="btn-mute"></button>
+          <span class="hud-div"></span>
+          <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
+          <span class="hud-div"></span>
           <span class="fps-chip" id="hud-fps">60 FPS</span>
         </div>
       </div>
 
-      <div class="hud-bottom-area">
+      <div class="hud-bottom-band">
         <div class="hud-toast" id="hud-toast"></div>
-        <div class="hud-bottom-row">
-          <div class="party-strip" id="hud-party"></div>
-          <div class="action-dock">
-            <button type="button" class="dock-btn" data-stub="Pack UI unlocks in Day 2 Vertical Slice">[I] Pack</button>
-            <button type="button" class="dock-btn" data-stub="Camp UI unlocks in Day 2 Vertical Slice">[C] Camp</button>
-            <button type="button" class="dock-btn" data-stub="World Map unlocks in Day 2 Vertical Slice">[M] Map</button>
-            <button type="button" class="dock-btn" data-stub="Tile actions unlock in Day 2 Vertical Slice">[Space] Act</button>
-          </div>
+        <div class="action-dock">
+          <button type="button" class="dock-btn" data-stub="2×2 Grid Pack unlocks in Gate 3.1">[I] Pack</button>
+          <button type="button" class="dock-btn" data-stub="Camp Roster unlocks in Gate 3.3">[C] Camp</button>
+          <button type="button" class="dock-btn" data-stub="World Map unlocks in Gate 3.3">[M] Map</button>
+          <button type="button" class="dock-btn accent" id="btn-transport">[T] Pack</button>
+          <button type="button" class="dock-btn" id="btn-mute">[V] Sound</button>
+          <button type="button" class="dock-btn" data-stub="POI &amp; Tile interactions unlock in Gate 3.1">[Space] Act</button>
         </div>
       </div>
 
       <div class="tile-hover-badge" id="tile-hover-badge"></div>
     `;
 
+    this.clockIconEl = this.root.querySelector('#hud-clock-icon')!;
+    this.clockTextEl = this.root.querySelector('#hud-clock-text')!;
     this.zoneEl = this.root.querySelector('#hud-zone')!;
     this.gateEl = this.root.querySelector('#hud-gate-dist')!;
-    this.dayEl = this.root.querySelector('#hud-day')!;
     this.creepEl = this.root.querySelector('#hud-creep')!;
     this.silverEl = this.root.querySelector('#hud-silver')!;
     this.provEl = this.root.querySelector('#hud-prov')!;
+    this.vpEl = this.root.querySelector('#hud-vp')!;
+    this.fpsEl = this.root.querySelector('#hud-fps')!;
+
+    this.drawerEl = this.root.querySelector('#hud-companions')!;
+    this.drawerToggleBtn = this.root.querySelector('#btn-companions-toggle')!;
+    this.partyListEl = this.root.querySelector('#hud-party')!;
     this.transportBtn = this.root.querySelector('#btn-transport')!;
     this.muteBtn = this.root.querySelector('#btn-mute')!;
-    this.fpsEl = this.root.querySelector('#hud-fps')!;
     this.toastEl = this.root.querySelector('#hud-toast')!;
-    this.partyStripEl = this.root.querySelector('#hud-party')!;
     this.hoverBadgeEl = this.root.querySelector('#tile-hover-badge')!;
 
     this.crewEls = [];
-    this.partyStripEl.innerHTML = '';
+    this.partyListEl.innerHTML = '';
     for (const member of this.state.party) {
-      const card = document.createElement('div');
-      card.className = 'crew-card';
-      card.innerHTML = `
+      const row = document.createElement('div');
+      row.className = 'crew-row';
+      row.innerHTML = `
         <img class="crew-portrait" src="${member.portraitPath}" alt="${member.name}" />
         <div class="crew-meta">
           <div class="crew-head">
             <span class="crew-name">${member.name}</span>
             <span class="crew-lvl">Lv.${member.level}</span>
           </div>
-          <div class="bar-row"><span class="bar-label">HP</span><div class="bar-track"><div class="bar-fill hp"></div></div></div>
-          <div class="bar-row"><span class="bar-label">SUST</span><div class="bar-track"><div class="bar-fill sust"></div></div></div>
-          <div class="bar-row"><span class="bar-label">STAM</span><div class="bar-track"><div class="bar-fill stam"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">HP</span><div class="bar-track"><div class="bar-fill hp"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">SU</span><div class="bar-track"><div class="bar-fill sust"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">ST</span><div class="bar-track"><div class="bar-fill stam"></div></div></div>
         </div>
       `;
-      this.partyStripEl.appendChild(card);
+      this.partyListEl.appendChild(row);
       this.crewEls.push({
-        hp: card.querySelector('.bar-fill.hp')!,
-        sust: card.querySelector('.bar-fill.sust')!,
-        stam: card.querySelector('.bar-fill.stam')!,
-        lvl: card.querySelector('.crew-lvl')!,
+        hp: row.querySelector('.bar-fill.hp')!,
+        sust: row.querySelector('.bar-fill.sust')!,
+        stam: row.querySelector('.bar-fill.stam')!,
+        lvl: row.querySelector('.crew-lvl')!,
       });
     }
+
+    this.drawerToggleBtn.addEventListener('click', () => {
+      this.companionsCollapsed = !this.companionsCollapsed;
+      this.drawerEl.classList.toggle('collapsed', this.companionsCollapsed);
+      const arrow = this.drawerToggleBtn.querySelector('#companions-arrow');
+      if (arrow) arrow.textContent = this.companionsCollapsed ? '▸' : '▾';
+    });
 
     this.transportBtn.addEventListener('click', () => {
       this.state.cycleTransport();
@@ -124,7 +157,7 @@ export class HudOverlay {
       this.state.toggleMute();
     });
 
-    this.root.querySelectorAll<HTMLButtonElement>('.dock-btn').forEach((btn) => {
+    this.root.querySelectorAll<HTMLButtonElement>('.dock-btn[data-stub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const msg = btn.dataset.stub;
         if (msg) this.showToast({ text: msg, tone: 'info' });
@@ -136,12 +169,12 @@ export class HudOverlay {
     const onKeyDown = (e: KeyboardEvent) => {
       if (this.state.isModalOpen) return;
       const k = e.key.toLowerCase();
-      if (k === 'i') this.showToast({ text: 'Pack UI unlocks in Day 2 Vertical Slice', tone: 'info' });
-      else if (k === 'c') this.showToast({ text: 'Camp UI unlocks in Day 2 Vertical Slice', tone: 'info' });
-      else if (k === 'm') this.showToast({ text: 'World Map unlocks in Day 2 Vertical Slice', tone: 'info' });
+      if (k === 'i') this.showToast({ text: '2×2 Grid Pack unlocks in Gate 3.1', tone: 'info' });
+      else if (k === 'c') this.showToast({ text: 'Camp Roster unlocks in Gate 3.3', tone: 'info' });
+      else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 3.3', tone: 'info' });
       else if (e.code === 'Space') {
         e.preventDefault();
-        this.showToast({ text: 'Tile actions unlock in Day 2 Vertical Slice', tone: 'info' });
+        this.showToast({ text: 'POI & Tile interactions unlock in Gate 3.1', tone: 'info' });
       } else if (k === 'v') this.state.toggleMute();
     };
     window.addEventListener('keydown', onKeyDown);
@@ -157,19 +190,26 @@ export class HudOverlay {
   }
 
   private sync(): void {
+    const isNight = this.state.time.isNight();
+    const targetSvg = isNight ? MOON_SVG : SUN_SVG;
+    if (this.clockIconEl.dataset.night !== String(isNight)) {
+      this.clockIconEl.dataset.night = String(isNight);
+      this.clockIconEl.innerHTML = targetSvg;
+    }
+
+    const clockText = `Day ${this.state.day} · ${this.state.time.getFormattedTime()} · ${this.state.time.getPhaseLabel()}`;
+    if (this.clockTextEl.textContent !== clockText) this.clockTextEl.textContent = clockText;
+
     const locText = this.state.getLocationPillText();
     if (this.zoneEl.textContent !== locText) this.zoneEl.textContent = locText;
 
     const meters = this.state.getDistanceToGateMeters();
     const gateText = this.state.isInsideAshenford()
-      ? '· Safe Zone (0 Drain)'
+      ? '· Safe Zone'
       : meters <= 1
         ? '· At Gate'
         : `· ${meters}m to Gate`;
     if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
-
-    const dayText = String(this.state.day);
-    if (this.dayEl.textContent !== dayText) this.dayEl.textContent = dayText;
 
     const creepText = `${this.state.blightCreep}%`;
     if (this.creepEl.textContent !== creepText) this.creepEl.textContent = creepText;
@@ -180,9 +220,12 @@ export class HudOverlay {
     const provText = String(this.state.provisions);
     if (this.provEl.textContent !== provText) this.provEl.textContent = provText;
 
+    const vpText = `${this.state.valorPoints}/${this.state.maxValorPoints}`;
+    if (this.vpEl.textContent !== vpText) this.vpEl.textContent = vpText;
+
     const tLabel =
       this.state.transport === 'backpack'
-        ? '[T] Pack 4x2'
+        ? '[T] Pack 4×2'
         : this.state.transport === 'mule'
           ? `[T] Mule ${this.state.muleCalmness}%`
           : `[T] Cart ${this.state.wheelIntegrity}%`;
@@ -190,7 +233,7 @@ export class HudOverlay {
 
     const muteLabel = this.state.muted ? '[V] Sound: OFF' : '[V] Sound: ON';
     if (this.muteBtn.textContent !== muteLabel) this.muteBtn.textContent = muteLabel;
-    this.muteBtn.className = this.state.muted ? 'pill-btn muted' : 'pill-btn';
+    this.muteBtn.className = this.state.muted ? 'dock-btn muted' : 'dock-btn';
 
     for (let i = 0; i < this.state.party.length; i++) {
       const m = this.state.party[i];
@@ -212,10 +255,14 @@ export class HudOverlay {
     }
     this.toastTimer = window.setTimeout(() => {
       el.classList.remove('visible');
-    }, 2200);
+    }, 2400);
   }
 
   private showHoverBadge(payload: WorldHoverPayload): void {
+    const now = performance.now();
+    if (now - this.lastHoverPaintMs < 50) return;
+    this.lastHoverPaintMs = now;
+
     const badge = this.hoverBadgeEl;
     const pr = payload.pathResult;
     const prefix = payload.patrolLabel
@@ -246,8 +293,8 @@ export class HudOverlay {
     if (badge.className !== cls) badge.className = cls;
     badge.style.display = 'block';
 
-    const left = Math.min(window.innerWidth - 330, Math.max(12, payload.screenX + 14));
-    const top = Math.min(window.innerHeight - 108, Math.max(50, payload.screenY + 14));
+    const left = Math.min(window.innerWidth - 340, Math.max(12, payload.screenX + 14));
+    const top = Math.min(window.innerHeight - 96, Math.max(48, payload.screenY + 14));
     badge.style.left = `${left}px`;
     badge.style.top = `${top}px`;
   }

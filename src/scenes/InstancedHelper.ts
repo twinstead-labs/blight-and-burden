@@ -45,6 +45,7 @@ export function prepareMatteMaterials(
     keepMetallic?: boolean;
     castShadow?: boolean;
     receiveShadow?: boolean;
+    skipMaterialNames?: readonly string[];
   } = {}
 ): void {
   const {
@@ -53,6 +54,7 @@ export function prepareMatteMaterials(
     keepMetallic = false,
     castShadow = true,
     receiveShadow = true,
+    skipMaterialNames = [],
   } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
@@ -63,12 +65,17 @@ export function prepareMatteMaterials(
     const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const clonedList = list.map((orig) => {
       const m = orig.clone();
+      const mName = (m.name || '').toLowerCase();
+      const skipTint = skipMaterialNames.some((s) => mName.includes(s.toLowerCase()));
       if (m instanceof THREE.MeshStandardMaterial) {
+        if (m.map && m.vertexColors) {
+          m.vertexColors = false;
+        }
         m.roughness = Math.max(m.roughness ?? 0.85, 0.85);
         if (!keepMetallic) {
-          m.metalness = Math.min(m.metalness ?? 0.1, 0.25);
+          m.metalness = Math.min(m.metalness ?? 0.08, 0.22);
         }
-        if (tintColor) {
+        if (tintColor && !skipTint) {
           m.color.lerp(tintColor, tintStrength);
         }
       }
@@ -191,16 +198,22 @@ function mergeSkinnedGroup(
   const mergedGeom = mergeGeometries(geoms, false);
   if (!mergedGeom) return;
 
-  const outMat = bakeVertexColors
-    ? new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        roughness: 0.9,
-        metalness: 0.08,
-      })
-    : Array.isArray(first.material)
-      ? first.material[0]
-      : first.material;
+  let outMat: THREE.Material | THREE.Material[];
+  if (bakeVertexColors) {
+    outMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.08,
+    });
+  } else {
+    const srcMat = Array.isArray(first.material) ? first.material[0] : first.material;
+    const cloned = srcMat.clone();
+    if (cloned instanceof THREE.MeshStandardMaterial && cloned.map && cloned.vertexColors) {
+      cloned.vertexColors = false;
+    }
+    outMat = cloned;
+  }
 
   const merged = new THREE.SkinnedMesh(mergedGeom, outMat);
   merged.name = first.name;
@@ -382,6 +395,7 @@ export function createInstancedAsset(
         inst.setMatrixAt(i, worldMatrices[i]);
       }
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox();
       inst.computeBoundingSphere();
       inst.castShadow = castShadow;
       inst.receiveShadow = receiveShadow;

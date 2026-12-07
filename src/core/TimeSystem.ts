@@ -1,0 +1,97 @@
+export const DAY_LENGTH_SECONDS = 210; // 3.5 real minutes = 24 in-game hours
+export const START_TIME_HOURS = 8.0; // Day 1 starts at 08:00 (Morning)
+
+export type DayPhase = 'morning' | 'day' | 'dusk' | 'night';
+
+const DEBUG_PHASE_CYCLE: readonly number[] = [8.5, 13.5, 18.75, 22.5];
+
+export interface TimeStepResult {
+  phaseChanged: boolean;
+  dayChanged: boolean;
+  minuteChanged: boolean;
+}
+
+export class TimeSystem {
+  public day = 1;
+  public timeHours: number = START_TIME_HOURS;
+
+  public getPhase(): DayPhase {
+    const h = this.timeHours;
+    if (h >= 6 && h < 12) return 'morning';
+    if (h >= 12 && h < 18) return 'day';
+    if (h >= 18 && h < 20) return 'dusk';
+    return 'night';
+  }
+
+  public getPhaseLabel(): string {
+    const phase = this.getPhase();
+    if (phase === 'morning') return 'Morning';
+    if (phase === 'day') return 'Day';
+    if (phase === 'dusk') return 'Dusk';
+    return 'Night';
+  }
+
+  public isNight(): boolean {
+    return this.timeHours >= 20 || this.timeHours < 6;
+  }
+
+  public getFormattedTime(): string {
+    const totalMinutes = Math.floor(((this.timeHours % 24) + 24) % 24 * 60);
+    const hh = Math.floor(totalMinutes / 60) % 24;
+    const mm = totalMinutes % 60;
+    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  }
+
+  public getVisionMultiplier(): number {
+    const h = this.timeHours;
+    if (h >= 6.5 && h < 18.0) return 1.0;
+    if (h >= 18.0 && h < 20.0) {
+      const t = (h - 18.0) / 2.0;
+      return 1.0 - t * 0.35;
+    }
+    if (h >= 5.0 && h < 6.5) {
+      const t = (h - 5.0) / 1.5;
+      return 0.65 + t * 0.35;
+    }
+    return 0.65;
+  }
+
+  public update(dt: number, paused: boolean): TimeStepResult {
+    if (paused || dt <= 0) {
+      return { phaseChanged: false, dayChanged: false, minuteChanged: false };
+    }
+
+    const prevPhase = this.getPhase();
+    const prevMinute = Math.floor(this.timeHours * 60);
+    const prevDay = this.day;
+
+    this.timeHours += (dt / DAY_LENGTH_SECONDS) * 24;
+    while (this.timeHours >= 24) {
+      this.timeHours -= 24;
+      this.day += 1;
+    }
+
+    const nextPhase = this.getPhase();
+    const nextMinute = Math.floor(this.timeHours * 60);
+    return {
+      phaseChanged: nextPhase !== prevPhase,
+      dayChanged: this.day !== prevDay,
+      minuteChanged: nextMinute !== prevMinute,
+    };
+  }
+
+  public cycleDebugPhase(): DayPhase {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < DEBUG_PHASE_CYCLE.length; i++) {
+      const d = Math.abs(this.timeHours - DEBUG_PHASE_CYCLE[i]);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    const nextIdx = (bestIdx + 1) % DEBUG_PHASE_CYCLE.length;
+    this.timeHours = DEBUG_PHASE_CYCLE[nextIdx];
+    return this.getPhase();
+  }
+}

@@ -79,10 +79,10 @@ export function findWorldPath(
   let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
 
   if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 7 };
+    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 10 };
     redirectedByGatekeeper = 'z1';
   } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 7 };
+    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 10 };
     redirectedByGatekeeper = 'z2';
   }
 

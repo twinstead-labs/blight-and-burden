@@ -12,6 +12,7 @@ import {
   type TransportTier,
 } from '../data/terrain.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
+import { TimeSystem } from './TimeSystem.ts';
 import {
   ASHENFORD_BOUNDS,
   GATE_POS,
@@ -71,11 +72,14 @@ function writePersistedMute(muted: boolean): void {
 
 export class WorldProofState {
   public readonly map: WorldMap;
+  public readonly time = new TimeSystem();
   public partyX: number = START_POS.x;
   public partyZ: number = START_POS.z;
   public day = 1;
   public silver = 15;
   public provisions = 4;
+  public valorPoints = 6;
+  public readonly maxValorPoints = 6;
   public blightCreep = 0;
   public transport: TransportTier = 'backpack';
   public wheelIntegrity = 100;
@@ -149,7 +153,28 @@ export class WorldProofState {
   }
 
   public getSightRadiusM(): number {
-    return this.getPartyClasses().includes('scout') ? 32 : 24;
+    const base = this.getPartyClasses().includes('scout') ? 42 : 32;
+    return Math.round(base * this.time.getVisionMultiplier());
+  }
+
+  public updateTime(dt: number): void {
+    const paused = this.isModalOpen || this.isInsideAshenford();
+    const res = this.time.update(dt, paused);
+    this.day = this.time.day;
+    if (res.dayChanged || res.phaseChanged || res.minuteChanged) {
+      EventBus.emit('state:changed', undefined);
+    }
+  }
+
+  public cycleTimeDebug(): void {
+    this.time.cycleDebugPhase();
+    this.day = this.time.day;
+    const label = `${this.time.getFormattedTime()} · ${this.time.getPhaseLabel()}`;
+    EventBus.emit('toast:show', {
+      text: `[Dev] Time jumped to Day ${this.day} · ${label}`,
+      tone: this.time.isNight() ? 'blight' : 'amber',
+    });
+    EventBus.emit('state:changed', undefined);
   }
 
   public advanceMovement(newX: number, newZ: number): MovementOutcome {
@@ -232,7 +257,7 @@ export class WorldProofState {
     }
 
     if (!toast && terrain === 'waystation') {
-      const wsKey = newZ > 180 ? 'ws1' : 'ws2';
+      const wsKey = newZ > 300 ? 'ws1' : 'ws2';
       if (!this.visitedWaystations.has(wsKey)) {
         this.visitedWaystations.add(wsKey);
         toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };

@@ -11,10 +11,7 @@
   - `Modular Character Outfits - Fantasy [Standard]` (`Female_Peasant`, `Female_Ranger`, `Male_Peasant`, `Male_Ranger`)
   - `Universal Animation Library [Standard]` (`UAL1_Standard`: `Idle_Loop`, `Walk_Loop`, `Idle_Talking_Loop`, `Interact`, and humanoid head geometry)
   - `Ultimate Animated Animals` (`Donkey`, `Wolf`, `Bull`, `Stag`, `Fox`, `Cow`, `Horse`)
-- **Kenney 3D & Audio Packs** by **Kenney Vleugels (`https://www.kenney.nl`)** — **CC0 1.0 Universal (`http://creativecommons.org/publicdomain/zero/1.0/`)**:
-  - `Fantasy Town Kit (2.0)` & `Nature Kit (2.1)` (transition diorama assets)
-  - `Kenney RPG Audio` (footsteps across grass/dirt/wood/mud & UI click `.ogg` SFX)
-- **KayKit Character & World Packs** by **Kay Lousberg** (`https://www.kaylousberg.com`) — **CC0 1.0 Universal (`http://creativecommons.org/publicdomain/zero/1.0/`)** (transition diorama assets).
+- **Kenney RPG Audio** by **Kenney Vleugels (`https://www.kenney.nl`)** — **CC0 1.0 Universal (`http://creativecommons.org/publicdomain/zero/1.0/`)** (footsteps across grass/dirt/wood/mud & UI click `.ogg` SFX).
 
 ## Third-Party PBR Terrain Textures
 - **Poly Haven** (`https://polyhaven.com`) — **CC0 1.0 Universal Public Domain (`https://creativecommons.org/publicdomain/zero/1.0/`)**:
@@ -22,7 +19,7 @@
 
 ## Third-Party RPG Music Packs (OGG Loops Only)
 - **Free Fantasy Music Pack** by **TomMusic** (`https://tommusic.itch.io/`, `https://www.gamedevmarket.net/member/TomMusic/`) — `5 A Safe Space LOOP` (`bgm_village.ogg`).
-- **Fantasy RPG Music Vol. 2** by **AlkaKrab** (`alkakrab04@gmail.com`) — Royalty-Free Commercial Game Music License Agreement (`Light Ambient 1`, `Night Ambient 2`, `Action 3` → `bgm_explore_z1.ogg`, `bgm_mire_z23.ogg`, `bgm_battle.ogg`).
+- **Fantasy RPG Music Vol. 2** by **AlkaKrab** (`alkakrab04@gmail.com`) — Royalty-Free Commercial Game Music License Agreement (`Light Ambient 1` → `bgm_explore_z1.ogg`, `Night Ambient 2` → `bgm_mire_z2.ogg`, `Night Ambient 5 (Loop)` → `bgm_ash_z3.ogg`, `Action 3` → `bgm_battle.ogg`).
 
 ## Engine, Compression, Procedural Libraries & Offline Fonts
 - **Three.js** (`three`, `@types/three`) — **MIT License**.
