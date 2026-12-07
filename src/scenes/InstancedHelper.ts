@@ -411,6 +411,9 @@ export function createInstancedAsset(
     const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     const mat = srcMat.clone();
     if (mat instanceof THREE.MeshStandardMaterial) {
+      if (mat.map && mat.vertexColors) {
+        mat.vertexColors = false;
+      }
       mat.roughness = Math.max(mat.roughness ?? 0.85, 0.85);
       mat.metalness = Math.min(mat.metalness ?? 0.08, 0.22);
       if (tintColor) {

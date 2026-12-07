@@ -40,7 +40,7 @@ interface SearchNode {
   parentIdx: number;
 }
 
-export const MAX_ASTAR_ITERATIONS = 3500;
+export const MAX_ASTAR_ITERATIONS = 4500;
 
 const DIRS: ReadonlyArray<{ dx: number; dz: number; dist: number }> = [
   { dx: 0, dz: -1, dist: NAV_CELL_SIZE },
@@ -79,10 +79,10 @@ export function findWorldPath(
   let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
 
   if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 10 };
+    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 12 };
     redirectedByGatekeeper = 'z1';
   } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 10 };
+    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 12 };
     redirectedByGatekeeper = 'z2';
   }
 
@@ -124,7 +124,47 @@ export function findWorldPath(
   const gScore = new Float32Array(totalCells).fill(Infinity);
   const closed = new Uint8Array(totalCells);
   const nodes = new Array<SearchNode | undefined>(totalCells);
-  const openSet: number[] = [];
+  const openHeap: number[] = [];
+
+  const heapPush = (idx: number) => {
+    openHeap.push(idx);
+    let pos = openHeap.length - 1;
+    const fVal = nodes[idx]!.f;
+    while (pos > 0) {
+      const parent = (pos - 1) >> 1;
+      const pIdx = openHeap[parent];
+      if (nodes[pIdx]!.f <= fVal) break;
+      openHeap[pos] = pIdx;
+      pos = parent;
+    }
+    openHeap[pos] = idx;
+  };
+
+  const heapPop = (): number => {
+    const top = openHeap[0];
+    const last = openHeap.pop()!;
+    if (openHeap.length > 0) {
+      let pos = 0;
+      const len = openHeap.length;
+      const fVal = nodes[last]!.f;
+      while (true) {
+        let best = pos;
+        const left = pos * 2 + 1;
+        const right = left + 1;
+        if (left < len && nodes[openHeap[left]]!.f < (best === pos ? fVal : nodes[openHeap[best]]!.f)) {
+          best = left;
+        }
+        if (right < len && nodes[openHeap[right]]!.f < (best === pos ? fVal : nodes[openHeap[best]]!.f)) {
+          best = right;
+        }
+        if (best === pos) break;
+        openHeap[pos] = openHeap[best];
+        pos = best;
+      }
+      openHeap[pos] = last;
+    }
+    return top;
+  };
 
   const heuristic = (cx: number, cz: number): number =>
     Math.hypot(cx - goalCx, cz - goalCz) * NAV_CELL_SIZE * 1.1;
@@ -142,28 +182,15 @@ export function findWorldPath(
     wheel: 0,
     parentIdx: -1,
   };
-  openSet.push(startIdx);
+  heapPush(startIdx);
 
   const goalIdx = goalCz * NAV_COLS + goalCx;
   let reachedIdx = -1;
   let iterations = 0;
 
-  while (openSet.length > 0 && iterations < MAX_ASTAR_ITERATIONS) {
+  while (openHeap.length > 0 && iterations < MAX_ASTAR_ITERATIONS) {
     iterations++;
-
-    let bestPos = 0;
-    let bestF = nodes[openSet[0]]!.f;
-    for (let i = 1; i < openSet.length; i++) {
-      const f = nodes[openSet[i]]!.f;
-      if (f < bestF) {
-        bestF = f;
-        bestPos = i;
-      }
-    }
-
-    const curIdx = openSet[bestPos];
-    openSet[bestPos] = openSet[openSet.length - 1];
-    openSet.pop();
+    const curIdx = heapPop();
 
     if (closed[curIdx]) continue;
     closed[curIdx] = 1;
@@ -208,7 +235,7 @@ export function findWorldPath(
           wheel: cur.wheel + stepWheel,
           parentIdx: curIdx,
         };
-        openSet.push(nIdx);
+        heapPush(nIdx);
       }
     }
   }

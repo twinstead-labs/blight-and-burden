@@ -1,17 +1,17 @@
 {
-  "version": "3.0A",
+  "version": "3.0C",
   "converter": "FBX2glTF",
   "bonePrefix": "mixamorig",
-  "generatedAt": "2026-12-07T12:37:32.975Z",
-  "budgetBytes": 8388608,
+  "generatedAt": "2026-12-07T15:43:26.259Z",
+  "budgetBytes": 9437184,
   "breakdownBytes": {
     "characters": 3563764,
     "animations": 923920,
-    "village": 589872,
-    "nature": 1197656,
+    "village": 752144,
+    "nature": 384892,
     "npcs": 839852,
     "animals": 641272,
-    "textures": 412196
+    "textures": 578408
   },
   "characters": [
     {
@@ -255,6 +255,12 @@
       "path": "village/Corner_Exterior_Wood.glb"
     },
     {
+      "file": "Roof_RoundTiles_4x4.glb",
+      "tris": 1996,
+      "bytes": 46168,
+      "path": "village/Roof_RoundTiles_4x4.glb"
+    },
+    {
       "file": "Roof_RoundTiles_4x6.glb",
       "tris": 2520,
       "bytes": 52360,
@@ -283,6 +289,24 @@
       "tris": 252,
       "bytes": 14644,
       "path": "village/Roof_Front_Brick4.glb"
+    },
+    {
+      "file": "Roof_Log.glb",
+      "tris": 164,
+      "bytes": 9696,
+      "path": "village/Roof_Log.glb"
+    },
+    {
+      "file": "Overhang_Roof_Plaster.glb",
+      "tris": 38,
+      "bytes": 10744,
+      "path": "village/Overhang_Roof_Plaster.glb"
+    },
+    {
+      "file": "Overhang_Roof_UnevenBricks.glb",
+      "tris": 38,
+      "bytes": 14956,
+      "path": "village/Overhang_Roof_UnevenBricks.glb"
     },
     {
       "file": "Floor_UnevenBrick.glb",
@@ -321,65 +345,95 @@
       "path": "village/Prop_WoodenFence_Single.glb"
     },
     {
+      "file": "Prop_MetalFence_Simple.glb",
+      "tris": 2744,
+      "bytes": 45984,
+      "path": "village/Prop_MetalFence_Simple.glb"
+    },
+    {
+      "file": "Prop_Support.glb",
+      "tris": 16,
+      "bytes": 7332,
+      "path": "village/Prop_Support.glb"
+    },
+    {
       "file": "Prop_Brick1.glb",
       "tris": 108,
       "bytes": 8984,
       "path": "village/Prop_Brick1.glb"
+    },
+    {
+      "file": "Prop_Brick2.glb",
+      "tris": 94,
+      "bytes": 8880,
+      "path": "village/Prop_Brick2.glb"
+    },
+    {
+      "file": "Prop_Brick3.glb",
+      "tris": 126,
+      "bytes": 9244,
+      "path": "village/Prop_Brick3.glb"
+    },
+    {
+      "file": "Prop_Brick4.glb",
+      "tris": 126,
+      "bytes": 9268,
+      "path": "village/Prop_Brick4.glb"
     }
   ],
   "nature": [
     {
       "file": "Pine_1.glb",
-      "tris": 3388,
-      "bytes": 94632,
+      "tris": 598,
+      "bytes": 37144,
       "path": "nature/Pine_1.glb"
     },
     {
       "file": "Pine_2.glb",
-      "tris": 3137,
-      "bytes": 89792,
+      "tris": 599,
+      "bytes": 37120,
       "path": "nature/Pine_2.glb"
     },
     {
       "file": "CommonTree_1.glb",
-      "tris": 4431,
-      "bytes": 125732,
+      "tris": 597,
+      "bytes": 40884,
       "path": "nature/CommonTree_1.glb"
     },
     {
       "file": "CommonTree_2.glb",
-      "tris": 4226,
-      "bytes": 118816,
+      "tris": 591,
+      "bytes": 41420,
       "path": "nature/CommonTree_2.glb"
     },
     {
       "file": "TwistedTree_1.glb",
-      "tris": 7079,
-      "bytes": 191792,
+      "tris": 593,
+      "bytes": 42064,
       "path": "nature/TwistedTree_1.glb"
     },
     {
       "file": "TwistedTree_2.glb",
-      "tris": 6662,
-      "bytes": 180408,
+      "tris": 596,
+      "bytes": 41928,
       "path": "nature/TwistedTree_2.glb"
     },
     {
       "file": "DeadTree_1.glb",
-      "tris": 5565,
-      "bytes": 141424,
+      "tris": 597,
+      "bytes": 33192,
       "path": "nature/DeadTree_1.glb"
     },
     {
       "file": "DeadTree_2.glb",
-      "tris": 5977,
-      "bytes": 152068,
+      "tris": 581,
+      "bytes": 32452,
       "path": "nature/DeadTree_2.glb"
     },
     {
       "file": "Rock_Medium_1.glb",
-      "tris": 342,
-      "bytes": 12256,
+      "tris": 340,
+      "bytes": 12236,
       "path": "nature/Rock_Medium_1.glb"
     },
     {
@@ -390,20 +444,20 @@
     },
     {
       "file": "Rock_Medium_3.glb",
-      "tris": 522,
-      "bytes": 15236,
+      "tris": 338,
+      "bytes": 13128,
       "path": "nature/Rock_Medium_3.glb"
     },
     {
       "file": "Bush_Common.glb",
-      "tris": 900,
-      "bytes": 40852,
+      "tris": 340,
+      "bytes": 23848,
       "path": "nature/Bush_Common.glb"
     },
     {
       "file": "Mushroom_Common.glb",
-      "tris": 880,
-      "bytes": 16636,
+      "tris": 339,
+      "bytes": 11464,
       "path": "nature/Mushroom_Common.glb"
     },
     {
@@ -492,26 +546,44 @@
       "id": "forest_soil",
       "albedo": "textures/forest_soil_albedo.webp",
       "roughness": "textures/forest_soil_roughness.webp",
-      "bytes": 82590
+      "bytes": 91226
     },
     {
       "id": "mud_road",
       "albedo": "textures/mud_road_albedo.webp",
       "roughness": "textures/mud_road_roughness.webp",
-      "bytes": 102300
+      "bytes": 110958
     },
     {
       "id": "rocky_cliff",
       "albedo": "textures/rocky_cliff_albedo.webp",
       "roughness": "textures/rocky_cliff_roughness.webp",
-      "bytes": 125620
+      "bytes": 132742
     },
     {
       "id": "burned_ash",
       "albedo": "textures/burned_ash_albedo.webp",
       "roughness": "textures/burned_ash_roughness.webp",
-      "bytes": 101686
+      "bytes": 109628
+    },
+    {
+      "id": "aerial_grass_rock",
+      "albedo": "textures/aerial_grass_rock_albedo.webp",
+      "roughness": null,
+      "bytes": 44770
+    },
+    {
+      "id": "coast_sand_rocks_02",
+      "albedo": "textures/coast_sand_rocks_02_albedo.webp",
+      "roughness": null,
+      "bytes": 40316
+    },
+    {
+      "id": "cobblestone_floor_001",
+      "albedo": "textures/cobblestone_floor_001_albedo.webp",
+      "roughness": null,
+      "bytes": 48768
     }
   ],
-  "totalBytes": 8180002
+  "totalBytes": 7697389
 }

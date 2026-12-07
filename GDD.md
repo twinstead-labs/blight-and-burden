@@ -1,4 +1,4 @@
-# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v3.0 — Wartales Edition)
+# BLIGHT & BURDEN — Master Game Design Document (DESIGN FREEZE v3.1 — Wartales Edition)
 
 - **Title:** `Blight & Burden`
 - **Target Jam:** OpenGame Game Jam #1 (`opengame.io/jam`) — Deadline: **18 Dec 2026 23:59 PT (19 Dec 14:59 WIB)**
@@ -15,11 +15,11 @@
 - **Era:** Classical Kingdom + Lost Alchemy War-Craft (swords, shields, bows/crossbows, armor, lanterns, wooden carts, alchemical siege engines — **strictly NO modern firearms**).
 - **Timeline:** **18 years** after the Great War ended in a fragile truce. The crowns rebuilt grand cities and forgot border villages like **Ashenford**. Over 18 years, abandoned alchemical war-engines corroded and began leaking toxic blight into the forest, twisting wildlife and creeping toward Ashenford.
 - **Player Role:** **Quartermaster** (off-field commander managing crew, supplies, pack grid, routes, and watches — does not occupy a combat slot).
-- **Win Condition:** Slay **The Leaking Colossus** (`Mutant`) at Boss Crater `(x:210, z:48)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:210, z:548)`**.
+- **Win Condition:** Slay **The Leaking Colossus** (`Mutant`) at Boss Crater `(x:320, z:64)`, load the **`2×2` Blight Core** into the grid, and survive **The Homeward March** back to **Ashenford North Gate `(x:320, z:840)`**.
 - **Defeat Condition:** Village **Blight Creep** reaches **100%**. *(Party wipe is NOT game over; see §7.4).*
 
 ### 1.2 Day 1 Starting State (Immediate 30-Second Onboarding)
-- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:210, z:538)`**.
+- **Start Position:** Immediately outside Ashenford North Gate at world coordinates **`(x:320, z:828)`**.
 - **Starter Party (4 Crew, Lv.1):** `Vanguard`, `Hunter`, `Field Cook`, `Herbalist`. *(`Scout` and `Tinker` are immediately available on the Ashenford Granary recruit board for `10 Provisions` each).*
 - **Starter Pack (`Backpack 4×2`):** `1 Dry Rations`, `1 Clean Waterskin`, `1 Field Bandage`, `1 Pickaxe` *(4 empty slots open for loot)*.
 - **Starter Currency:** `15 Silver`, `4 Provisions`.
@@ -57,7 +57,7 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 | :--- | :--- | :---: | :--- | :--- | :--- | :--- |
 | **Vanguard** *(Torin)* | `Paladin` | `115 / 12 / 9 / 4` | **Shield Cleave:** Strike + engage target. | **Bulwark & Reins:** Taunt nearby foes 2r, `-40%` DMG taken, `+1 VP` on block. | **Bastion Slam:** Line pushback + `Stunned` 1r on Engaged foe. | **Caravan Muscle:** Mud Cart Stam `11 → 8`; Mule panic immunity; Camp Fortify `-8%` Ambush. |
 | **Hunter** *(Rowan)* | `Erika Archer` | `78 / 16 / 4 / 4` | **Piercing Shot:** Long-range `5`-tile shot. | **Vital Harvest:** `1.35×` shot (`+40%` vs `Marked`), kill `+1 VP` & rare drop. | **Pinning Volley:** `3×3` AoE arrow rain (`-2 Move` 1r). | **Butcher's Eye:** `+1` Clean Meat / bonus Monster Part; Camp Set Snare. |
-| **Scout** *(Pip)* | `Heraklios` | `74 / 13 / 4 / 6` | **Quick Slash:** Strike + disengage step (`No AoO`). | **Expose Weakness:** `Marked` (`+35%` DMG taken, 2r) & cancels Orange `Enemy Tell`. | **Shadow Flank:** Leap behind foe (`Flank +30%` guaranteed) + `Bleed`. | **Pathfinder:** `+15m` sight radius, Roots `1.8 / 1.2`, Camp `-35%` Noise. |
+| **Scout** *(Pip)* | `Heraklios` | `74 / 13 / 4 / 6` | **Quick Slash:** Strike + disengage step (`No AoO`). | **Expose Weakness:** `Marked` (`+35%` DMG taken, 2r) & cancels Orange `Enemy Tell`. | **Shadow Flank:** Leap behind foe (`Flank +30%` guaranteed) + `Bleed`. | **Pathfinder:** `+10m` sight radius, Roots `1.5 / 1.0`, Camp `-35%` Noise. |
 | **Field Cook** *(Bramwell)* | `Brute` | `92 / 14 / 6 / 4` | **Heavy Cleaver:** Strike adjacent foe (`+1 VP` vs Burning). | **Pitch-Oil Toss:** Splash `Burn` 2r (`1.5×` vs spore) on `2×2` tiles. | **Boil-Over Charge:** High-impact knockback + party `+15% Crit` 2r. | **Torchbearer & Hot Rations:** Cuts Spore Blight `25% → 6%`; instant Camp `+55 Sust, +18 HP` (`+28` Cart). |
 | **Tinker** *(Tamsin)* | `Dreyar` | `84 / 12 / 7 / 4` | **Wrench Bash:** `-3 DEF` 2r (refresh). | **Shrapnel Trap:** Arm `1`-tile mine (cancels mover + `Stunned` 1r). | **Alchemical Bomb:** `3×3` AoE armor shred (`-4 DEF`) + `Burn`. | **Salvager & Field Repair:** `+1` Crystal/Timber; `50%` save Pickaxe; Camp `+35%` Wheel or `+2` Dur. |
 | **Herbalist** *(Oona)* | `Arissa` | `66 / 9 / 3 / 5` | **Blight Lancet:** Strike (`+1r` extends DoT). | **Field Triage:** Heal `+32 HP` (allied target, range 4), cures `Blighted`. | **Purifying Mist:** `3×3` allied heal `+22 HP`, cleanse all DoTs, `+1 VP`. | **Forager & Brew:** `+1` Herbs, `50%` save Filter Kettle; Camp Brew Antidote/Tonic & halt `Blighted` tick. |
@@ -88,36 +88,36 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **Grid Dimensions Locked as `Cols × Rows`:** **Backpack `4×2` (8)** | **Pack Mule `5×3` (15, `90 Silver`)** | **Expedition Cart `6×4` (24, `220 Silver`, supports `110 Silver` bottom-right `2×2` Lead-Lined Partition)**.
 - **Spatial Contagion:**
   - **Raw Blight Crystal (`1×1`):** Spoils adjacent Food/Water every Camp Night.
-  - **Blight Core (`2×2`):** Every **`60m`** traveled AND every **Camp Night**, spoils adjacent Food/Water & degrades adjacent Tools (`-1 Dur`). Insulated inside the Cart's `2×2` Lead-Lined Partition or buffered with non-food/non-tool items.
-- **Waterskin Refreshed:** Lasts **`90m`** (`-35%` overworld Stamina cost, min `1`).
+  - **Blight Core (`2×2`):** Every **`90m`** traveled AND every **Camp Night**, spoils adjacent Food/Water & degrades adjacent Tools (`-1 Dur`). Insulated inside the Cart's `2×2` Lead-Lined Partition or buffered with non-food/non-tool items.
+- **Waterskin Refreshed:** Lasts **`140m`** (`-35%` overworld Stamina cost, min `1`).
 - **Equipment (4 Tiers) & 8 Curated Lost War-Relics:** Preserved identically from v2.1 (Worn / Iron / Blight-Forged + 4 Field Relics + 4 Grand Relics).
 
 ---
 
-## 5. `420m × 640m` Wartales Overworld, Chunk Streaming & Roster
+## 5. `640m × 960m` Wartales Overworld, Chunk Streaming & Roster
 
 ### 5.1 Contoured Valley Layout (`1m = 1 Three.js Unit`, `80m` Vista Skirt)
-- **Playable Bounds & Vista Skirt:** `420m × 640m` playable (`x ∈ [0, 420]`, `z ∈ [0, 640]`), surrounded seamlessly by an **`80m`** Endless Horizon Vista Skirt (`580m × 800m` total mesh) fading smoothly into zone atmospheric mist.
-- **Chunk Streaming & Optimization:** Terrain/props/trees partitioned into **`80m × 80m`** chunks streamed active within **`150m`** of camera; `4m` A* navigation grid (`105 × 160`); `210 × 320` Fog-of-War texture; diorama camera zoom **`25m–85m`**; `baseSpeed = 5.0 m/s`.
-- **Day/Night Cycle:** `1 day = 3.5 minutes` of real-time overworld exploration (gradual dawn → dusk → twilight). **Night (`20:00–05:00`)** spawns aggressive **Night Stalker** ambush packs (`Wolf` / `Romero` / `Maynard` squads) with eerie moonlit fog.
-- **Expanded Ashenford Fortress (`x: 170..250, z: 548..608`, `80m × 60m`):** Closed 4-sided fortified bastion (`y = 0.6m`) with `Quaternius_Village` houses, ruined upgradeable wings, cobblestone walkways, pen (`Cow`/`Horse`), NPCs (`Quaternius_Modular_NPC`), and `0/0` drain. North Gate `(210, 548)`; Day 1 Start `(210, 538)`.
-- **Zone Progression & Chokepoint Gatekeepers (`z ≈ 370` & `z ≈ 190`):**
-  - **Zone 1 — *The Mossy Fringe* (`z: 370..548`):** Conifers & mossy soil (`forest_soil`), River 1 (`3` arched bridges).
-  - **Chokepoint 1 (`z ≈ 370`, *Bridge of Thorns*):** Sealed pass guarded by **The Mire-Tusk Sovereign** (`boss_maw.glb`, `220 HP`, drops Field Relic + `-12%` Creep).
-  - **Zone 2 — *The Spore Mire* (`z: 190..370`):** Muddy mire (`mud_road`), twisted trees, spore vents, River 2 (`3` arched bridges).
-  - **Chokepoint 2 (`z ≈ 190`, *Ash-Gate Crossing*):** Iron-alchemical gate guarded by **The Cinder-Bound Warlord** (`boss_warrok.glb`, `300 HP`, drops Grand Relic + Crystal + `-12%` Creep).
-  - **Zone 3 — *The Ash Scar* (`z: 20..190`):** Scorched ash (`burned_ash`), dead trees, **Boss Crater** at **`(210, 48)`** guarded by **The Leaking Colossus** (`boss_mutant.glb`, `420 HP`, drops `2×2 Blight Core` + Grand Relic).
-- **12+ Branching POIs:** `4` Major Lore/Expedition Trails (including `3` Lost Expeditions), `2` Waystations (`z ≈ 392`, `z ≈ 212`), `4` War Salvage Caches, and `2–4` Wild Groves / Harvest Nodes.
+- **Playable Bounds & Vista Skirt:** `640m × 960m` playable (`x ∈ [0, 640]`, `z ∈ [0, 960]`), surrounded seamlessly by an **`80m`** Endless Horizon Vista Skirt (`800m × 1120m` total mesh) fading smoothly into zone atmospheric mist.
+- **Chunk Streaming & Optimization:** Terrain partitioned into **`80m × 80m`** chunks streamed active within **`175m`** of camera; `4m` A* navigation grid (`160 × 240`); `320 × 480` Day-Aware 3-Tier Fog-of-War texture; camera-following `55m` 3D Grass pool (`1` draw call); diorama camera zoom **`25m–85m`**; `baseSpeed = 3.5 m/s` (`1.15×` road = `4.0 m/s`).
+- **March-Driven Day/Night Clock (`1 day = 8 real minutes`):** Time advances **ONLY while the party is moving outside Ashenford** (auto-pauses when stationary, inside Ashenford, or in modals); Day 1 begins at **`08:30` (Morning)**. **Night (`20:00–05:59`)** spawns aggressive **Night Stalker** ambush packs (`Maynard` / `Drake` / `Wolf`) with cold moonlit contrast.
+- **Reworked Ashenford Fortress (`x: 275..365, z: 840..904`, `90m × 64m`):** Closed 4-sided fortified bastion (`y = 0.8m`) with `14–16` full-roofed houses on an organic `cobblestone_floor_001` plaza, realistic collapsed Upgrade Slots, livestock pen (`Cow`/`Horse`), animated villagers & guards, and `0/0` drain. North Gate `(320, 840)`; Day 1 Start `(320, 828)`.
+- **Zone Progression & Sinuous `14–28m` Mountain Ridges (`z ≈ 560` & `z ≈ 280`):**
+  - **Zone 1 — *The Mossy Fringe* (`z: 560..840`):** Clumped pines/autumn groves & `aerial_grass_rock`, River 1 (`z ≈ 700`, `3` arched bridges).
+  - **Chokepoint 1 (`z ≈ 560`, *Bridge of Thorns*):** Only pass carved through sinuous Z1/Z2 mountain spine; guarded by **The Mire-Tusk Sovereign** (`boss_maw.glb`, `220 HP`, drops Field Relic + `-12%` Creep).
+  - **Zone 2 — *The Spore Mire* (`z: 280..560`):** Muddy mire (`mud_road`), twisted trees, spore vents, River 2 (`z ≈ 420`, `3` arched bridges).
+  - **Chokepoint 2 (`z ≈ 280`, *Ash-Gate Crossing*):** Twin-tower iron-alchemical mountain pass; guarded by **The Cinder-Bound Warlord** (`boss_warrok.glb`, `300 HP`, drops Grand Relic + Crystal + `-12%` Creep).
+  - **Zone 3 — *The Ash Scar* (`z: 24..280`):** Scorched ash (`burned_ash`), dead trees, **Boss Crater** at **`(320, 64)`** guarded by **The Leaking Colossus** (`boss_mutant.glb`, `420 HP`, drops `2×2 Blight Core` + Grand Relic).
+- **12+ Branching POIs:** `4` Major Lore/Expedition Trails, `2` Waystations (`z ≈ 610`, `z ≈ 330`), `7` War Salvage Caches, and Wild Groves.
 
-| Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `5.0 m/s`) | Rules & Interactions |
+| Terrain Region | Continuous Cost (`Stam / Sust` per `20m`, base `3.5 m/s`) | Rules & Interactions |
 | :--- | :---: | :--- |
-| **Ashenford Fortress** | `0 / 0` | Pre-revealed `80m × 60m` fortified bastion (`x: 170..250, z: 548..608`). Zero drain; full Village Upgrade slots. |
-| **Main Dirt Road** | `2.5 / 1.2` (`1.12×` speed) | S-curve highway & POI spurs linking North Gate, Waystations, POIs, Chokepoints, and Boss Crater. |
-| **Forest / Bridge / Salvage** | `3.5 / 1.8` (`1.0×` speed) | Contoured Poly Haven terrain, wooden bridges, Salvage caches, Wild Groves. |
-| **Narrow Roots** | `3.0 / 1.5` (`0.9×` speed) | **Backpack ONLY.** With Scout: `1.8 / 1.2` per `20m`. |
-| **Mire / Mud** | `7.0 / 3.2` (`0.70×` speed) | Boggy hollows. Cart pays `11.0 Stam` (`8.0` w/ Vanguard) & `-4 Wheel Integrity / 20m`. |
-| **Spore Fog** | `5.5 / 2.5` (`0.9×` speed) | Every `20m`: `25%` `Blighted` roll (`6%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
-| **River (Non-Bridge)** | **Impassable** | Carved riverbed below `WATER_LEVEL = -0.35m` (`Beer-Lambert` water). Filter Kettle refills at banks/bridges. |
+| **Ashenford Fortress** | `0 / 0` | Pre-revealed `90m × 64m` fortified bastion (`x: 275..365, z: 840..904`). Zero drain; full Village Upgrade slots. |
+| **Main Dirt Road** | `2.0 / 1.0` (`1.15×` speed = `4.0 m/s`) | Winding `~350m` S-curve highway & POI spurs linking North Gate, Waystations, POIs, Chokepoints, and Boss Crater. |
+| **Forest / Bridge / Salvage** | `3.0 / 1.5` (`1.0×` speed) | Clumped Poly Haven terrain + `3D` grass ring, wooden bridges, Salvage caches, Wild Groves. |
+| **Narrow Roots** | `2.4 / 1.2` (`0.9×` speed) | **Backpack ONLY.** With Scout: `1.5 / 1.0` per `20m`. |
+| **Mire / Mud** | `6.0 / 2.8` (`0.70×` speed) | Boggy hollows. Cart pays `9.5 Stam` (`7.0` w/ Vanguard) & `-3.5 Wheel Integrity / 20m`. |
+| **Spore Fog** | `4.5 / 2.0` (`0.9×` speed) | Every `25m`: `25%` `Blighted` roll (`6%` w/ Cook) & Mule `-15 Calmness` (`0` w/ Vanguard). |
+| **River (Non-Bridge)** | **Impassable** | Carved riverbed below `WATER_LEVEL = -0.35m` (`Beer-Lambert` flowing water). Filter Kettle refills at banks/bridges. |
 
 ### 5.2 Mixed-Squad Enemy Roster (`3–5` Foes per Encounter) & 3 Bosses
 - **8 Mixed-Squad Monsters + Wildlife:**
@@ -125,9 +125,9 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   - *Tier 2 (Z2):* **Spore-Host** (`mob_parasite.glb`), **Bog Hulker** (`mob_maynard.glb`), **Rot-Mail Guard** (`mob_brady.glb`).
   - *Tier 3 (Z3 + Pursuers):* **Bone Phalanx** (`mob_skeletonzombie.glb`), **Ash-Engine Brute** (`mob_warzombie.glb`).
 - **3 Named Bosses (Each Accompanied by `1–2` Squad Escorts):**
-  1. **The Mire-Tusk Sovereign** (`boss_maw.glb`) — Chokepoint 1 (`z ≈ 370`).
-  2. **The Cinder-Bound Warlord** (`boss_warrok.glb`) — Chokepoint 2 (`z ≈ 190`).
-  3. **The Leaking Colossus** (`boss_mutant.glb`) — Boss Crater (`(210, 48)`).
+  1. **The Mire-Tusk Sovereign** (`boss_maw.glb`) — Chokepoint 1 (`z ≈ 560`).
+  2. **The Cinder-Bound Warlord** (`boss_warrok.glb`) — Chokepoint 2 (`z ≈ 280`).
+  3. **The Leaking Colossus** (`boss_mutant.glb`) — Boss Crater (`(320, 64)`).
 
 ### 5.3 The Homeward March (Climax Rules)
 - Triggered upon loading `2×2 Blight Core` at Boss Crater: banner `THE HOMEWARD MARCH — THE BLIGHT PURSUES!`.

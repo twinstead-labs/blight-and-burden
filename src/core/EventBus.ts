@@ -18,6 +18,8 @@ export interface FpsPayload {
   low1Fps: number;
   calls?: number;
   triangles?: number;
+  gfxQuality?: 'high' | 'low';
+  shadowMapSize?: number;
 }
 
 export interface ToastPayload {
@@ -32,6 +34,7 @@ export interface EventMap {
   'perf:fps': FpsPayload;
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;
+  'gfx:changed': 'high' | 'low';
 }
 
 type Listener<T> = (payload: T) => void;

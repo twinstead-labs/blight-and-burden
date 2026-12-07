@@ -1,5 +1,5 @@
-export const DAY_LENGTH_SECONDS = 210; // 3.5 real minutes = 24 in-game hours
-export const START_TIME_HOURS = 8.0; // Day 1 starts at 08:00 (Morning)
+export const DAY_LENGTH_SECONDS = 480; // 8 real minutes of march = 24 in-game hours
+export const START_TIME_HOURS = 8.5; // Day 1 starts at 08:30 (Morning)
 
 export type DayPhase = 'morning' | 'day' | 'dusk' | 'night';
 
@@ -54,6 +54,18 @@ export class TimeSystem {
       return 0.65 + t * 0.35;
     }
     return 0.65;
+  }
+
+  /**
+   * 1.0 in Morning/Day (bright readable FoW), ~0.45 in Dusk, 0.0 at Night (moody contrast).
+   */
+  public getDayFactor(): number {
+    const h = this.timeHours;
+    if (h >= 6.0 && h < 18.0) return 1.0;
+    if (h >= 18.0 && h < 19.0) return 1.0 - (h - 18.0) * 0.55;
+    if (h >= 19.0 && h < 20.0) return 0.45 * (1.0 - (h - 19.0));
+    if (h >= 5.0 && h < 6.0) return h - 5.0;
+    return 0.0;
   }
 
   public update(dt: number, paused: boolean): TimeStepResult {

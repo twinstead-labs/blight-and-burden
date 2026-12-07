@@ -13,13 +13,13 @@ export function createBeerLambertWater(
   fogUniforms: FogUniforms,
   fogDensity: number
 ): RiverWaterObject {
-  // River 1 (~z=460) & River 2 (~z=280) extending into 80m vista skirt at 2.0m resolution
+  // River 1 (~z=700) & River 2 (~z=420) extending into 80m vista skirt
   const bands: Array<[number, number]> = [
-    [442, 478],
-    [262, 298],
+    [676, 724],
+    [396, 444],
   ];
-  const xMin = -72;
-  const xMax = WORLD_WIDTH + 72;
+  const xMin = -76;
+  const xMax = WORLD_WIDTH + 76;
   const step = 3.0;
   const xCount = Math.floor((xMax - xMin) / step) + 1;
 
@@ -83,6 +83,7 @@ export function createBeerLambertWater(
       uPartyPos: fogUniforms.uPartyPos,
       uVisionRadius: fogUniforms.uVisionRadius,
       uFogColor: fogUniforms.uFogColor,
+      uDayFactor: fogUniforms.uDayFactor,
       uFogDensity: { value: fogDensity },
     },
     vertexShader: `
@@ -109,6 +110,7 @@ export function createBeerLambertWater(
       uniform vec2 uPartyPos;
       uniform float uVisionRadius;
       uniform vec3 uFogColor;
+      uniform float uDayFactor;
       uniform float uFogDensity;
 
       varying float vDepth;
@@ -121,42 +123,50 @@ export function createBeerLambertWater(
 
         // Beer-Lambert optical absorption across shallow bank -> deep river channel
         float absorb = exp(-vDepth * 2.55);
-        vec3 shallowCol = vec3(0.28, 0.35, 0.25);
-        vec3 deepCol = vec3(0.06, 0.17, 0.23);
+        vec3 shallowCol = vec3(0.28, 0.36, 0.25);
+        vec3 deepCol = vec3(0.06, 0.18, 0.24);
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        // Rotated dual-wave surface ripples + Fresnel sky reflection
-        float u1 = vWorldPos.x * 0.86 + vWorldPos.z * 0.51;
-        float u2 = -vWorldPos.x * 0.38 + vWorldPos.z * 0.92;
-        float r1 = sin(u1 * 1.35 + uTime * 1.65 + sin(u2 * 0.75) * 0.6);
-        float r2 = sin(u2 * 1.85 - uTime * 1.25 + cos(u1 * 0.65) * 0.5);
-        float ripple = (r1 + r2) * 0.5;
+        // Two rotated downstream directional scrolling wave layers (zero polka-dot pattern)
+        float ds1 = vWorldPos.x * 0.94 + vWorldPos.z * 0.34;
+        float ds2 = vWorldPos.x * 0.87 - vWorldPos.z * 0.49;
+        float w1 = sin(ds1 * 0.68 - uTime * 2.1 + vWorldPos.z * 0.16);
+        float w2 = sin(ds2 * 1.08 - uTime * 1.55 + cos(ds1 * 0.24) * 1.3);
+        float flow = w1 * 0.56 + w2 * 0.44;
 
-        vec3 n = normalize(vec3(ripple * 0.05, 1.0, (r2 - r1) * 0.05));
+        vec3 n = normalize(vec3((w1 - w2) * 0.045, 1.0, flow * 0.045));
         vec3 viewDir = normalize(vViewPos);
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-        vec3 skyRefl = vec3(0.36, 0.50, 0.70);
+        vec3 skyRefl = mix(vec3(0.16, 0.24, 0.38), vec3(0.42, 0.58, 0.78), clamp(uDayFactor, 0.0, 1.0));
 
         vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.62, 0.0, 0.58));
-        waterCol += vec3(0.045, 0.08, 0.10) * smoothstep(0.52, 0.94, ripple);
+        waterCol += vec3(0.055, 0.09, 0.11) * smoothstep(0.42, 0.95, flow);
 
-        float edgeFoam = (1.0 - smoothstep(0.0, 0.14, vDepth)) * 0.16;
-        waterCol = mix(waterCol, vec3(0.55, 0.64, 0.66), edgeFoam);
+        // Crisp shallow-bank foam + shoreline ripple
+        float edgeFoam = (1.0 - smoothstep(0.0, 0.35, vDepth)) * 0.32;
+        waterCol = mix(waterCol, vec3(0.66, 0.74, 0.74), edgeFoam);
         waterCol *= mix(1.0, 0.34, clamp(vBridgeShade, 0.0, 1.0));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);
         waterCol = mix(waterCol, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-        // Synchronized 260x380 Fog-of-War UV + 65m horizon fade
+        // Synchronized 640x960 Day-Aware 3-Tier FoW
         vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
+        float dayT = clamp(uDayFactor, 0.0, 1.0);
         float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
-        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.08, distance(vWorldPos.xz, uPartyPos));
-        vec3 fowUnexploredCol = mix(vec3(0.027, 0.043, 0.078), uFogColor * 0.48, 0.62);
-        vec3 fowExploredCol = mix(vec3(0.085, 0.125, 0.205), uFogColor * 0.78, 0.68);
-        vec3 fowMemory = mix(waterCol * 0.72, fowExploredCol, 0.24);
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.12, distance(vWorldPos.xz, uPartyPos));
+
+        vec3 fowUnexploredDay = mix(vec3(0.106, 0.145, 0.188), uFogColor * 0.56, 0.45);
+        vec3 fowUnexploredNight = mix(vec3(0.027, 0.043, 0.078), uFogColor * 0.40, 0.42);
+        vec3 fowUnexploredCol = mix(fowUnexploredNight, fowUnexploredDay, dayT);
+        vec3 fowShroud = mix(waterCol * mix(0.16, 0.34, dayT), fowUnexploredCol, mix(0.92, 0.80, dayT));
+
+        float memoryFade = mix(0.52, 0.13, dayT);
+        vec3 fowExploredCol = mix(vec3(0.06, 0.10, 0.18), uFogColor * 0.85, dayT);
+        vec3 fowMemory = mix(waterCol * (1.0 - memoryFade), fowExploredCol, mix(0.28, 0.08, dayT));
         vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
-        vec3 fowShroud = mix(waterCol * 0.22, fowUnexploredCol, 0.68);
+
         vec3 finalCol = mix(fowShroud, fowRevealed, smoothstep(0.04, 0.88, fowExplored));
 
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vWorldPos.xz, vWorldPos.xz - worldSize)));

@@ -1,4 +1,4 @@
-/* Wartales-Inspired Dark Timber & Brass Mini HUD (<10% Viewport) */
+/* Wartales-Inspired Ultra-Slim Icon HUD (>92% Pure 3D Viewport) */
 :root {
   --bg-timber: #14181c;
   --bg-slate: #1c2126;
@@ -44,55 +44,50 @@ body,
 #hud-root {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
   z-index: 10;
   pointer-events: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 12px;
+  padding: 6px 10px 8px;
 }
 
 .hud-top-band {
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 8px;
   position: relative;
-  min-height: 36px;
+  min-height: 26px;
 }
 
-@media (max-width: 1120px) {
-  .hud-top-band {
-    padding-left: 148px;
-    justify-content: flex-start;
-  }
-
-  .hud-ribbon {
-    font-size: 9.5px;
-    gap: 4px;
-    padding: 0 6px;
-  }
-}
-
-/* Top-Center Slim Status Ribbon */
-.hud-ribbon {
+/* Split Minimal Top Pills (max-height: 26px) */
+.hud-pill {
   pointer-events: auto;
-  height: 34px;
-  max-height: 36px;
+  height: 26px;
+  max-height: 26px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 0 9px;
-  background: rgba(20, 24, 28, 0.94);
+  background: rgba(20, 24, 28, 0.90);
   border: 1px solid var(--border-iron);
-  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.32), 0 2px 0 #090b0d;
+  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.3), 0 2px 0 #090b0d;
   white-space: nowrap;
+}
+
+.hud-center-pill {
+  margin: 0 auto;
 }
 
 .clock-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
+  gap: 4px;
+  font-size: 10.5px;
   color: var(--text-parchment);
 }
 
@@ -106,29 +101,29 @@ body,
 
 .hud-div {
   width: 1px;
-  height: 14px;
+  height: 12px;
   background: var(--border-iron);
 }
 
 .hud-zone {
   font-family: 'Cinzel', Georgia, serif;
   font-weight: 600;
-  font-size: 11px;
+  font-size: 10.5px;
   letter-spacing: 0.03em;
   color: var(--text-parchment);
 }
 
 .hud-gate {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
 }
 
 .hud-stat {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-muted);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .hud-stat strong {
@@ -149,7 +144,7 @@ body,
 }
 
 .fps-chip {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #6cc97a;
 }
@@ -158,54 +153,111 @@ body,
   color: var(--accent-amber);
 }
 
-/* Top-Left Collapsible Companions Drawer (<8% screen expanded, <2% collapsed) */
+/* Top-Left Collapsible Companions Strip (default ultra-compact 28x28px row) */
 .hud-companions {
-  position: absolute;
-  left: 0;
-  top: 0;
   pointer-events: auto;
-  width: 148px;
-  background: rgba(20, 24, 28, 0.92);
+  background: rgba(20, 24, 28, 0.90);
   border: 1px solid var(--border-iron);
   box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.34), 0 2px 0 #090b0d;
 }
 
-.drawer-header {
-  width: 100%;
-  height: 24px;
-  padding: 0 8px;
+.companions-bar {
   display: flex;
   align-items: center;
+  height: 36px;
+  padding: 2px 4px;
+  gap: 5px;
+}
+
+.party-mini-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-companions:not(.collapsed) .party-mini-strip {
+  display: none;
+}
+
+.mini-crew-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.mini-portrait {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border-brass);
+  background: var(--bg-timber);
+  object-fit: cover;
+  display: block;
+}
+
+.mini-bars {
+  width: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mini-track {
+  width: 100%;
+  height: 2px;
+  background: #0d1013;
+}
+
+.mini-fill {
+  height: 100%;
+}
+
+.mini-fill.hp {
+  background: var(--bar-hp);
+}
+
+.mini-fill.stam {
+  background: var(--bar-stam);
+}
+
+.drawer-header {
+  height: 26px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 4px;
   background: var(--ledger-panel);
-  border: none;
-  border-bottom: 1px solid var(--border-iron);
+  border: 1px solid var(--border-iron);
   color: var(--accent-amber);
   cursor: pointer;
 }
 
-.hud-companions.collapsed .drawer-header {
-  border-bottom: none;
+.hud-companions:not(.collapsed) .drawer-header {
+  width: 152px;
+  border: none;
+  border-bottom: 1px solid var(--border-iron);
 }
 
 .drawer-title {
   font-family: 'Cinzel', Georgia, serif;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 .drawer-arrow {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--text-muted);
 }
 
 .party-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px;
+  gap: 5px;
+  padding: 6px;
+  width: 152px;
 }
 
 .hud-companions.collapsed .party-list {
@@ -219,8 +271,8 @@ body,
 }
 
 .crew-portrait {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
   border: 1px solid var(--border-brass);
   background: var(--bg-timber);
@@ -244,7 +296,7 @@ body,
 }
 
 .crew-name {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-parchment);
   white-space: nowrap;
@@ -253,36 +305,33 @@ body,
 }
 
 .crew-lvl {
-  font-size: 9px;
-  font-weight: 600;
-  color: var(--accent-amber);
-  flex-shrink: 0;
+  font-size: 9.5px;
+  color: var(--text-muted);
 }
 
 .bar-row {
   display: flex;
   align-items: center;
-  gap: 3px;
-  line-height: 1;
+  gap: 4px;
 }
 
 .bar-lbl {
   width: 14px;
-  flex-shrink: 0;
-  font-size: 8px;
-  font-weight: 600;
+  font-size: 8.5px;
   color: var(--text-muted);
 }
 
 .bar-track {
   flex: 1;
-  height: 4px;
-  background: var(--bg-slate);
-  border: 1px solid var(--border-iron);
+  height: 3.5px;
+  background: #0d1013;
+  border: 1px solid #232930;
+  overflow: hidden;
 }
 
 .bar-fill {
   height: 100%;
+  transition: width 100ms linear;
 }
 
 .bar-fill.hp {
@@ -297,93 +346,131 @@ body,
   background: var(--bar-stam);
 }
 
-/* Bottom Area: Centered Toast + Bottom-Right Compact Icon Dock */
+/* Bottom-Right Toast + Square Icon Dock + GFX Toggle */
 .hud-bottom-band {
   display: flex;
   align-items: flex-end;
-  justify-content: flex-end;
-  position: relative;
-  min-height: 36px;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .hud-toast {
-  position: absolute;
-  left: 50%;
-  bottom: 42px;
-  transform: translate(-50%, 4px);
-  padding: 5px 12px;
-  background: rgba(20, 24, 28, 0.95);
-  border: 1px solid var(--border-brass);
+  pointer-events: none;
+  max-width: 440px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-parchment);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+  background: rgba(20, 24, 28, 0.94);
+  border: 1px solid var(--border-iron);
+  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.35), 0 2px 0 #090b0d;
   opacity: 0;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transform: translateY(4px);
+  transition: opacity 150ms ease, transform 150ms ease;
 }
 
 .hud-toast.visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  transform: translateY(0);
 }
 
 .hud-toast.amber {
-  border-color: var(--accent-amber);
-  color: var(--accent-amber);
+  border-color: var(--border-brass);
+  color: #f3c882;
 }
 
 .hud-toast.blight {
   border-color: var(--accent-blight);
-  color: #e4c4f7;
+  color: #dfc2f5;
 }
 
-.action-dock {
+.dock-cluster {
   pointer-events: auto;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: rgba(20, 24, 28, 0.94);
-  border: 1px solid var(--border-iron);
-  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.3), 0 2px 0 #090b0d;
+  align-items: flex-end;
+  gap: 6px;
+  margin-left: auto;
 }
 
-.dock-btn {
-  height: 26px;
+.gfx-pill {
+  height: 24px;
   padding: 0 8px;
-  font-family: 'Inter', system-ui, sans-serif;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-parchment);
-  background: var(--ledger-panel);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--accent-amber);
+  background: rgba(20, 24, 28, 0.90);
   border: 1px solid var(--border-brass);
+  box-shadow: 0 2px 0 #090b0d;
   cursor: pointer;
   white-space: nowrap;
 }
 
-.dock-btn:hover {
+.gfx-pill.low {
+  color: #84c5e8;
+  border-color: var(--border-iron);
+}
+
+.gfx-pill:hover {
+  border-color: var(--accent-amber);
+}
+
+.action-dock {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(20, 24, 28, 0.90);
+  border: 1px solid var(--border-iron);
+  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.32), 0 2px 0 #090b0d;
+}
+
+.icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-parchment);
+  background: var(--ledger-panel);
+  border: 1px solid var(--border-brass);
+  cursor: pointer;
+}
+
+.icon-btn:hover {
   border-color: var(--accent-amber);
   color: var(--accent-amber);
 }
 
-.dock-btn.accent {
+.icon-btn.accent {
   color: var(--accent-amber);
 }
 
-.dock-btn.muted {
+.icon-btn.muted {
   color: var(--text-muted);
   border-color: var(--border-iron);
+}
+
+.key-tag {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-muted);
+  pointer-events: none;
 }
 
 .tile-hover-badge {
   position: fixed;
   z-index: 30;
   pointer-events: none;
-  padding: 4px 9px;
-  background: rgba(20, 24, 28, 0.96);
+  padding: 4px 8px;
+  background: rgba(20, 24, 28, 0.94);
   border: 1px solid var(--border-brass);
   color: var(--text-parchment);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
   display: none;

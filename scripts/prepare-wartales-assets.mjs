@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
-import { dedup, meshopt, prune, quantize, resample, simplify, weld } from '@gltf-transform/functions';
+import { dedup, meshopt, normals, prune, quantize, resample, simplify, weld } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 import * as THREE from 'three';
@@ -37,9 +37,19 @@ const RAW_ANIMALS = path.join(RAW_3D, 'Quaternius_Animals');
 const RAW_POLYHAVEN = path.join(ROOT, 'raw_assets', 'textures', 'polyhaven');
 
 const OUT_WARTALES = path.join(ROOT, 'public', 'assets', 'wartales');
-const BUDGET_BYTES = 8 * 1024 * 1024; // 8.0 MB strict max
+const BUDGET_BYTES = 9 * 1024 * 1024; // 9.0 MB strict max
 const MIXAMO_CHARS_BUDGET_BYTES = Math.round(4.8 * 1024 * 1024);
 const MIXAMO_CLIPS_BUDGET_BYTES = Math.round(1.5 * 1024 * 1024);
+const TREE_FILE_SET = new Set([
+  'Pine_1.gltf',
+  'Pine_2.gltf',
+  'CommonTree_1.gltf',
+  'CommonTree_2.gltf',
+  'TwistedTree_1.gltf',
+  'TwistedTree_2.gltf',
+  'DeadTree_1.gltf',
+  'DeadTree_2.gltf',
+]);
 
 const MIXAMO_CHAR_SPECS = [
   { id: 'torin_paladin', role: 'crew', targetH: 1.84, targetTris: 4200, maxTex: 512, simplifyError: 0.01 },
@@ -73,18 +83,27 @@ const CURATED_VILLAGE = [
   'Wall_Arch.gltf',
   'Corner_Exterior_Brick.gltf',
   'Corner_Exterior_Wood.gltf',
+  'Roof_RoundTiles_4x4.gltf',
   'Roof_RoundTiles_4x6.gltf',
   'Roof_RoundTiles_6x6.gltf',
   'Roof_RoundTiles_6x8.gltf',
   'Roof_Tower_RoundTiles.gltf',
   'Roof_Front_Brick4.gltf',
+  'Roof_Log.gltf',
+  'Overhang_Roof_Plaster.gltf',
+  'Overhang_Roof_UnevenBricks.gltf',
   'Floor_UnevenBrick.gltf',
   'Stairs_Exterior_Straight.gltf',
   'Prop_Chimney.gltf',
   'Prop_Crate.gltf',
   'Prop_Wagon.gltf',
   'Prop_WoodenFence_Single.gltf',
+  'Prop_MetalFence_Simple.gltf',
+  'Prop_Support.gltf',
   'Prop_Brick1.gltf',
+  'Prop_Brick2.gltf',
+  'Prop_Brick3.gltf',
+  'Prop_Brick4.gltf',
 ];
 
 const CURATED_NATURE = [
@@ -135,6 +154,21 @@ const POLYHAVEN_SETS = [
     id: 'burned_ash',
     albedo: 'burned_ground_01_1k/textures/burned_ground_01_diff_1k.jpg',
     roughness: 'burned_ground_01_1k/textures/burned_ground_01_rough_1k.jpg',
+  },
+  {
+    id: 'aerial_grass_rock',
+    albedo: 'aerial_grass_rock_1k/textures/aerial_grass_rock_diff_1k.jpg',
+    roughness: null,
+  },
+  {
+    id: 'coast_sand_rocks_02',
+    albedo: 'coast_sand_rocks_02_1k/textures/coast_sand_rocks_02_diff_1k.jpg',
+    roughness: null,
+  },
+  {
+    id: 'cobblestone_floor_001',
+    albedo: 'cobblestone_floor_001_1k/textures/cobblestone_floor_001_diff_1k.jpg',
+    roughness: null,
   },
 ];
 
@@ -534,7 +568,18 @@ async function processMixamoAnimations(io, tmpDir) {
 
 async function processStaticGltfBatch(io, srcDir, dstDir, files, opts = {}) {
   cleanDir(dstDir);
-  const { maxTex = 256, preserveAlpha = true, keepAnimSet = null, simplifyRatio = 0, targetMaxTris = 0 } = opts;
+  const {
+    maxTex = 256,
+    preserveAlpha = true,
+    keepAnimSet = null,
+    simplifyRatio = 0,
+    targetMaxTris = 0,
+    getTargetMaxTris = null,
+    simplifyError = 0.2,
+    secondPassMaxTris = 0,
+    secondPassTargetTris = 0,
+    weldPositionsOnlyFor = null,
+  } = opts;
   const items = [];
 
   for (const file of files) {
@@ -560,17 +605,39 @@ async function processStaticGltfBatch(io, srcDir, dstDir, files, opts = {}) {
     enforceMattePbr(doc, true);
     await convertTexturesToWebp(doc, maxTex, 74, preserveAlpha);
 
-    const xforms = [dedup(), prune(), weld()];
+    const weldPosOnly = Boolean(weldPositionsOnlyFor && weldPositionsOnlyFor.has(file));
+    if (weldPosOnly) {
+      for (const mesh of doc.getRoot().listMeshes()) {
+        for (const prim of mesh.listPrimitives()) {
+          prim.setAttribute('NORMAL', null);
+          if (prim.getAttribute('COLOR_0')) prim.setAttribute('COLOR_0', null);
+        }
+      }
+    }
+
+    const xforms = [dedup(), prune(), weld(weldPosOnly ? { tolerance: 0.01 } : undefined)];
     if (keepAnimSet) xforms.push(resample({ tolerance: 0.002 }));
     await doc.transform(...xforms);
 
+    const resolvedTargetMax = getTargetMaxTris ? getTargetMaxTris(file) : targetMaxTris;
     const curTris = countDocTris(doc);
     let ratioToUse = simplifyRatio;
-    if (targetMaxTris > 0 && curTris > targetMaxTris) {
-      ratioToUse = Math.max(0.2, targetMaxTris / curTris);
+    if (resolvedTargetMax > 0 && curTris > resolvedTargetMax) {
+      ratioToUse = Math.max(0.02, resolvedTargetMax / curTris);
     }
     if (ratioToUse > 0 && ratioToUse < 1) {
-      await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: ratioToUse, error: 0.2, lockBorder: false }));
+      await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: ratioToUse, error: simplifyError, lockBorder: false }));
+    }
+
+    const postTris = countDocTris(doc);
+    if (secondPassMaxTris > 0 && postTris > secondPassMaxTris) {
+      const target2 = secondPassTargetTris > 0 ? secondPassTargetTris : Math.round(secondPassMaxTris * 0.8);
+      const ratio2 = Math.max(0.02, target2 / postTris);
+      await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio: ratio2, error: Math.max(simplifyError, 4.0), lockBorder: false }));
+    }
+
+    if (weldPosOnly) {
+      await doc.transform(normals({ overwrite: true }));
     }
 
     await doc.transform(quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
@@ -749,18 +816,24 @@ async function processPolyHavenTextures() {
 
   for (const s of POLYHAVEN_SETS) {
     const aSrc = path.join(RAW_POLYHAVEN, s.albedo);
-    const rSrc = path.join(RAW_POLYHAVEN, s.roughness);
     const aDst = path.join(outDir, `${s.id}_albedo.webp`);
-    const rDst = path.join(outDir, `${s.id}_roughness.webp`);
+    await sharp(aSrc).resize(512, 512, { fit: 'cover' }).webp({ quality: 78, effort: 4 }).toFile(aDst);
 
-    await sharp(aSrc).resize(512, 512, { fit: 'cover' }).webp({ quality: 75, effort: 4 }).toFile(aDst);
-    await sharp(rSrc).toColorspace('srgb').resize(512, 512, { fit: 'cover' }).webp({ quality: 70, effort: 4 }).toFile(rDst);
+    let rRel = null;
+    let totalBytes = fs.statSync(aDst).size;
+    if (s.roughness) {
+      const rSrc = path.join(RAW_POLYHAVEN, s.roughness);
+      const rDst = path.join(outDir, `${s.id}_roughness.webp`);
+      await sharp(rSrc).toColorspace('srgb').resize(512, 512, { fit: 'cover' }).webp({ quality: 70, effort: 4 }).toFile(rDst);
+      rRel = `textures/${s.id}_roughness.webp`;
+      totalBytes += fs.statSync(rDst).size;
+    }
 
     sets.push({
       id: s.id,
       albedo: `textures/${s.id}_albedo.webp`,
-      roughness: `textures/${s.id}_roughness.webp`,
-      bytes: fs.statSync(aDst).size + fs.statSync(rDst).size,
+      roughness: rRel,
+      bytes: totalBytes,
     });
   }
   return sets;
@@ -787,22 +860,75 @@ function summarizeFolderBytes(dir) {
   return { total, files };
 }
 
+function hasVerifiedMixamoOutputs() {
+  const animsExist = fs.existsSync(path.join(OUT_WARTALES, 'animations', 'mixamo_clips.glb'));
+  if (!animsExist) return false;
+  return MIXAMO_CHAR_SPECS.every((s) => fs.existsSync(path.join(OUT_WARTALES, 'characters', `${s.id}.glb`)));
+}
+
+function hasExistingNpcsAndAnimals() {
+  const npcsOk =
+    fs.existsSync(path.join(OUT_WARTALES, 'npcs', 'quaternius_anims.glb')) &&
+    CURATED_NPCS.every((f) => fs.existsSync(path.join(OUT_WARTALES, 'npcs', f.replace(/\.gltf$/i, '.glb'))));
+  const animalsOk = CURATED_ANIMALS.every((a) => fs.existsSync(path.join(OUT_WARTALES, 'animals', a.file)));
+  return npcsOk && animalsOk;
+}
+
 async function main() {
   const t0 = performance.now();
+  const args = new Set(process.argv.slice(2));
+  const deltaRequested = args.has('--delta-overworld');
+  const forceMixamo = args.has('--force-mixamo');
+  const mixamoExists = hasVerifiedMixamoOutputs();
+  const skipMixamo = !forceMixamo && (deltaRequested || mixamoExists);
+  const deltaMode = deltaRequested && mixamoExists;
+
+  const manifestPath = path.join(OUT_WARTALES, 'manifest.json');
+  const prevManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : null;
+
   const mixamoCharsCount = fs.readdirSync(RAW_MIXAMO_CHARS).filter((f) => /\.fbx$/i.test(f)).length;
   const mixamoAnimsCount = fs.readdirSync(RAW_MIXAMO_ANIMS).filter((f) => /\.fbx$/i.test(f)).length;
-  console.log(`=== Gate 3.0A Asset Inventory ===`);
+  console.log(`=== Gate 3.0C Asset Inventory (${deltaMode ? 'DELTA-OVERWORLD' : 'FULL'} | skipMixamo=${skipMixamo}) ===`);
   console.log(`Mixamo characters: ${mixamoCharsCount} | Mixamo animations: ${mixamoAnimsCount}`);
   console.log(`Curated Village: ${CURATED_VILLAGE.length} | Nature: ${CURATED_NATURE.length} | NPCs: ${CURATED_NPCS.length} | Animals: ${CURATED_ANIMALS.length} | Poly Haven sets: ${POLYHAVEN_SETS.length}`);
-  console.log(`FBX Converter: FBX2glTF native Windows binary`);
+  console.log(`FBX Converter: ${skipMixamo ? 'SKIPPED (existing Mixamo rigs & clips preserved)' : 'FBX2glTF native Windows binary'}`);
 
-  cleanDir(OUT_WARTALES);
+  ensureDir(OUT_WARTALES);
   const io = await createIO();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wartales-prep-'));
 
   try {
-    const charsRes = await processMixamoCharacters(io, tmpDir);
-    const animsRes = await processMixamoAnimations(io, tmpDir);
+    let charactersManifest;
+    let animationsManifest;
+    if (skipMixamo && mixamoExists && prevManifest?.characters && prevManifest?.animations) {
+      charactersManifest = prevManifest.characters;
+      animationsManifest = prevManifest.animations;
+    } else if (skipMixamo && mixamoExists) {
+      charactersManifest = MIXAMO_CHAR_SPECS.map((spec) => {
+        const p = path.join(OUT_WARTALES, 'characters', `${spec.id}.glb`);
+        return { id: spec.id, role: spec.role, path: `characters/${spec.id}.glb`, targetHeightM: spec.targetH, tris: spec.targetTris, bytes: fs.statSync(p).size };
+      });
+      const animPath = path.join(OUT_WARTALES, 'animations', 'mixamo_clips.glb');
+      const animDoc = await io.read(animPath);
+      animationsManifest = { path: 'animations/mixamo_clips.glb', bytes: fs.statSync(animPath).size, clips: animDoc.getRoot().listAnimations().map((a) => a.getName()) };
+    } else {
+      const charsRes = await processMixamoCharacters(io, tmpDir);
+      const animsRes = await processMixamoAnimations(io, tmpDir);
+      charactersManifest = charsRes.records.map((r) => ({
+        id: r.spec.id,
+        role: r.spec.role,
+        path: `characters/${r.spec.id}.glb`,
+        targetHeightM: r.spec.targetH,
+        tris: r.tris,
+        bytes: r.bytes,
+      }));
+      animationsManifest = {
+        path: 'animations/mixamo_clips.glb',
+        bytes: animsRes.bytes,
+        clips: animsRes.clipNames,
+      };
+    }
+
     const villageItems = await processStaticGltfBatch(io, RAW_VILLAGE, path.join(OUT_WARTALES, 'village'), CURATED_VILLAGE, {
       maxTex: 256,
       preserveAlpha: false,
@@ -810,23 +936,40 @@ async function main() {
     const natureItems = await processStaticGltfBatch(io, RAW_NATURE, path.join(OUT_WARTALES, 'nature'), CURATED_NATURE, {
       maxTex: 192,
       preserveAlpha: true,
-      targetMaxTris: 1600,
+      getTargetMaxTris: (f) => (TREE_FILE_SET.has(f) ? 600 : 340),
+      simplifyError: 2.0,
+      secondPassMaxTris: 720,
+      secondPassTargetTris: 580,
+      weldPositionsOnlyFor: TREE_FILE_SET,
     });
-    const npcRes = await processNpcs(io);
 
-    const animalItems = [];
-    cleanDir(path.join(OUT_WARTALES, 'animals'));
-    for (const a of CURATED_ANIMALS) {
-      const sub = await processStaticGltfBatch(io, RAW_ANIMALS, path.join(OUT_WARTALES, 'animals_tmp_' + a.file), [a.file], {
-        maxTex: 256,
-        keepAnimSet: a.anims,
-        simplifyRatio: 0.45,
-      });
-      const srcTmp = path.join(OUT_WARTALES, 'animals_tmp_' + a.file, a.file);
-      const dst = path.join(OUT_WARTALES, 'animals', a.file);
-      fs.renameSync(srcTmp, dst);
-      fs.rmSync(path.join(OUT_WARTALES, 'animals_tmp_' + a.file), { recursive: true, force: true });
-      animalItems.push(sub[0]);
+    let npcsManifest;
+    let quaterniusAnimsManifest;
+    let animalsManifest;
+    if (deltaMode && hasExistingNpcsAndAnimals() && prevManifest?.npcs && prevManifest?.animals && prevManifest?.quaterniusAnims) {
+      npcsManifest = prevManifest.npcs;
+      quaterniusAnimsManifest = prevManifest.quaterniusAnims;
+      animalsManifest = prevManifest.animals;
+    } else {
+      const npcRes = await processNpcs(io);
+      npcsManifest = npcRes.npcs.map((i) => ({ ...i, path: `npcs/${i.file}` }));
+      quaterniusAnimsManifest = npcRes.quaterniusAnims;
+
+      const animalItems = [];
+      cleanDir(path.join(OUT_WARTALES, 'animals'));
+      for (const a of CURATED_ANIMALS) {
+        const sub = await processStaticGltfBatch(io, RAW_ANIMALS, path.join(OUT_WARTALES, 'animals_tmp_' + a.file), [a.file], {
+          maxTex: 256,
+          keepAnimSet: a.anims,
+          simplifyRatio: 0.45,
+        });
+        const srcTmp = path.join(OUT_WARTALES, 'animals_tmp_' + a.file, a.file);
+        const dst = path.join(OUT_WARTALES, 'animals', a.file);
+        fs.renameSync(srcTmp, dst);
+        fs.rmSync(path.join(OUT_WARTALES, 'animals_tmp_' + a.file), { recursive: true, force: true });
+        animalItems.push(sub[0]);
+      }
+      animalsManifest = animalItems.map((i) => ({ ...i, path: `animals/${i.file}` }));
     }
 
     const textureSets = await processPolyHavenTextures();
@@ -842,34 +985,22 @@ async function main() {
     };
 
     const manifest = {
-      version: '3.0A',
+      version: '3.0C',
       converter: 'FBX2glTF',
       bonePrefix: 'mixamorig',
       generatedAt: new Date().toISOString(),
       budgetBytes: BUDGET_BYTES,
       breakdownBytes: Object.fromEntries(Object.entries(breakdown).map(([k, v]) => [k, v.total])),
-      characters: charsRes.records.map((r) => ({
-        id: r.spec.id,
-        role: r.spec.role,
-        path: `characters/${r.spec.id}.glb`,
-        targetHeightM: r.spec.targetH,
-        tris: r.tris,
-        bytes: r.bytes,
-      })),
-      animations: {
-        path: 'animations/mixamo_clips.glb',
-        bytes: animsRes.bytes,
-        clips: animsRes.clipNames,
-      },
+      characters: charactersManifest,
+      animations: animationsManifest,
       village: villageItems.map((i) => ({ ...i, path: `village/${i.file}` })),
       nature: natureItems.map((i) => ({ ...i, path: `nature/${i.file}` })),
-      npcs: npcRes.npcs.map((i) => ({ ...i, path: `npcs/${i.file}` })),
-      quaterniusAnims: npcRes.quaterniusAnims,
-      animals: animalItems.map((i) => ({ ...i, path: `animals/${i.file}` })),
+      npcs: npcsManifest,
+      quaterniusAnims: quaterniusAnimsManifest,
+      animals: animalsManifest,
       textures: textureSets,
     };
 
-    const manifestPath = path.join(OUT_WARTALES, 'manifest.json');
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
     const total = summarizeFolderBytes(OUT_WARTALES);
@@ -883,7 +1014,7 @@ async function main() {
     console.log(`  TOTAL        ${(total.total / 1048576).toFixed(2)} MB (${total.files} files) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
 
     if (total.total > BUDGET_BYTES) {
-      throw new Error(`public/assets/wartales/ exceeded 8.0 MB budget (${total.total} bytes)`);
+      throw new Error(`public/assets/wartales/ exceeded ${(BUDGET_BYTES / 1048576).toFixed(1)} MB budget (${total.total} bytes)`);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

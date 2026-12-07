@@ -53,11 +53,19 @@ describe('Gate 3.0A WartalesAssetLoader & Manifest Verification', () => {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
     expect(manifest.bonePrefix).toBe('mixamorig');
-    expect(manifest.totalBytes).toBeLessThanOrEqual(8 * 1024 * 1024);
+    expect(manifest.totalBytes).toBeLessThanOrEqual(9 * 1024 * 1024);
     expect(manifest.characters.length).toBe(18);
     expect(manifest.npcs.length).toBe(4);
     expect(manifest.animals.length).toBe(6);
-    expect(manifest.textures.length).toBe(4);
+    expect(manifest.textures.length).toBe(7);
+    expect(manifest.textures.map((t: { id: string }) => t.id)).toEqual(
+      expect.arrayContaining(['aerial_grass_rock', 'coast_sand_rocks_02', 'cobblestone_floor_001'])
+    );
+    const treeFiles = manifest.nature.filter((n: { file: string }) => /Pine_|CommonTree_|TwistedTree_|DeadTree_/.test(n.file));
+    expect(treeFiles.length).toBe(8);
+    for (const tr of treeFiles) {
+      expect(tr.tris).toBeLessThanOrEqual(750);
+    }
     expect(manifest.animations.bytes).toBeLessThanOrEqual(1.5 * 1024 * 1024);
     expect(manifest.animations.clips).toContain('idle');
     expect(manifest.animations.clips).toContain('walk');

@@ -15,7 +15,7 @@
 
 ## Third-Party PBR Terrain Textures
 - **Poly Haven** (`https://polyhaven.com`) — **CC0 1.0 Universal Public Domain (`https://creativecommons.org/publicdomain/zero/1.0/`)**:
-  - `forrest_ground_01` (`forest_soil`), `brown_mud_leaves_01` (`mud_road`), `rocks_ground_01` (`rocky_cliff`), `burned_ground_01` (`burned_ash`).
+  - `forrest_ground_01` (`forest_soil`), `brown_mud_leaves_01` (`mud_road`), `rocks_ground_01` (`rocky_cliff`), `burned_ground_01` (`burned_ash`), `aerial_grass_rock`, `coast_sand_rocks_02`, `cobblestone_floor_001`.
 
 ## Third-Party RPG Music Packs (OGG Loops Only)
 - **Free Fantasy Music Pack** by **TomMusic** (`https://tommusic.itch.io/`, `https://www.gamedevmarket.net/member/TomMusic/`) — `5 A Safe Space LOOP` (`bgm_village.ogg`).

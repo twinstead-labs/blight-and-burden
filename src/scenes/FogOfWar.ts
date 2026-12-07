@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import {
   ASHENFORD_BOUNDS,
+  GATE_POS,
   START_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
 } from '../core/WorldMap.ts';
 
-export const FOW_PIXELS_PER_METER = 0.5; // 210x320 texture (2m/px across 420x640m)
-export const FOW_WIDTH = Math.round(WORLD_WIDTH * FOW_PIXELS_PER_METER); // 210
-export const FOW_HEIGHT = Math.round(WORLD_DEPTH * FOW_PIXELS_PER_METER); // 320
+export const FOW_PIXELS_PER_METER = 0.5; // 320x480 texture (2m/px across 640x960m)
+export const FOW_WIDTH = Math.round(WORLD_WIDTH * FOW_PIXELS_PER_METER); // 320
+export const FOW_HEIGHT = Math.round(WORLD_DEPTH * FOW_PIXELS_PER_METER); // 480
 
 export interface FogUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
@@ -16,6 +17,7 @@ export interface FogUniforms {
   uPartyPos: THREE.IUniform<THREE.Vector2>;
   uVisionRadius: THREE.IUniform<number>;
   uFogColor: THREE.IUniform<THREE.Color>;
+  uDayFactor: THREE.IUniform<number>;
 }
 
 export class FogOfWarController {
@@ -28,7 +30,7 @@ export class FogOfWarController {
   private lastStampZ = -9999;
 
   constructor(fogColorHex = 0x99b3c4) {
-    // 210x320 canvas (2m/px covering playable [0..420, 0..640])
+    // 320x480 canvas (2m/px covering playable [0..640, 0..960])
     this.canvas = document.createElement('canvas');
     this.canvas.width = FOW_WIDTH;
     this.canvas.height = FOW_HEIGHT;
@@ -48,35 +50,37 @@ export class FogOfWarController {
     this.uniforms = {
       uFogTex: { value: this.texture },
       uPartyPos: { value: new THREE.Vector2(START_POS.x, START_POS.z) },
-      uVisionRadius: { value: 26 },
+      uVisionRadius: { value: 32 },
       uFogColor: { value: new THREE.Color(fogColorHex) },
+      uDayFactor: { value: 1.0 },
     };
 
     this.preRevealAshenford();
-    this.revealAt(START_POS.x, START_POS.z, 26, true);
+    this.revealAt(START_POS.x, START_POS.z, 32, true);
+    this.revealAt(GATE_POS.x, GATE_POS.z, 26, true);
   }
 
   private preRevealAshenford(): void {
     const s = FOW_PIXELS_PER_METER;
     const cx = ((ASHENFORD_BOUNDS.minX + ASHENFORD_BOUNDS.maxX) * 0.5) * s;
     const cz = ((ASHENFORD_BOUNDS.minZ + ASHENFORD_BOUNDS.maxZ) * 0.5) * s;
-    const grad = this.ctx.createRadialGradient(cx, cz, 20, cx, cz, 36);
+    const grad = this.ctx.createRadialGradient(cx, cz, 22, cx, cz, 42);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     this.ctx.fillStyle = grad;
     this.ctx.fillRect(
-      (ASHENFORD_BOUNDS.minX - 24) * s,
-      (ASHENFORD_BOUNDS.minZ - 24) * s,
-      (ASHENFORD_BOUNDS.maxX - ASHENFORD_BOUNDS.minX + 48) * s,
-      (ASHENFORD_BOUNDS.maxZ - ASHENFORD_BOUNDS.minZ + 48) * s
+      (ASHENFORD_BOUNDS.minX - 28) * s,
+      (ASHENFORD_BOUNDS.minZ - 28) * s,
+      (ASHENFORD_BOUNDS.maxX - ASHENFORD_BOUNDS.minX + 56) * s,
+      (ASHENFORD_BOUNDS.maxZ - ASHENFORD_BOUNDS.minZ + 56) * s
     );
 
     this.ctx.fillStyle = '#ffffff';
     this.ctx.fillRect(
-      (ASHENFORD_BOUNDS.minX - 5) * s,
-      (ASHENFORD_BOUNDS.minZ - 5) * s,
-      (ASHENFORD_BOUNDS.maxX - ASHENFORD_BOUNDS.minX + 10) * s,
-      (ASHENFORD_BOUNDS.maxZ - ASHENFORD_BOUNDS.minZ + 10) * s
+      (ASHENFORD_BOUNDS.minX - 6) * s,
+      (ASHENFORD_BOUNDS.minZ - 6) * s,
+      (ASHENFORD_BOUNDS.maxX - ASHENFORD_BOUNDS.minX + 12) * s,
+      (ASHENFORD_BOUNDS.maxZ - ASHENFORD_BOUNDS.minZ + 12) * s
     );
     this.texture.needsUpdate = true;
   }
@@ -96,7 +100,7 @@ export class FogOfWarController {
     const pz = z * s;
     const pr = radiusM * s;
 
-    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.42, px, pz, pr);
+    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.45, px, pz, pr);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     this.ctx.fillStyle = grad;
@@ -113,7 +117,7 @@ export class FogOfWarController {
 
 export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms: FogUniforms): T {
   const prevCacheKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v2` : 'fow_v2');
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v3` : 'fow_v3');
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -123,6 +127,7 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
     shader.uniforms.uPartyPos = fogUniforms.uPartyPos;
     shader.uniforms.uVisionRadius = fogUniforms.uVisionRadius;
     shader.uniforms.uFogColor = fogUniforms.uFogColor;
+    shader.uniforms.uDayFactor = fogUniforms.uDayFactor;
 
     if (!shader.vertexShader.includes('varying vec3 vFogWorldPos;')) {
       shader.vertexShader = `varying vec3 vFogWorldPos;\n${shader.vertexShader}`;
@@ -140,19 +145,27 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
 
     if (!shader.fragmentShader.includes('varying vec3 vFogWorldPos;')) {
       shader.fragmentShader =
-        `uniform sampler2D uFogTex;\nuniform vec2 uPartyPos;\nuniform float uVisionRadius;\nuniform vec3 uFogColor;\nvarying vec3 vFogWorldPos;\n` +
+        `uniform sampler2D uFogTex;\nuniform vec2 uPartyPos;\nuniform float uVisionRadius;\nuniform vec3 uFogColor;\nuniform float uDayFactor;\nvarying vec3 vFogWorldPos;\n` +
         shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <fog_fragment>',
         `#include <fog_fragment>
         vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
+        float dayT = clamp(uDayFactor, 0.0, 1.0);
         float fowExplored = texture2D(uFogTex, clamp(vFogWorldPos.xz / worldSize, 0.0, 1.0)).r;
-        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.08, distance(vFogWorldPos.xz, uPartyPos));
-        vec3 fowUnexploredCol = mix(vec3(0.027, 0.043, 0.078), uFogColor * 0.48, 0.62);
-        vec3 fowExploredCol = mix(vec3(0.085, 0.125, 0.205), uFogColor * 0.78, 0.68);
-        vec3 fowMemory = mix(gl_FragColor.rgb * 0.72, fowExploredCol, 0.24);
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.72, uVisionRadius * 1.12, distance(vFogWorldPos.xz, uPartyPos));
+
+        // 3-Tier Day-Aware FoW: kills daytime black flashlight ring while keeping eerie moonlight Night
+        vec3 fowUnexploredDay = mix(vec3(0.32, 0.39, 0.44), uFogColor * 0.82, 0.55);
+        vec3 fowUnexploredNight = mix(vec3(0.027, 0.043, 0.078), uFogColor * 0.40, 0.42);
+        vec3 fowUnexploredCol = mix(fowUnexploredNight, fowUnexploredDay, dayT);
+        vec3 fowShroud = mix(gl_FragColor.rgb * mix(0.16, 0.68, dayT), fowUnexploredCol, mix(0.92, 0.46, dayT));
+
+        float memoryFade = mix(0.52, 0.10, dayT);
+        vec3 fowExploredCol = mix(vec3(0.06, 0.10, 0.18), uFogColor * 0.90, dayT);
+        vec3 fowMemory = mix(gl_FragColor.rgb * (1.0 - memoryFade), fowExploredCol, mix(0.28, 0.06, dayT));
         vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
-        vec3 fowShroud = mix(gl_FragColor.rgb * 0.22, fowUnexploredCol, 0.68);
+
         gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.04, 0.88, fowExplored));
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vFogWorldPos.xz, vFogWorldPos.xz - worldSize)));
         float edgeFade = smoothstep(0.0, 65.0, outDist);

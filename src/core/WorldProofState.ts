@@ -70,6 +70,27 @@ function writePersistedMute(muted: boolean): void {
   }
 }
 
+function readPersistedGfxQuality(): 'high' | 'low' {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem('bb_gfx_quality') === 'low' ? 'low' : 'high';
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  return 'high';
+}
+
+function writePersistedGfxQuality(q: 'high' | 'low'): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('bb_gfx_quality', q);
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 export class WorldProofState {
   public readonly map: WorldMap;
   public readonly time = new TimeSystem();
@@ -87,6 +108,7 @@ export class WorldProofState {
   public totalDistanceM = 0;
   public gatekeepersDefeated: GatekeeperFlags = { z1: false, z2: false };
   public muted = readPersistedMute();
+  public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
   public readonly party: CrewMember[];
 
@@ -157,8 +179,8 @@ export class WorldProofState {
     return Math.round(base * this.time.getVisionMultiplier());
   }
 
-  public updateTime(dt: number): void {
-    const paused = this.isModalOpen || this.isInsideAshenford();
+  public updateTime(dt: number, partyIsMoving = false): void {
+    const paused = !partyIsMoving || this.isModalOpen || this.isInsideAshenford();
     const res = this.time.update(dt, paused);
     this.day = this.time.day;
     if (res.dayChanged || res.phaseChanged || res.minuteChanged) {
@@ -257,7 +279,7 @@ export class WorldProofState {
     }
 
     if (!toast && terrain === 'waystation') {
-      const wsKey = newZ > 300 ? 'ws1' : 'ws2';
+      const wsKey = newZ > 450 ? 'ws1' : 'ws2';
       if (!this.visitedWaystations.has(wsKey)) {
         this.visitedWaystations.add(wsKey);
         toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };
@@ -298,6 +320,17 @@ export class WorldProofState {
     writePersistedMute(this.muted);
     EventBus.emit('audio:mute-changed', this.muted);
     EventBus.emit('toast:show', { text: this.muted ? 'Sound: OFF [V]' : 'Sound: ON [V]', tone: 'info' });
+    EventBus.emit('state:changed', undefined);
+  }
+
+  public toggleGfxQuality(): void {
+    this.gfxQuality = this.gfxQuality === 'high' ? 'low' : 'high';
+    writePersistedGfxQuality(this.gfxQuality);
+    EventBus.emit('gfx:changed', this.gfxQuality);
+    EventBus.emit('toast:show', {
+      text: this.gfxQuality === 'high' ? 'Graphics: High (1024px Shadows · Full Grass)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
+      tone: 'info',
+    });
     EventBus.emit('state:changed', undefined);
   }
 

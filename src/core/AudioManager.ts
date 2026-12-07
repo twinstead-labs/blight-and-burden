@@ -295,9 +295,9 @@ export class AudioManager {
       return gain;
     };
 
-    // 1. Daytime subtle wind
-    this.dayWindGain = makeNoiseLayer('bandpass', 380, 0.7, 0.022);
-    // 2. Night wind + quiet low eerie drone
+    // 1. Daytime ambient wind (audible 0.19)
+    this.dayWindGain = makeNoiseLayer('bandpass', 380, 0.7, 0.18);
+    // 2. Night wind + quiet low eerie drone (audible 0.21 at Night)
     this.nightWindGain = makeNoiseLayer('bandpass', 210, 1.1, 0.0);
     if (typeof ctx.createOscillator === 'function') {
       const droneOsc = ctx.createOscillator();
@@ -374,7 +374,7 @@ export class AudioManager {
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
-      this.bgmTargets.set(k, k === target && !this.state.muted ? 0.28 : 0);
+      this.bgmTargets.set(k, k === target && !this.state.muted ? 0.42 : 0);
     }
 
     if (this.state.muted) return;
@@ -459,7 +459,7 @@ export class AudioManager {
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.009, t0 + 0.02);
+    g.gain.linearRampToValueAtTime(0.028, t0 + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
 
     osc.connect(g);
@@ -493,22 +493,22 @@ export class AudioManager {
     const riverDist = env.riverDist ?? 99;
     const fireDist = env.fireDist ?? 99;
     if (this.dayWindGain) {
-      const targetDay = isNight ? 0.008 : 0.024;
+      const targetDay = isNight ? 0.05 : 0.19;
       this.dayWindGain.gain.value += (targetDay - this.dayWindGain.gain.value) * Math.min(1, clampedDt * 2.5);
     }
     if (this.nightWindGain) {
-      const targetNight = isNight ? 0.036 : 0.0;
+      const targetNight = isNight ? 0.21 : 0.0;
       this.nightWindGain.gain.value += (targetNight - this.nightWindGain.gain.value) * Math.min(1, clampedDt * 2.5);
     }
     if (this.riverGain) {
-      const riverFactor = Math.max(0, 1 - riverDist / 18);
-      const targetRiver = riverFactor * 0.045;
+      const riverFactor = Math.max(0, 1 - riverDist / 28);
+      const targetRiver = riverFactor * 0.22;
       this.riverGain.gain.value += (targetRiver - this.riverGain.gain.value) * Math.min(1, clampedDt * 4.0);
     }
     if (this.fireGain) {
-      const fireFactor = Math.max(0, 1 - fireDist / 14);
-      const crackleJitter = fireFactor > 0 ? 0.65 + Math.random() * 0.7 : 0;
-      const targetFire = fireFactor * 0.018 * crackleJitter;
+      const fireFactor = Math.max(0, 1 - fireDist / 26);
+      const crackleJitter = fireFactor > 0 ? 0.7 + Math.random() * 0.6 : 0;
+      const targetFire = fireFactor * 0.26 * crackleJitter;
       this.fireGain.gain.value += (targetFire - this.fireGain.gain.value) * Math.min(1, clampedDt * 8.0);
     }
 
@@ -559,7 +559,7 @@ export class AudioManager {
                   ? 'footstep_dirt'
                   : 'footstep_grass';
           const pitch = 0.88 + Math.random() * 0.24;
-          const vol = 0.18 + Math.random() * 0.06;
+          const vol = 0.05 + Math.random() * 0.02;
           this.playBuffer(sfxKey, vol, pitch, true);
         }
       }
