@@ -51,6 +51,15 @@ export interface EventMap {
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;
   'gfx:changed': 'high' | 'low';
+  'camera:yaw': number;
+  'camera:reset-north': undefined;
+  'inventory:toggle': undefined;
+  'inventory:changed': undefined;
+  'interact:trigger': undefined;
+  'save:request': string;
+  'save:load': undefined;
+  'save:new': undefined;
+  'save:indicator': string;
 }
 
 type Listener<T> = (payload: T) => void;

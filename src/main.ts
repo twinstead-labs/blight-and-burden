@@ -4,9 +4,12 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
 import './ui/styles.css';
+import { EventBus } from './core/EventBus.ts';
+import { clearStorage, hasSavedGame, loadFromStorage, saveToStorage } from './core/SaveManager.ts';
 import { WorldProofState } from './core/WorldProofState.ts';
 import { createDioramaGame } from './game.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
+import { InventoryDrawer } from './ui/InventoryDrawer.ts';
 
 const gameRoot = document.getElementById('game-root');
 const hudRoot = document.getElementById('hud-root');
@@ -16,5 +19,47 @@ if (!gameRoot || !hudRoot) {
 }
 
 const state = new WorldProofState();
-createDioramaGame(gameRoot, state);
+const scene = createDioramaGame(gameRoot, state);
 new HudOverlay(hudRoot, state);
+new InventoryDrawer(hudRoot, state);
+
+const saved = loadFromStorage();
+if (saved) {
+  scene.restoreFromSave(saved);
+  EventBus.emit('toast:show', {
+    text: `Resumed Day ${saved.day} · ${(saved.timeOfDayMinutes / 60).toFixed(0).padStart(2, '0')}h Expedition`,
+    tone: 'amber',
+  });
+}
+
+EventBus.on('save:request', (reason) => {
+  const payload = state.buildSavePayload(scene.getFogEncoded());
+  if (saveToStorage(payload)) {
+    EventBus.emit('save:indicator', reason || 'Saved');
+    if (reason === 'Manual Save') {
+      EventBus.emit('toast:show', { text: 'Expedition saved to local storage.', tone: 'amber' });
+    }
+  }
+});
+
+EventBus.on('save:load', () => {
+  const loaded = loadFromStorage();
+  if (!loaded) {
+    EventBus.emit('toast:show', { text: 'No saved expedition found.', tone: 'info' });
+    return;
+  }
+  scene.restoreFromSave(loaded);
+  EventBus.emit('toast:show', { text: `Loaded Day ${loaded.day} save.`, tone: 'amber' });
+});
+
+EventBus.on('save:new', () => {
+  clearStorage();
+  scene.resetNewExpedition();
+  EventBus.emit('toast:show', { text: 'Started fresh expedition at Ashenford Gate.', tone: 'amber' });
+});
+
+window.addEventListener('beforeunload', () => {
+  if (state.totalDistanceM > 0.5 || hasSavedGame()) {
+    saveToStorage(state.buildSavePayload(scene.getFogEncoded()));
+  }
+});

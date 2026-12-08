@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { encodeFogGrid, decodeFogGrid } from '../core/SaveManager.ts';
 import {
   ASHENFORD_BOUNDS,
   GATE_POS,
@@ -145,6 +146,40 @@ export class FogOfWarController {
     this.texture.needsUpdate = true;
   }
 
+  public exportRevealedState(): string {
+    return encodeFogGrid(this.exploredGrid);
+  }
+
+  public importRevealedState(encoded: string): boolean {
+    const decoded = decodeFogGrid(encoded, this.exploredGrid.length);
+    if (!decoded) return false;
+    this.exploredGrid.set(decoded);
+    const imgData = this.ctx.createImageData(FOW_WIDTH, FOW_HEIGHT);
+    const px = imgData.data;
+    for (let i = 0; i < this.exploredGrid.length; i++) {
+      const v = this.exploredGrid[i];
+      const o = i * 4;
+      px[o] = v;
+      px[o + 1] = v;
+      px[o + 2] = v;
+      px[o + 3] = 255;
+    }
+    this.ctx.putImageData(imgData, 0, 0);
+    this.texture.needsUpdate = true;
+    this.lastStampX = -9999;
+    this.lastStampZ = -9999;
+    return true;
+  }
+
+  public resetToInitial(): void {
+    this.exploredGrid.fill(0);
+    this.ctx.fillStyle = '#000000';
+    this.ctx.fillRect(0, 0, FOW_WIDTH, FOW_HEIGHT);
+    this.preRevealAshenford();
+    this.revealAt(START_POS.x, START_POS.z, 42, true);
+    this.revealAt(GATE_POS.x, GATE_POS.z, 34, true);
+  }
+
   public dispose(): void {
     this.texture.dispose();
   }
@@ -152,7 +187,7 @@ export class FogOfWarController {
 
 export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms: FogUniforms): T {
   const prevCacheKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v4` : 'fow_v4');
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v5` : 'fow_v5');
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -190,12 +225,14 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
         float fowExplored = texture2D(uFogTex, clamp(vFogWorldPos.xz / worldSize, 0.0, 1.0)).r;
         float fowActive = 1.0 - smoothstep(uVisionRadius * 0.68, uVisionRadius * 1.15, distance(vFogWorldPos.xz, uPartyPos));
 
-        // 96% opaque Fog-of-War shroud hiding unexplored waystations/terrain + readable explored moonlight memory
-        vec3 fowShroud = mix(gl_FragColor.rgb * mix(0.08, 0.14, dayT), uFogColor, 0.96);
+        // Tier 1 Unexplored: constant dark charcoal #0e1218 (96% opaque) across ALL times of day
+        vec3 fowCharcoal = vec3(0.055, 0.071, 0.094);
+        vec3 fowShroud = mix(gl_FragColor.rgb * 0.04, fowCharcoal, 0.96);
 
-        float memoryFade = mix(0.42, 0.10, dayT);
-        vec3 fowExploredCol = mix(vec3(0.08, 0.12, 0.20), uFogColor * 0.88, dayT);
-        vec3 fowMemory = mix(gl_FragColor.rgb * (1.0 - memoryFade), fowExploredCol, mix(0.24, 0.06, dayT));
+        // Tier 2 Explored Shroud of War: readable 30-35% dimming & subtle desaturation
+        float fowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.35);
+        vec3 fowMemory = fowDesat * mix(0.58, 0.67, dayT);
         vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
 
         gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.05, 0.86, fowExplored));

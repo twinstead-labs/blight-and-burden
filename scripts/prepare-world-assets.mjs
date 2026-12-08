@@ -37,6 +37,60 @@ const RAW_UAL = path.join(
 const RAW_ANIMALS = path.join(RAW_3D, 'Quaternius_Animals');
 const RAW_POLYHAVEN = path.join(ROOT, 'raw_assets', 'textures', 'polyhaven');
 
+const DELTA_30E_PROPS = [
+  // Stuffin3D_Ruins (CC0)
+  { id: 'ruin_castle', src: 'Stuffin3D_Ruins/medieval-castle-ruin.glb', targetH: 7.5, targetTris: 2200, maxTex: 1024 },
+  { id: 'ruin_stone_house', src: 'Stuffin3D_Ruins/medieval-stone-house-ruin.glb', targetH: 4.5, targetTris: 1800, maxTex: 1024 },
+  { id: 'ruin_forge', src: 'Stuffin3D_Ruins/forge-medieval.glb', targetH: 3.2, targetTris: 1800, maxTex: 1024 },
+  { id: 'ruin_well', src: 'Stuffin3D_Ruins/chateau-well.glb', targetH: 3.0, targetTris: 1400, maxTex: 1024 },
+
+  // Stuffin3D_Village (CC0)
+  { id: 'village_cart', src: 'Stuffin3D_Village/medieval-covered-wagon.glb', targetH: 2.4, targetTris: 1800, maxTex: 1024 },
+  { id: 'village_stall', src: 'Stuffin3D_Village/medieval-market-stall.glb', targetH: 2.9, targetTris: 1400, maxTex: 1024 },
+  { id: 'village_barrel', src: 'Stuffin3D_Village/rustic-hemp-barrel.glb', targetH: 1.0, targetTris: 450, maxTex: 512 },
+  { id: 'village_crate', src: 'Stuffin3D_Village/medieval-wooden-crate.glb', targetH: 0.95, targetTris: 350, maxTex: 512 },
+
+  // AgentOnAir_Props (CC0)
+  { id: 'prop_firewood', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_33_Firewood.glb', targetH: 0.55, targetTris: 450, maxTex: 512 },
+  { id: 'prop_lantern', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_28_Lantern.glb', targetH: 0.55, targetTris: 450, maxTex: 512 },
+  { id: 'prop_banner', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_12_Banner.glb', targetH: 2.6, targetTris: 500, maxTex: 512 },
+  { id: 'prop_barrel_tap', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_50_BarrelTap.glb', targetH: 1.0, targetTris: 500, maxTex: 512 },
+  { id: 'prop_anvil', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_20_Anvil.glb', targetH: 0.95, targetTris: 450, maxTex: 512 },
+  { id: 'prop_grindstone', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_21_Grindstone.glb', targetH: 1.1, targetTris: 500, maxTex: 512 },
+  { id: 'prop_cauldron', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_32_Cauldron.glb', targetH: 0.95, targetTris: 500, maxTex: 512 },
+  { id: 'prop_potions', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_40_Potions.glb', targetH: 0.45, targetTris: 450, maxTex: 512 },
+  { id: 'prop_hay_bale', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_25_HayBale.glb', targetH: 0.9, targetTris: 450, maxTex: 512 },
+  { id: 'prop_water_trough', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_26_WaterTrough.glb', targetH: 0.75, targetTris: 450, maxTex: 512 },
+  { id: 'prop_weapon_rack', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_11_WeaponRack.glb', targetH: 1.75, targetTris: 550, maxTex: 512 },
+  { id: 'prop_training_dummy', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_45_TrainingDummy.glb', targetH: 1.85, targetTris: 550, maxTex: 512 },
+  { id: 'prop_archery_target', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_46_ArcheryTarget.glb', targetH: 1.75, targetTris: 500, maxTex: 512 },
+  { id: 'prop_signpost', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_42_Signpost.glb', targetH: 2.3, targetTris: 450, maxTex: 512 },
+  { id: 'prop_shield', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_02_ShieldHeater.glb', targetH: 0.95, targetTris: 400, maxTex: 512 },
+  { id: 'prop_spear', src: 'AgentOnAir_Props/Medieval_50/glb/Medieval_06_Spear.glb', targetH: 2.3, targetTris: 400, maxTex: 512 },
+
+  // Stuffin3D_Foliage (CC0)
+  { id: 'foliage_bush', src: 'Stuffin3D_Foliage/mediterranean-compact-bush.glb', targetH: 1.15, targetTris: 550, maxTex: 512 },
+  { id: 'foliage_wildflowers', src: 'Stuffin3D_Foliage/field-flowers-varied.glb', targetH: 0.65, targetTris: 550, maxTex: 512 },
+
+  // MurkyDev_SiegeCamp (Free Commercial)
+  { id: 'siege_ballista', src: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Siege/SM_Ballista_01_Lite.fbx', targetH: 2.2, targetTris: 2000, maxTex: 1024, fallbackTex: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Siege/T_SiegeCamp_Palette.png' },
+  { id: 'siege_tent', src: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Tents/SM_Tent_A_Red_Lite.fbx', targetH: 2.8, targetTris: 1400, maxTex: 1024, fallbackTex: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Tents/T_SiegeCamp_Palette.png' },
+  { id: 'siege_barricade', src: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Fortification/SM_Palisade_Wall_01_Lite.fbx', targetH: 2.1, targetTris: 900, maxTex: 512, fallbackTex: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Fortification/T_SiegeCamp_Palette.png' },
+  { id: 'siege_weapon_rack', src: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Weapons/SM_WeaponRack_01_Lite.fbx', targetH: 1.75, targetTris: 600, maxTex: 512, fallbackTex: 'MurkyDev_SiegeCamp/MedievalSiegeCamp_Free_v1.0/FBX_Lite/Weapons/T_SiegeCamp_Palette.png' },
+
+  // AssetQuest_Mushrooms (CC0)
+  { id: 'mush_amethyst', src: 'AssetQuest_Mushrooms/Meshes/Amethyst_Deceiver_Group_1.fbx', targetH: 0.85, targetTris: 550, maxTex: 512, fallbackTex: 'AssetQuest_Mushrooms/Textures/Mushrooms_C.png' },
+  { id: 'mush_conk', src: 'AssetQuest_Mushrooms/Meshes/Artists_Conk_Group_1.fbx', targetH: 0.75, targetTris: 550, maxTex: 512, fallbackTex: 'AssetQuest_Mushrooms/Textures/Mushrooms_C.png' },
+  { id: 'mush_bolete', src: 'AssetQuest_Mushrooms/Meshes/Bay_Bolete_Group_1.fbx', targetH: 0.80, targetTris: 550, maxTex: 512, fallbackTex: 'AssetQuest_Mushrooms/Textures/Mushrooms_C.png' },
+  { id: 'mush_agaric', src: 'AssetQuest_Mushrooms/Meshes/Fly_Agaric_Group_1.fbx', targetH: 0.85, targetTris: 550, maxTex: 512, fallbackTex: 'AssetQuest_Mushrooms/Textures/Mushrooms_C.png' },
+  { id: 'mush_inky', src: 'AssetQuest_Mushrooms/Meshes/Inky_Cap_Group_1.fbx', targetH: 0.75, targetTris: 550, maxTex: 512, fallbackTex: 'AssetQuest_Mushrooms/Textures/Mushrooms_C.png' },
+
+  // Vking_Palisades (Free Commercial)
+  { id: 'palisade_cheval', src: 'Vking_Palisades/Wooden_Palisades/GLB/SM_cheval_de_frise.glb', targetH: 1.55, targetTris: 750, maxTex: 512 },
+  { id: 'palisade_stakes', src: 'Vking_Palisades/Wooden_Palisades/GLB/SM_stakes_angled.glb', targetH: 1.45, targetTris: 650, maxTex: 512 },
+  { id: 'palisade_barricade', src: 'Vking_Palisades/Wooden_Palisades/GLB/SM_stake_barricade.glb', targetH: 1.65, targetTris: 750, maxTex: 512 },
+];
+
 const OUT_WORLD = path.join(ROOT, 'public', 'assets', 'world');
 const BUDGET_BYTES = 110 * 1024 * 1024; // 110 MB world asset cap (dist <= 150 MB)
 const MIXAMO_CLIPS_BUDGET_BYTES = Math.round(1.5 * 1024 * 1024);
@@ -286,14 +340,25 @@ function enforceMattePbr(doc, stripSecondary = false) {
   }
 }
 
-async function convertTexturesToWebp(doc, maxDim = 1024, quality = 82, preserveAlpha = true) {
+async function convertTexturesToWebp(doc, maxDim = 1024, quality = 82, preserveAlpha = true, fallbackImgPath = null) {
   const textures = doc.getRoot().listTextures();
   let converted = 0;
   for (const tex of textures) {
     const bytes = tex.getImage();
     if (!bytes || bytes.length === 0) continue;
-    const meta = await sharp(Buffer.from(bytes)).metadata();
-    let pipe = sharp(Buffer.from(bytes));
+    let srcBuf = Buffer.from(bytes);
+    let meta;
+    try {
+      meta = await sharp(srcBuf).metadata();
+    } catch {
+      if (fallbackImgPath && fs.existsSync(fallbackImgPath)) {
+        srcBuf = fs.readFileSync(fallbackImgPath);
+        meta = await sharp(srcBuf).metadata();
+      } else {
+        throw new Error(`Unsupported texture format (${tex.getMimeType()}) without fallback image`);
+      }
+    }
+    let pipe = sharp(srcBuf);
     if (meta.depth === 'ushort' || meta.space === 'grey16') {
       pipe = pipe.toColorspace('srgb');
     }
@@ -877,6 +942,191 @@ function summarizeFolderBytes(dir) {
   return { total, files };
 }
 
+function computeDocWorldBounds(doc) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  const mat = new THREE.Matrix4();
+  const vec = new THREE.Vector3();
+
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    mat.fromArray(node.getWorldMatrix());
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute('POSITION');
+      if (!pos) continue;
+      for (let i = 0; i < pos.getCount(); i++) {
+        vec.fromArray(pos.getElement(i, [0, 0, 0])).applyMatrix4(mat);
+        if (vec.x < minX) minX = vec.x;
+        if (vec.x > maxX) maxX = vec.x;
+        if (vec.y < minY) minY = vec.y;
+        if (vec.y > maxY) maxY = vec.y;
+        if (vec.z < minZ) minZ = vec.z;
+        if (vec.z > maxZ) maxZ = vec.z;
+      }
+    }
+  }
+  return { minX, maxX, minY, maxY, minZ, maxZ, height: maxY - minY };
+}
+
+function normalizePropBoundsAndPivot(doc, targetHeight) {
+  const b = computeDocWorldBounds(doc);
+  if (!Number.isFinite(b.height) || b.height <= 0.0001) return;
+  const scale = targetHeight / b.height;
+  const offsetX = -((b.minX + b.maxX) * 0.5) * scale;
+  const offsetY = -b.minY * scale;
+  const offsetZ = -((b.minZ + b.maxZ) * 0.5) * scale;
+
+  const scene = doc.getRoot().listScenes()[0] ?? doc.getRoot().getDefaultScene();
+  if (!scene) return;
+  const topNodes = [...scene.listChildren()];
+  const rootNode = doc.createNode('PropRoot');
+  rootNode.setScale([scale, scale, scale]);
+  rootNode.setTranslation([offsetX, offsetY, offsetZ]);
+  for (const child of topNodes) {
+    scene.removeChild(child);
+    rootNode.addChild(child);
+  }
+  scene.addChild(rootNode);
+}
+
+async function processDelta30eProps(io, tmpDir) {
+  const outDir = path.join(OUT_WORLD, 'props');
+  cleanDir(outDir);
+  const items = [];
+
+  for (const spec of DELTA_30E_PROPS) {
+    const srcPath = path.join(RAW_3D, spec.src);
+    if (!fs.existsSync(srcPath)) {
+      throw new Error(`Missing 3.0E source prop: ${srcPath}`);
+    }
+    const isFbx = /\.fbx$/i.test(srcPath);
+    const tmpGlb = isFbx ? path.join(tmpDir, `${spec.id}.raw.glb`) : null;
+    if (isFbx) {
+      await fbx2gltfConvert(srcPath, tmpGlb, ['--pbr-metallic-roughness']);
+    }
+
+    const doc = await io.read(isFbx ? tmpGlb : srcPath);
+    stripAllAnimations(doc);
+
+    if (doc.getRoot().listTextures().length === 0 && spec.fallbackTex) {
+      const fallbackPath = path.join(RAW_3D, spec.fallbackTex);
+      if (fs.existsSync(fallbackPath)) {
+        const webpBuf = await sharp(fallbackPath)
+          .resize(spec.maxTex, spec.maxTex, { fit: 'inside' })
+          .webp({ quality: 82, effort: 4 })
+          .toBuffer();
+        const tex = doc.createTexture(`${spec.id}_albedo`).setMimeType('image/webp').setImage(new Uint8Array(webpBuf));
+        doc.createExtension(EXTTextureWebP).setRequired(false);
+        for (const mat of doc.getRoot().listMaterials()) {
+          mat.setBaseColorTexture(tex);
+          mat.setBaseColorFactor([1, 1, 1, 1]);
+        }
+      }
+    }
+
+    normalizePropBoundsAndPivot(doc, spec.targetH);
+    enforceMattePbr(doc, true);
+    const fallbackFull = spec.fallbackTex ? path.join(RAW_3D, spec.fallbackTex) : null;
+    await convertTexturesToWebp(doc, spec.maxTex, 80, true, fallbackFull);
+    await doc.transform(dedup(), prune(), weld({ tolerance: 0.002 }));
+
+    const preTris = countDocTris(doc);
+    if (preTris > spec.targetTris) {
+      const ratio = Math.max(0.03, spec.targetTris / preTris);
+      await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.035, lockBorder: false }));
+    }
+
+    let postTris = countDocTris(doc);
+    if (postTris > Math.round(spec.targetTris * 1.35)) {
+      const globalRatio = Math.max(0.02, spec.targetTris / postTris);
+      for (const mesh of doc.getRoot().listMeshes()) {
+        for (const prim of mesh.listPrimitives()) {
+          const posAcc = prim.getAttribute('POSITION');
+          if (!posAcc) continue;
+          const uvAcc = prim.getAttribute('TEXCOORD_0');
+          const idxAcc = prim.getIndices();
+          const srcIdxCount = idxAcc ? idxAcc.getCount() : posAcc.getCount();
+          const srcTris = Math.floor(srcIdxCount / 3);
+          if (srcTris < 60) continue;
+
+          // Weld spatial corners (4mm grid) so triangle-soup meshes simplify cleanly across UV splits
+          const vertMap = new Map();
+          const weldedPos = [];
+          const weldedUv = [];
+          const weldedIndices = new Uint32Array(srcTris * 3);
+          let nextVert = 0;
+
+          for (let k = 0; k < srcTris * 3; k++) {
+            const origV = idxAcc ? idxAcc.getScalar(k) : k;
+            const px = posAcc.getScalar ? 0 : 0; // use getElement
+            const p = posAcc.getElement(origV, [0, 0, 0]);
+            const key = `${Math.round(p[0] * 250)}_${Math.round(p[1] * 250)}_${Math.round(p[2] * 250)}`;
+            let wi = vertMap.get(key);
+            if (wi === undefined) {
+              wi = nextVert++;
+              vertMap.set(key, wi);
+              weldedPos.push(p[0], p[1], p[2]);
+              if (uvAcc) {
+                const uv = uvAcc.getElement(origV, [0, 0]);
+                weldedUv.push(uv[0], uv[1]);
+              }
+            }
+            weldedIndices[k] = wi;
+          }
+
+          const targetIdxCount = Math.max(36, Math.floor((srcTris * globalRatio) / 1) * 3);
+          const posF32 = new Float32Array(weldedPos);
+          const [simpIndices] = MeshoptSimplifier.simplify(weldedIndices, posF32, 3, targetIdxCount, 0.5);
+          if (simpIndices.length >= 12 && simpIndices.length < srcTris * 3) {
+            const compactMap = new Map();
+            const outPos = [];
+            const outUv = [];
+            const outIndices = new Uint32Array(simpIndices.length);
+            let outCount = 0;
+            for (let k = 0; k < simpIndices.length; k++) {
+              const oldV = simpIndices[k];
+              let nv = compactMap.get(oldV);
+              if (nv === undefined) {
+                nv = outCount++;
+                compactMap.set(oldV, nv);
+                outPos.push(posF32[oldV * 3], posF32[oldV * 3 + 1], posF32[oldV * 3 + 2]);
+                if (uvAcc) outUv.push(weldedUv[oldV * 2], weldedUv[oldV * 2 + 1]);
+              }
+              outIndices[k] = nv;
+            }
+            const buf = posAcc.getBuffer();
+            prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(outPos)).setBuffer(buf));
+            if (uvAcc) {
+              prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(outUv)).setBuffer(buf));
+            }
+            prim.setAttribute('NORMAL', null);
+            prim.setAttribute('COLOR_0', null);
+            prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(outIndices).setBuffer(buf));
+          }
+        }
+      }
+      await doc.transform(dedup(), prune(), normals({ overwrite: true }));
+    }
+
+    await doc.transform(quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+    const dstPath = path.join(outDir, `${spec.id}.glb`);
+    await io.write(dstPath, doc);
+
+    if (tmpGlb) fs.rmSync(tmpGlb, { force: true });
+    const stats = fs.statSync(dstPath);
+    const finalTris = countDocTris(doc);
+    items.push({ id: spec.id, file: `${spec.id}.glb`, path: `props/${spec.id}.glb`, tris: finalTris, bytes: stats.size });
+    console.log(`  [prop] ${spec.id.padEnd(20)} | Tris:${String(finalTris).padStart(5)} | ${(stats.size / 1024).toFixed(1).padStart(6)} KB`);
+  }
+
+  return items;
+}
+
 function hasVerifiedMixamoClips() {
   return fs.existsSync(path.join(OUT_WORLD, 'animations', 'mixamo_clips.glb'));
 }
@@ -884,23 +1134,55 @@ function hasVerifiedMixamoClips() {
 async function main() {
   const t0 = performance.now();
   const args = new Set(process.argv.slice(2));
+  const delta30eOnly = args.has('--delta-30e');
   const forceClips = args.has('--force-clips');
   const skipClips = !forceClips && hasVerifiedMixamoClips();
 
   const manifestPath = path.join(OUT_WORLD, 'manifest.json');
   const prevManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : null;
 
-  const mixamoCharsCount = fs.readdirSync(RAW_MIXAMO_CHARS).filter((f) => /\.fbx$/i.test(f)).length;
-  const mixamoAnimsCount = fs.readdirSync(RAW_MIXAMO_ANIMS).filter((f) => /\.fbx$/i.test(f)).length;
-  console.log(`=== Gate 3.0D World 1K Asset Pipeline (skipClips=${skipClips}) ===`);
-  console.log(`Mixamo characters: ${mixamoCharsCount} | Mixamo animations: ${mixamoAnimsCount}`);
-  console.log(`Curated Village: ${CURATED_VILLAGE.length} | Nature: ${CURATED_NATURE.length} | NPCs: ${CURATED_NPCS.length} | Animals: ${CURATED_ANIMALS.length} | Poly Haven sets: ${POLYHAVEN_SETS.length}`);
-
   ensureDir(OUT_WORLD);
   const io = await createIO();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'world-prep-'));
 
   try {
+    if (delta30eOnly) {
+      if (!prevManifest) {
+        throw new Error('--delta-30e requires an existing public/assets/world/manifest.json');
+      }
+      console.log(`=== Gate 3.0E Delta Asset Pipeline (${DELTA_30E_PROPS.length} props) ===`);
+      const propsManifest = await processDelta30eProps(io, tmpDir);
+      const propsSummary = summarizeFolderBytes(path.join(OUT_WORLD, 'props'));
+      const total = summarizeFolderBytes(OUT_WORLD);
+
+      const updatedManifest = {
+        ...prevManifest,
+        version: '3.0E',
+        generatedAt: new Date().toISOString(),
+        budgetBytes: BUDGET_BYTES,
+        breakdownBytes: {
+          ...(prevManifest.breakdownBytes || {}),
+          props: propsSummary.total,
+        },
+        props: propsManifest,
+        totalBytes: total.total,
+      };
+      fs.writeFileSync(manifestPath, JSON.stringify(updatedManifest, null, 2));
+
+      console.log(`\n=== Delta 3.0E Props Complete ===`);
+      console.log(`  props        ${(propsSummary.total / 1048576).toFixed(2).padStart(7)} MB (${propsSummary.files} files)`);
+      console.log(`  WORLD TOTAL  ${(total.total / 1048576).toFixed(2)} MB (${total.files} files) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+      if (total.total > BUDGET_BYTES) {
+        throw new Error(`public/assets/world/ exceeded ${(BUDGET_BYTES / 1048576).toFixed(1)} MB budget (${total.total} bytes)`);
+      }
+      return;
+    }
+
+    const mixamoCharsCount = fs.readdirSync(RAW_MIXAMO_CHARS).filter((f) => /\.fbx$/i.test(f)).length;
+    const mixamoAnimsCount = fs.readdirSync(RAW_MIXAMO_ANIMS).filter((f) => /\.fbx$/i.test(f)).length;
+    console.log(`=== Gate 3.0E World 1K Asset Pipeline (skipClips=${skipClips}) ===`);
+    console.log(`Mixamo characters: ${mixamoCharsCount} | Mixamo animations: ${mixamoAnimsCount}`);
+    console.log(`Curated Village: ${CURATED_VILLAGE.length} | Nature: ${CURATED_NATURE.length} | NPCs: ${CURATED_NPCS.length} | Animals: ${CURATED_ANIMALS.length} | Poly Haven sets: ${POLYHAVEN_SETS.length} | Props: ${DELTA_30E_PROPS.length}`);
     const charsRes = await processMixamoCharacters(io, tmpDir);
     const charactersManifest = charsRes.records.map((r) => ({
       id: r.spec.id,
@@ -973,6 +1255,7 @@ async function main() {
     const animalsManifest = animalItems.map((i) => ({ ...i, path: `animals/${i.file}` }));
 
     const textureSets = await processPolyHavenTextures();
+    const propsManifest = await processDelta30eProps(io, tmpDir);
 
     const breakdown = {
       characters: summarizeFolderBytes(path.join(OUT_WORLD, 'characters')),
@@ -982,10 +1265,11 @@ async function main() {
       npcs: summarizeFolderBytes(path.join(OUT_WORLD, 'npcs')),
       animals: summarizeFolderBytes(path.join(OUT_WORLD, 'animals')),
       textures: summarizeFolderBytes(path.join(OUT_WORLD, 'textures')),
+      props: summarizeFolderBytes(path.join(OUT_WORLD, 'props')),
     };
 
     const manifest = {
-      version: '3.0D',
+      version: '3.0E',
       converter: 'FBX2glTF',
       bonePrefix: 'mixamorig',
       generatedAt: new Date().toISOString(),
@@ -999,6 +1283,7 @@ async function main() {
       quaterniusAnims: quaterniusAnimsManifest,
       animals: animalsManifest,
       textures: textureSets,
+      props: propsManifest,
     };
 
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));

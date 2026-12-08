@@ -1,8 +1,8 @@
 {
-  "version": "3.0D",
+  "version": "3.0E",
   "converter": "FBX2glTF",
   "bonePrefix": "mixamorig",
-  "generatedAt": "2026-12-08T09:22:04.927Z",
+  "generatedAt": "2026-12-08T15:48:39.143Z",
   "budgetBytes": 115343360,
   "breakdownBytes": {
     "characters": 7747392,
@@ -11,7 +11,8 @@
     "nature": 2062816,
     "npcs": 1193936,
     "animals": 642372,
-    "textures": 3375364
+    "textures": 3375364,
+    "props": 3256368
   },
   "characters": [
     {
@@ -592,5 +593,273 @@
       "bytes": 514996
     }
   ],
-  "totalBytes": 24679875
+  "totalBytes": 27942373,
+  "props": [
+    {
+      "id": "ruin_castle",
+      "file": "ruin_castle.glb",
+      "path": "props/ruin_castle.glb",
+      "tris": 2057,
+      "bytes": 277008
+    },
+    {
+      "id": "ruin_stone_house",
+      "file": "ruin_stone_house.glb",
+      "path": "props/ruin_stone_house.glb",
+      "tris": 1616,
+      "bytes": 326680
+    },
+    {
+      "id": "ruin_forge",
+      "file": "ruin_forge.glb",
+      "path": "props/ruin_forge.glb",
+      "tris": 1766,
+      "bytes": 180256
+    },
+    {
+      "id": "ruin_well",
+      "file": "ruin_well.glb",
+      "path": "props/ruin_well.glb",
+      "tris": 1358,
+      "bytes": 197408
+    },
+    {
+      "id": "village_cart",
+      "file": "village_cart.glb",
+      "path": "props/village_cart.glb",
+      "tris": 1756,
+      "bytes": 256972
+    },
+    {
+      "id": "village_stall",
+      "file": "village_stall.glb",
+      "path": "props/village_stall.glb",
+      "tris": 1623,
+      "bytes": 96756
+    },
+    {
+      "id": "village_barrel",
+      "file": "village_barrel.glb",
+      "path": "props/village_barrel.glb",
+      "tris": 1803,
+      "bytes": 95900
+    },
+    {
+      "id": "village_crate",
+      "file": "village_crate.glb",
+      "path": "props/village_crate.glb",
+      "tris": 350,
+      "bytes": 65032
+    },
+    {
+      "id": "prop_firewood",
+      "file": "prop_firewood.glb",
+      "path": "props/prop_firewood.glb",
+      "tris": 449,
+      "bytes": 98688
+    },
+    {
+      "id": "prop_lantern",
+      "file": "prop_lantern.glb",
+      "path": "props/prop_lantern.glb",
+      "tris": 608,
+      "bytes": 68784
+    },
+    {
+      "id": "prop_banner",
+      "file": "prop_banner.glb",
+      "path": "props/prop_banner.glb",
+      "tris": 498,
+      "bytes": 60000
+    },
+    {
+      "id": "prop_barrel_tap",
+      "file": "prop_barrel_tap.glb",
+      "path": "props/prop_barrel_tap.glb",
+      "tris": 563,
+      "bytes": 52624
+    },
+    {
+      "id": "prop_anvil",
+      "file": "prop_anvil.glb",
+      "path": "props/prop_anvil.glb",
+      "tris": 447,
+      "bytes": 67220
+    },
+    {
+      "id": "prop_grindstone",
+      "file": "prop_grindstone.glb",
+      "path": "props/prop_grindstone.glb",
+      "tris": 500,
+      "bytes": 68032
+    },
+    {
+      "id": "prop_cauldron",
+      "file": "prop_cauldron.glb",
+      "path": "props/prop_cauldron.glb",
+      "tris": 495,
+      "bytes": 45448
+    },
+    {
+      "id": "prop_potions",
+      "file": "prop_potions.glb",
+      "path": "props/prop_potions.glb",
+      "tris": 446,
+      "bytes": 92612
+    },
+    {
+      "id": "prop_hay_bale",
+      "file": "prop_hay_bale.glb",
+      "path": "props/prop_hay_bale.glb",
+      "tris": 447,
+      "bytes": 90168
+    },
+    {
+      "id": "prop_water_trough",
+      "file": "prop_water_trough.glb",
+      "path": "props/prop_water_trough.glb",
+      "tris": 449,
+      "bytes": 61172
+    },
+    {
+      "id": "prop_weapon_rack",
+      "file": "prop_weapon_rack.glb",
+      "path": "props/prop_weapon_rack.glb",
+      "tris": 622,
+      "bytes": 70616
+    },
+    {
+      "id": "prop_training_dummy",
+      "file": "prop_training_dummy.glb",
+      "path": "props/prop_training_dummy.glb",
+      "tris": 550,
+      "bytes": 80244
+    },
+    {
+      "id": "prop_archery_target",
+      "file": "prop_archery_target.glb",
+      "path": "props/prop_archery_target.glb",
+      "tris": 498,
+      "bytes": 74628
+    },
+    {
+      "id": "prop_signpost",
+      "file": "prop_signpost.glb",
+      "path": "props/prop_signpost.glb",
+      "tris": 449,
+      "bytes": 69832
+    },
+    {
+      "id": "prop_shield",
+      "file": "prop_shield.glb",
+      "path": "props/prop_shield.glb",
+      "tris": 400,
+      "bytes": 69048
+    },
+    {
+      "id": "prop_spear",
+      "file": "prop_spear.glb",
+      "path": "props/prop_spear.glb",
+      "tris": 398,
+      "bytes": 58788
+    },
+    {
+      "id": "foliage_bush",
+      "file": "foliage_bush.glb",
+      "path": "props/foliage_bush.glb",
+      "tris": 3274,
+      "bytes": 211320
+    },
+    {
+      "id": "foliage_wildflowers",
+      "file": "foliage_wildflowers.glb",
+      "path": "props/foliage_wildflowers.glb",
+      "tris": 3040,
+      "bytes": 163604
+    },
+    {
+      "id": "siege_ballista",
+      "file": "siege_ballista.glb",
+      "path": "props/siege_ballista.glb",
+      "tris": 1999,
+      "bytes": 35164
+    },
+    {
+      "id": "siege_tent",
+      "file": "siege_tent.glb",
+      "path": "props/siege_tent.glb",
+      "tris": 618,
+      "bytes": 12656
+    },
+    {
+      "id": "siege_barricade",
+      "file": "siege_barricade.glb",
+      "path": "props/siege_barricade.glb",
+      "tris": 900,
+      "bytes": 14528
+    },
+    {
+      "id": "siege_weapon_rack",
+      "file": "siege_weapon_rack.glb",
+      "path": "props/siege_weapon_rack.glb",
+      "tris": 496,
+      "bytes": 12528
+    },
+    {
+      "id": "mush_amethyst",
+      "file": "mush_amethyst.glb",
+      "path": "props/mush_amethyst.glb",
+      "tris": 380,
+      "bytes": 24044
+    },
+    {
+      "id": "mush_conk",
+      "file": "mush_conk.glb",
+      "path": "props/mush_conk.glb",
+      "tris": 364,
+      "bytes": 23864
+    },
+    {
+      "id": "mush_bolete",
+      "file": "mush_bolete.glb",
+      "path": "props/mush_bolete.glb",
+      "tris": 380,
+      "bytes": 24216
+    },
+    {
+      "id": "mush_agaric",
+      "file": "mush_agaric.glb",
+      "path": "props/mush_agaric.glb",
+      "tris": 412,
+      "bytes": 24588
+    },
+    {
+      "id": "mush_inky",
+      "file": "mush_inky.glb",
+      "path": "props/mush_inky.glb",
+      "tris": 396,
+      "bytes": 24288
+    },
+    {
+      "id": "palisade_cheval",
+      "file": "palisade_cheval.glb",
+      "path": "props/palisade_cheval.glb",
+      "tris": 748,
+      "bytes": 21000
+    },
+    {
+      "id": "palisade_stakes",
+      "file": "palisade_stakes.glb",
+      "path": "props/palisade_stakes.glb",
+      "tris": 648,
+      "bytes": 19760
+    },
+    {
+      "id": "palisade_barricade",
+      "file": "palisade_barricade.glb",
+      "path": "props/palisade_barricade.glb",
+      "tris": 748,
+      "bytes": 20892
+    }
+  ]
 }

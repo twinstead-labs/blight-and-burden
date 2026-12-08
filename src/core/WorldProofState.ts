@@ -13,6 +13,8 @@ import {
   type TransportTier,
 } from '../data/terrain.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
+import { GridInventory } from './GridInventory.ts';
+import type { CampaignTelemetry, SavePayloadV1 } from './SaveManager.ts';
 import { TimeSystem } from './TimeSystem.ts';
 import {
   ASHENFORD_BOUNDS,
@@ -40,6 +42,7 @@ export interface CrewMember {
   maxSustenance: number;
   stamina: number;
   maxStamina: number;
+  blighted: boolean;
 }
 
 export interface MovementOutcome {
@@ -111,13 +114,24 @@ export class WorldProofState {
   public muted = readPersistedMute();
   public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
+  public cameraYaw = 0;
   public readonly party: CrewMember[];
+  public readonly inventory: GridInventory;
+  public readonly visitedWaystations = new Set<string>();
+  public readonly lootedPois = new Set<string>();
+  public readonly discoveredPois = new Set<string>();
+  public readonly lootedSalvageIds = new Set<string>();
+  public telemetry: CampaignTelemetry = {
+    monstersSlain: 0,
+    expeditionsFound: 0,
+    fallenCrew: 0,
+    dilemmasResolved: 0,
+  };
 
   private stamDebt = 0;
   private sustDebt = 0;
   private wheelDebt = 0;
   private sporeDistAccum = 0;
-  private visitedWaystations = new Set<string>();
   private lastHudBroadcastDist = 0;
 
   constructor(seed = 20261206) {
@@ -137,10 +151,24 @@ export class WorldProofState {
         maxSustenance: 100,
         stamina: 100,
         maxStamina: 100,
+        blighted: false,
       };
     });
 
+    this.inventory = new GridInventory(STARTER_PARTY_IDS, this.transport);
+    this.inventory.populateStarterLoadout();
+    this.provisions = this.inventory.getProvisionCount();
     this.map = new WorldMap(seed);
+  }
+
+  public isOverencumbered(): boolean {
+    return this.inventory.getWeightSummary().isOverencumbered;
+  }
+
+  public syncInventoryChanges(): void {
+    this.provisions = this.inventory.getProvisionCount();
+    EventBus.emit('inventory:changed', undefined);
+    EventBus.emit('state:changed', undefined);
   }
 
   public isInsideAshenford(x: number = this.partyX, z: number = this.partyZ): boolean {
@@ -223,7 +251,7 @@ export class WorldProofState {
 
     if (!this.isInsideAshenford(newX, newZ) && terrain !== 'gate' && terrain !== 'waystation') {
       const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
-      const stamSprintFactor = isSprinting ? SPRINT_STAM_MULT : 1.0;
+      const stamSprintFactor = (isSprinting ? SPRINT_STAM_MULT : 1.0) * (this.isOverencumbered() ? 1.25 : 1.0);
       this.stamDebt += ((rate.stamPer20M * stamSprintFactor) * dist) / COST_UNIT_M;
       this.sustDebt += (rate.sustPer20M * dist) / COST_UNIT_M;
       if (rate.wheelPer20M < 0) {
@@ -257,19 +285,27 @@ export class WorldProofState {
       }
     }
 
+    let autoSaveReason: string | null = null;
     if (wasInFort !== this.isInsideAshenford(newX, newZ)) {
+      const entered = this.isInsideAshenford(newX, newZ);
       toast = {
-        text: this.isInsideAshenford(newX, newZ) ? 'Entered Ashenford Fortress (Safe Zone).' : 'Marched north past Ashenford Gate.',
+        text: entered ? 'Entered Ashenford Fortress (Safe Zone).' : 'Marched north past Ashenford Gate.',
         tone: 'info',
       };
+      autoSaveReason = entered ? 'Entered Ashenford' : 'Departed North Gate';
     }
 
     for (const cache of this.map.salvageCaches) {
       if (!cache.looted && Math.hypot(newX - cache.x, newZ - cache.z) <= 2.6) {
         cache.looted = true;
+        this.lootedSalvageIds.add(cache.id);
         this.silver += 12;
+        this.inventory.addItem('war_salvage', 1);
+        this.inventory.addItem('field_bandage', 1);
+        this.syncInventoryChanges();
         lootedSalvageId = cache.id;
-        toast = { text: `${cache.label}: Recovered +12 Silver!`, tone: 'amber' };
+        toast = { text: `${cache.label}: +12 Silver, War Salvage & Field Bandage!`, tone: 'amber' };
+        autoSaveReason = 'Looted Salvage';
         break;
       }
     }
@@ -278,7 +314,10 @@ export class WorldProofState {
       for (const poi of this.map.pois) {
         if (!poi.discovered && Math.hypot(newX - poi.x, newZ - poi.z) <= 4.6) {
           poi.discovered = true;
-          toast = { text: `${poi.name} — ${poi.loreText}`, tone: 'amber' };
+          this.discoveredPois.add(poi.id);
+          this.telemetry.expeditionsFound += 1;
+          toast = { text: `${poi.name} — ${poi.loreText} (Press [Space] to scavenge)`, tone: 'amber' };
+          autoSaveReason = 'POI Discovered';
           break;
         }
       }
@@ -288,7 +327,11 @@ export class WorldProofState {
       const wsKey = newZ > 450 ? 'ws1' : 'ws2';
       if (!this.visitedWaystations.has(wsKey)) {
         this.visitedWaystations.add(wsKey);
-        toast = { text: 'Reached Waystation sanctuary (0% Ambush).', tone: 'amber' };
+        for (const m of this.party) {
+          m.stamina = Math.min(m.maxStamina, m.stamina + 25);
+        }
+        toast = { text: 'Reached Waystation sanctuary (0% Ambush · +25 Stam).', tone: 'amber' };
+        autoSaveReason = 'Waystation Sanctuary';
       }
     }
 
@@ -298,8 +341,91 @@ export class WorldProofState {
       this.lastHudBroadcastDist = this.totalDistanceM;
       EventBus.emit('state:changed', undefined);
     }
+    if (autoSaveReason) {
+      EventBus.emit('save:request', autoSaveReason);
+    }
 
     return { moved: true, distanceM: dist, terrain, toast, lootedSalvageId };
+  }
+
+  public lootNearbyPoiOrSalvage(x = this.partyX, z = this.partyZ): boolean {
+    for (const cache of this.map.salvageCaches) {
+      if (!cache.looted && Math.hypot(x - cache.x, z - cache.z) <= 5.5) {
+        cache.looted = true;
+        this.lootedSalvageIds.add(cache.id);
+        this.silver += 12;
+        const r1 = this.inventory.addItem('war_salvage', 1);
+        const r2 = this.inventory.addItem('field_bandage', 1);
+        const ovSuffix = r1.overflowed + r2.overflowed > 0 ? ' (Placed in Overflow)' : '';
+        this.syncInventoryChanges();
+        EventBus.emit('toast:show', { text: `${cache.label}: +12s, War Salvage & Bandage${ovSuffix}`, tone: 'amber' });
+        EventBus.emit('save:request', 'Looted Cache');
+        return true;
+      }
+    }
+
+    for (const poi of this.map.pois) {
+      if (Math.hypot(x - poi.x, z - poi.z) <= 8.5) {
+        poi.discovered = true;
+        this.discoveredPois.add(poi.id);
+        if (poi.looted || this.lootedPois.has(poi.id)) {
+          EventBus.emit('toast:show', { text: `${poi.name} already scavenged clean.`, tone: 'info' });
+          return false;
+        }
+        poi.looted = true;
+        this.lootedPois.add(poi.id);
+
+        let lootDesc = '';
+        let totalOverflow = 0;
+        if (poi.id === 'poi_watchtower') {
+          this.silver += 14;
+          totalOverflow += this.inventory.addItem('provisions', 2).overflowed;
+          totalOverflow += this.inventory.addItem('war_salvage', 1).overflowed;
+          lootDesc = '+14s, 2× Provisions, War Salvage';
+        } else if (poi.id === 'poi_convoy') {
+          this.silver += 18;
+          totalOverflow += this.inventory.addItem('provisions', 2).overflowed;
+          totalOverflow += this.inventory.addItem('broken_relic', 1).overflowed;
+          lootDesc = '+18s, 2× Provisions, Ashen Censer';
+        } else if (poi.id === 'poi_outpost') {
+          this.silver += 16;
+          totalOverflow += this.inventory.addItem('wild_herbs', 2).overflowed;
+          totalOverflow += this.inventory.addItem('blight_antidote', 1).overflowed;
+          totalOverflow += this.inventory.addItem('field_bandage', 1).overflowed;
+          lootDesc = '+16s, 2× Bitterleaf, Antidote, Bandage';
+        } else {
+          this.silver += 20;
+          totalOverflow += this.inventory.addItem('war_salvage', 2).overflowed;
+          totalOverflow += this.inventory.addItem('repair_kit', 1).overflowed;
+          lootDesc = '+20s, 2× War Salvage, Cartwright Kit';
+        }
+
+        const ovNote = totalOverflow > 0 ? ' (Overflow!)' : '';
+        this.syncInventoryChanges();
+        EventBus.emit('toast:show', { text: `Scavenged ${poi.name}: ${lootDesc}${ovNote}`, tone: 'amber' });
+        EventBus.emit('save:request', `Looted ${poi.name}`);
+        return true;
+      }
+    }
+
+    const nearWs = Math.hypot(x - 520, z - 750) <= 9.5 || Math.hypot(x - 350, z - 430) <= 9.5;
+    if (nearWs) {
+      for (const m of this.party) {
+        m.stamina = Math.min(m.maxStamina, m.stamina + 35);
+      }
+      EventBus.emit('toast:show', { text: 'Caught breath by the Waystation brazier (+35 Stamina).', tone: 'amber' });
+      EventBus.emit('state:changed', undefined);
+      EventBus.emit('save:request', 'Waystation Rest');
+      return true;
+    }
+
+    if (this.isInsideAshenford(x, z)) {
+      EventBus.emit('toast:show', { text: 'Town facilities & Upgrade Forge unlock in Gate 3.3 — press [I] for Grid Pack', tone: 'info' });
+      return false;
+    }
+
+    EventBus.emit('toast:show', { text: 'Nothing nearby to scavenge — approach a POI or Salvage Cache', tone: 'info' });
+    return false;
   }
 
   public toggleGatekeepersDebug(): void {
@@ -310,14 +436,120 @@ export class WorldProofState {
       tone: 'amber',
     });
     EventBus.emit('state:changed', undefined);
+    EventBus.emit('save:request', 'Gatekeeper Toggle');
   }
 
   public cycleTransport(): void {
     const order: TransportTier[] = ['backpack', 'mule', 'cart'];
     const next = order[(order.indexOf(this.transport) + 1) % order.length];
     this.transport = next;
+    const { movedToOverflow } = this.inventory.setTransportTier(next);
     const label = next === 'backpack' ? 'Backpack (4x2)' : next === 'mule' ? 'Pack Mule (5x3)' : 'Expedition Cart (6x4)';
-    EventBus.emit('toast:show', { text: `Transport switched to ${label}`, tone: 'amber' });
+    const ovText = movedToOverflow > 0 ? ` · ${movedToOverflow} item(s) moved to Overflow` : '';
+    EventBus.emit('toast:show', { text: `Transport switched to ${label}${ovText}`, tone: 'amber' });
+    this.syncInventoryChanges();
+  }
+
+  public buildSavePayload(fogRevealed: string): SavePayloadV1 {
+    return {
+      version: 1,
+      savedAt: new Date().toISOString(),
+      partyX: this.partyX,
+      partyZ: this.partyZ,
+      cameraYaw: this.cameraYaw,
+      inAshenford: this.isInsideAshenford(),
+      fogRevealed,
+      day: this.day,
+      timeOfDayMinutes: Math.round(this.time.timeHours * 60),
+      blightCreep: this.blightCreep,
+      silver: this.silver,
+      valorPoints: this.valorPoints,
+      transportTier: this.transport,
+      wheelIntegrity: this.wheelIntegrity,
+      muleCalmness: this.muleCalmness,
+      party: this.party.map((m) => ({
+        id: m.id,
+        name: m.name,
+        level: m.level,
+        hp: m.hp,
+        maxHp: m.maxHp,
+        stamina: m.stamina,
+        maxStamina: m.maxStamina,
+        sustenance: m.sustenance,
+        maxSustenance: m.maxSustenance,
+        blighted: m.blighted,
+      })),
+      inventory: this.inventory.serialize(),
+      lootedPois: [...this.lootedPois],
+      discoveredPois: [...this.discoveredPois],
+      lootedSalvageIds: [...this.lootedSalvageIds],
+      visitedWaystations: [...this.visitedWaystations],
+      gatekeepersDefeated: { ...this.gatekeepersDefeated },
+      telemetry: { ...this.telemetry },
+    };
+  }
+
+  public applySavedState(save: SavePayloadV1): void {
+    this.partyX = save.partyX;
+    this.partyZ = save.partyZ;
+    this.cameraYaw = Number.isFinite(save.cameraYaw) ? save.cameraYaw : 0;
+    this.day = save.day;
+    this.time.day = save.day;
+    this.time.timeHours = Math.max(0, Math.min(23.99, save.timeOfDayMinutes / 60));
+    this.blightCreep = save.blightCreep;
+    this.silver = save.silver;
+    this.valorPoints = save.valorPoints;
+    this.transport = save.transportTier ?? 'backpack';
+    this.wheelIntegrity = save.wheelIntegrity ?? 100;
+    this.muleCalmness = save.muleCalmness ?? 100;
+    this.gatekeepersDefeated = { ...save.gatekeepersDefeated };
+    this.telemetry = { ...save.telemetry };
+
+    for (let i = 0; i < this.party.length && i < save.party.length; i++) {
+      const dst = this.party[i];
+      const src = save.party[i];
+      dst.level = src.level;
+      dst.hp = src.hp;
+      dst.maxHp = src.maxHp;
+      dst.stamina = src.stamina;
+      dst.maxStamina = src.maxStamina;
+      dst.sustenance = src.sustenance;
+      dst.maxSustenance = src.maxSustenance;
+      dst.blighted = Boolean(src.blighted);
+    }
+
+    this.inventory.deserialize(save.inventory);
+    this.provisions = this.inventory.getProvisionCount();
+
+    this.lootedPois.clear();
+    (save.lootedPois ?? []).forEach((id) => this.lootedPois.add(id));
+    this.discoveredPois.clear();
+    (save.discoveredPois ?? []).forEach((id) => this.discoveredPois.add(id));
+    this.lootedSalvageIds.clear();
+    (save.lootedSalvageIds ?? []).forEach((id) => this.lootedSalvageIds.add(id));
+    this.visitedWaystations.clear();
+    (save.visitedWaystations ?? []).forEach((id) => this.visitedWaystations.add(id));
+
+    for (const poi of this.map.pois) {
+      poi.discovered = this.discoveredPois.has(poi.id);
+      poi.looted = this.lootedPois.has(poi.id);
+    }
+    for (const cache of this.map.salvageCaches) {
+      cache.looted = this.lootedSalvageIds.has(cache.id);
+    }
+
+    this.stamDebt = 0;
+    this.sustDebt = 0;
+    this.wheelDebt = 0;
+    this.lastHudBroadcastDist = this.totalDistanceM;
+    this.syncInventoryChanges();
+  }
+
+  public resetToNewExpedition(): void {
+    const fresh = new WorldProofState();
+    this.applySavedState(fresh.buildSavePayload(''));
+    this.totalDistanceM = 0;
+    this.lastHudBroadcastDist = 0;
     EventBus.emit('state:changed', undefined);
   }
 
@@ -334,7 +566,7 @@ export class WorldProofState {
     writePersistedGfxQuality(this.gfxQuality);
     EventBus.emit('gfx:changed', this.gfxQuality);
     EventBus.emit('toast:show', {
-      text: this.gfxQuality === 'high' ? 'Graphics: High (2048px Shadows · Full Detail)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
+      text: this.gfxQuality === 'high' ? 'Graphics: High (1024px Shadows · Full Detail)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
       tone: 'info',
     });
     EventBus.emit('state:changed', undefined);

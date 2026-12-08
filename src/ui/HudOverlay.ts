@@ -28,6 +28,12 @@ const ICON_SOUND_OFF =
 const ICON_ACT =
   '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.2v4.6M10 12.2v4.6M3.2 10h4.6M12.2 10h4.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.4"/></svg>';
 
+const ICON_COMPASS =
+  '<svg id="hud-compass-svg" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.3"/><path d="M10 3.2 12.2 10H7.8L10 3.2Z" fill="#e89b3c"/><path d="M10 16.8 7.8 10h4.4L10 16.8Z" fill="#707884"/><circle cx="10" cy="10" r="1.2" fill="#e5dfd3"/></svg>';
+
+const ICON_SAVE =
+  '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 3.5h9.5l3 3V16.5H4V3.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 3.5v4h5.5v-4M7 16.5v-5h6v5" stroke="currentColor" stroke-width="1.3"/></svg>';
+
 export class HudOverlay {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
@@ -55,6 +61,16 @@ export class HudOverlay {
   private muteBtn!: HTMLButtonElement;
   private muteIconEl!: HTMLElement;
   private gfxBtn!: HTMLButtonElement;
+  private compassBtn!: HTMLButtonElement;
+  private compassSvgEl!: HTMLElement;
+  private invBtn!: HTMLButtonElement;
+  private interactBtn!: HTMLButtonElement;
+  private saveMenuBtn!: HTMLButtonElement;
+  private savePopoverEl!: HTMLElement;
+  private savedChipEl!: HTMLElement;
+  private saveNewBtn!: HTMLButtonElement;
+  private saveNewArmed = false;
+  private savedChipTimer?: number;
   private toastEl!: HTMLElement;
   private hoverBadgeEl!: HTMLElement;
 
@@ -99,6 +115,10 @@ export class HudOverlay {
         </div>
 
         <div class="hud-pill hud-center-pill" id="hud-ribbon">
+          <button type="button" class="compass-btn" id="btn-compass" title="Camera Compass · Click or [Home] to Reset North">
+            ${ICON_COMPASS}
+          </button>
+          <span class="hud-div"></span>
           <span class="clock-chip">
             <span id="hud-clock-icon">${SUN_SVG}</span>
             <strong id="hud-clock-text">Day 1 · 08:30 · Morning</strong>
@@ -116,6 +136,16 @@ export class HudOverlay {
           <span class="hud-stat"><strong id="hud-prov">4</strong>p</span>
           <span class="hud-div"></span>
           <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
+          <span class="hud-div"></span>
+          <span class="saved-chip hidden" id="hud-saved-chip">Saved ✓</span>
+          <div class="save-menu-wrap">
+            <button type="button" class="save-menu-btn" id="btn-save-menu" title="Save / Load / New Expedition">${ICON_SAVE}</button>
+            <div class="save-popover hidden" id="save-popover">
+              <button type="button" class="save-pop-btn" id="btn-save-now">Save Now</button>
+              <button type="button" class="save-pop-btn" id="btn-save-load">Load Save</button>
+              <button type="button" class="save-pop-btn danger" id="btn-save-new">New Expedition</button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -125,7 +155,7 @@ export class HudOverlay {
         <div class="dock-cluster">
           <button type="button" class="gfx-pill" id="btn-gfx" title="Toggle Graphics Preset (High / Low)">GFX: High</button>
           <div class="action-dock">
-            <button type="button" class="icon-btn" data-stub="2×2 Grid Pack unlocks in Gate 3.1" title="Grid Inventory [I]">
+            <button type="button" class="icon-btn accent" id="btn-inventory" title="Grid Inventory [I]">
               ${ICON_PACK}<span class="key-tag">I</span>
             </button>
             <button type="button" class="icon-btn" data-stub="Camp Roster unlocks in Gate 3.3" title="Make Camp [C]">
@@ -140,7 +170,7 @@ export class HudOverlay {
             <button type="button" class="icon-btn" id="btn-mute" title="Toggle Audio [V]">
               <span id="mute-icon">${ICON_SOUND_ON}</span><span class="key-tag">V</span>
             </button>
-            <button type="button" class="icon-btn" data-stub="POI &amp; Tile interactions unlock in Gate 3.1" title="Inspect / Interact [Space]">
+            <button type="button" class="icon-btn accent" id="btn-interact" title="Inspect / Scavenge [Space]">
               ${ICON_ACT}<span class="key-tag">␣</span>
             </button>
           </div>
@@ -170,6 +200,14 @@ export class HudOverlay {
     this.muteBtn = this.root.querySelector('#btn-mute')!;
     this.muteIconEl = this.root.querySelector('#mute-icon')!;
     this.gfxBtn = this.root.querySelector('#btn-gfx')!;
+    this.compassBtn = this.root.querySelector('#btn-compass')!;
+    this.compassSvgEl = this.root.querySelector('#hud-compass-svg')!;
+    this.invBtn = this.root.querySelector('#btn-inventory')!;
+    this.interactBtn = this.root.querySelector('#btn-interact')!;
+    this.saveMenuBtn = this.root.querySelector('#btn-save-menu')!;
+    this.savePopoverEl = this.root.querySelector('#save-popover')!;
+    this.savedChipEl = this.root.querySelector('#hud-saved-chip')!;
+    this.saveNewBtn = this.root.querySelector('#btn-save-new')!;
     this.toastEl = this.root.querySelector('#hud-toast')!;
     this.hoverBadgeEl = this.root.querySelector('#tile-hover-badge')!;
 
@@ -233,6 +271,48 @@ export class HudOverlay {
       this.state.toggleGfxQuality();
     });
 
+    this.compassBtn.addEventListener('click', () => {
+      EventBus.emit('camera:reset-north', undefined);
+    });
+
+    this.invBtn.addEventListener('click', () => {
+      EventBus.emit('inventory:toggle', undefined);
+    });
+
+    this.interactBtn.addEventListener('click', () => {
+      EventBus.emit('interact:trigger', undefined);
+    });
+
+    this.saveMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.saveNewArmed = false;
+      this.saveNewBtn.textContent = 'New Expedition';
+      this.savePopoverEl.classList.toggle('hidden');
+    });
+
+    this.root.querySelector('#btn-save-now')?.addEventListener('click', () => {
+      this.savePopoverEl.classList.add('hidden');
+      EventBus.emit('save:request', 'Manual Save');
+    });
+
+    this.root.querySelector('#btn-save-load')?.addEventListener('click', () => {
+      this.savePopoverEl.classList.add('hidden');
+      EventBus.emit('save:load', undefined);
+    });
+
+    this.saveNewBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.saveNewArmed) {
+        this.saveNewArmed = true;
+        this.saveNewBtn.textContent = 'Confirm Reset?';
+        return;
+      }
+      this.saveNewArmed = false;
+      this.saveNewBtn.textContent = 'New Expedition';
+      this.savePopoverEl.classList.add('hidden');
+      EventBus.emit('save:new', undefined);
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('.icon-btn[data-stub]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const msg = btn.dataset.stub;
@@ -245,19 +325,38 @@ export class HudOverlay {
     const onKeyDown = (e: KeyboardEvent) => {
       if (this.state.isModalOpen) return;
       const k = e.key.toLowerCase();
-      if (k === 'i') this.showToast({ text: '2×2 Grid Pack unlocks in Gate 3.1', tone: 'info' });
+      if (k === 'i') EventBus.emit('inventory:toggle', undefined);
       else if (k === 'c') this.showToast({ text: 'Camp Roster unlocks in Gate 3.3', tone: 'info' });
       else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 3.3', tone: 'info' });
       else if (e.code === 'Space') {
         e.preventDefault();
-        this.showToast({ text: 'POI & Tile interactions unlock in Gate 3.1', tone: 'info' });
+        EventBus.emit('interact:trigger', undefined);
       } else if (k === 'v') this.state.toggleMute();
     };
+    const onDocClick = () => {
+      if (!this.savePopoverEl.classList.contains('hidden')) {
+        this.savePopoverEl.classList.add('hidden');
+        this.saveNewArmed = false;
+        this.saveNewBtn.textContent = 'New Expedition';
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('click', onDocClick);
 
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
+      () => window.removeEventListener('click', onDocClick),
       EventBus.on('state:changed', () => this.sync()),
+      EventBus.on('camera:yaw', (yawRad) => {
+        const deg = (yawRad * 180) / Math.PI;
+        this.compassSvgEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      }),
+      EventBus.on('save:indicator', (reason) => {
+        this.savedChipEl.textContent = reason === 'Manual Save' ? 'Saved ✓' : 'Auto-Saved';
+        this.savedChipEl.classList.remove('hidden');
+        if (this.savedChipTimer !== undefined) window.clearTimeout(this.savedChipTimer);
+        this.savedChipTimer = window.setTimeout(() => this.savedChipEl.classList.add('hidden'), 1900);
+      }),
       EventBus.on('world:hover', (payload) => this.showHoverBadge(payload)),
       EventBus.on('world:leave', () => this.hideHoverBadge()),
       EventBus.on('perf:fps', (fps) => this.updateFps(fps)),

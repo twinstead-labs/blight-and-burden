@@ -3,6 +3,7 @@ import type { TerrainType, TransportTier } from '../data/terrain.ts';
 import {
   ASHENFORD_BOUNDS,
   ASHENFORD_FACILITIES,
+  ASHENFORD_FOOTPATHS,
   ASHENFORD_HOUSES,
   ASHENFORD_PLATEAU_Y,
   GATE_POS,
@@ -84,7 +85,19 @@ export interface PropSpawnDef {
   scale: number;
   yaw: number;
   zone: ZoneId;
-  kind: 'bush' | 'rock1' | 'rock2' | 'rock3' | 'mushroom';
+  kind:
+    | 'bush'
+    | 'rock1'
+    | 'rock2'
+    | 'rock3'
+    | 'mushroom'
+    | 'foliage_bush'
+    | 'foliage_wildflowers'
+    | 'mush_amethyst'
+    | 'mush_conk'
+    | 'mush_bolete'
+    | 'mush_agaric'
+    | 'mush_inky';
 }
 
 export interface SalvageCacheDef {
@@ -104,6 +117,7 @@ export interface PoiDef {
   z: number;
   zone: ZoneId;
   discovered: boolean;
+  looted?: boolean;
   kind: 'watchtower' | 'convoy' | 'outpost' | 'battery';
 }
 
@@ -246,7 +260,38 @@ const RIVER2_PTS: ReadonlyArray<readonly [number, number]> = [
 
 type RoadPolyline = ReadonlyArray<readonly [number, number]>;
 
-const ROAD_POLYLINES: readonly RoadPolyline[] = [
+function sampleCatmullRomPolyline(pts: RoadPolyline, subdivisions = 5): Array<readonly [number, number]> {
+  if (pts.length <= 2) return [...pts];
+  const out: Array<readonly [number, number]> = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    for (let s = 0; s < subdivisions; s++) {
+      const t = s / subdivisions;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const x =
+        0.5 *
+        (2 * p1[0] +
+          (-p0[0] + p2[0]) * t +
+          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
+          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
+      const z =
+        0.5 *
+        (2 * p1[1] +
+          (-p0[1] + p2[1]) * t +
+          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
+          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
+      out.push([x, z]);
+    }
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
+const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
   // Ashenford Gate -> Start -> Crossroads
   [
     [GATE_POS.x, GATE_POS.z + 2],
@@ -259,7 +304,7 @@ const ROAD_POLYLINES: readonly RoadPolyline[] = [
     [462, 938],
     [510, 923],
   ],
-  // SW Story Trail: Capital Road (Cut Off)
+  // SW Story Trail: Capital Road (Cut Off) toward Valenhold
   [
     [395, 945],
     [315, 948],
@@ -267,12 +312,14 @@ const ROAD_POLYLINES: readonly RoadPolyline[] = [
     [CAPITAL_BARRICADE_POS.x, CAPITAL_BARRICADE_POS.z],
     [42, 920],
   ],
-  // Z1 Highway: Crossroads -> West Bridge -> North Bank -> Waystation 1 -> Chokepoint 1
+  // Z1 Highway: Crossroads -> West Bridge (flush south/center/north pin) -> Waystation 1 -> Chokepoint 1
   [
     [395, 945],
     [310, 915],
     [235, 868],
+    [186.3, 819.3],
     [WEST_BRIDGE_POS.x, WEST_BRIDGE_POS.z],
+    [193.7, 800.7],
     [165, 760],
     [265, 755],
     [405, 770],
@@ -293,12 +340,14 @@ const ROAD_POLYLINES: readonly RoadPolyline[] = [
     [522, 822],
     [505, 882],
   ],
-  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge -> Waystation 2 -> Chokepoint 2
+  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (flush pin) -> Waystation 2 -> Chokepoint 2
   [
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
     [630, 588],
     [540, 520],
+    [488.0, 479.5],
     [Z2_BRIDGE_POS.x, Z2_BRIDGE_POS.z],
+    [482.0, 460.5],
     [415, 442],
     [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z],
     [235, 412],
@@ -311,7 +360,7 @@ const ROAD_POLYLINES: readonly RoadPolyline[] = [
     [492, 542],
     [450, 555],
   ],
-  // Z3 Ash Scar Highway: Chokepoint 2 -> Shattered Siege Battery -> Boss Crater
+  // Z3 Ash Scar Highway: Chokepoint 2 -> Shattered Siege Battery -> Boss Crater SW Breach
   [
     [CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z],
     [178, 285],
@@ -320,6 +369,10 @@ const ROAD_POLYLINES: readonly RoadPolyline[] = [
     [BOSS_CRATER_POS.x, BOSS_CRATER_POS.z],
   ],
 ];
+
+const SMOOTH_ROAD_POLYLINES: readonly RoadPolyline[] = RAW_ROAD_POLYLINES.map((p) =>
+  sampleCatmullRomPolyline(p, 5)
+);
 
 export class WorldMap {
   public readonly solidGrid = new Uint8Array(NAV_COLS * NAV_ROWS);
@@ -465,18 +518,52 @@ export class WorldMap {
     return null;
   }
 
-  public getRoadBlend(x: number, z: number): number {
-    if (x < 6 || x > WORLD_WIDTH - 6 || z < 6 || z > WORLD_DEPTH - 6) return 0;
-    let blend = 0;
-    for (const poly of ROAD_POLYLINES) {
+  public clampBridgeLateral(x: number, z: number): { x: number; z: number } {
+    const b = this.bridgeAt(x, z);
+    if (!b || b.broken) return { x, z };
+    const loc = this.toBridgeLocal(x, z, b);
+    if (Math.abs(loc.along) > b.halfLength - 0.8 || Math.abs(loc.across) <= 3.0) {
+      return { x, z };
+    }
+    const clampedAcross = clamp(loc.across, -3.0, 3.0);
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    return {
+      x: b.x + clampedAcross * c + loc.along * s,
+      z: b.z - clampedAcross * s + loc.along * c,
+    };
+  }
+
+  private minDistToSmoothRoads(x: number, z: number): number {
+    let bestSq = Infinity;
+    for (const poly of SMOOTH_ROAD_POLYLINES) {
       for (let i = 0; i < poly.length - 1; i++) {
         const a = poly[i];
         const b = poly[i + 1];
         const dSq = distToSegmentSq(x, z, a[0], a[1], b[0], b[1]);
-        const d = Math.sqrt(dSq);
-        blend = Math.max(blend, 1 - smoothstep(2.4, 5.2, d));
+        if (dSq < bestSq) bestSq = dSq;
       }
     }
+    return Math.sqrt(bestSq);
+  }
+
+  public getRoadShoulderBlend(x: number, z: number): number {
+    if (x < 4 || x > WORLD_WIDTH - 4 || z < 4 || z > WORLD_DEPTH - 4) return 0;
+    const d = this.minDistToSmoothRoads(x, z);
+    let blend = 1 - smoothstep(2.6, 12.0, d);
+    for (const b of this.bridges) {
+      if (b.broken) continue;
+      const loc = this.toBridgeLocal(x, z, b);
+      const dB = Math.hypot(loc.across, loc.along * 0.45);
+      blend = Math.max(blend, (1 - smoothstep(3.5, 12.0, dB)) * 0.9);
+    }
+    return blend;
+  }
+
+  public getRoadBlend(x: number, z: number): number {
+    if (x < 6 || x > WORLD_WIDTH - 6 || z < 6 || z > WORLD_DEPTH - 6) return 0;
+    const d = this.minDistToSmoothRoads(x, z);
+    let blend = 1 - smoothstep(2.4, 5.2, d);
 
     for (const b of this.bridges) {
       if (b.broken) continue;
@@ -488,7 +575,7 @@ export class WorldMap {
   }
 
   /**
-   * Organic narrow 4.5-6m cobblestone lanes radiating gently from Ashenford central market well (400, 1014).
+   * Organic narrow cobblestone lanes + 2.5m connecting footpaths to house doors & facilities.
    */
   public getCobbleWeight(x: number, z: number): number {
     if (
@@ -500,36 +587,42 @@ export class WorldMap {
       return 0;
     }
 
-    const warp = this.noiseC(x * 0.10, z * 0.10) * 1.4;
-    const plazaD = Math.hypot(x - WELL_POS.x, (z - WELL_POS.z) * 1.1) + warp;
-    let cob = 1 - smoothstep(6.2, 9.8, plazaD);
+    const warp = this.noiseC(x * 0.11, z * 0.11) * 1.45;
+    const plazaD = Math.hypot(x - WELL_POS.x, (z - WELL_POS.z) * 1.08) + warp;
+    let cob = 1 - smoothstep(6.0, 9.8, plazaD);
 
     // Gently curving North Gate -> Market Well lane (4.5-5.6m wide)
     if (z >= 978 && z <= 1016) {
-      const cx = 400 + Math.sin((z - 980) * 0.085) * 2.1;
-      const dGate = Math.abs(x - cx) + warp * 0.35;
-      cob = Math.max(cob, 1 - smoothstep(2.3, 3.8, dGate));
+      const cx = 400 + Math.sin((z - 980) * 0.10) * 2.4;
+      const dGate = Math.abs(x - cx) + warp * 0.32;
+      cob = Math.max(cob, 1 - smoothstep(2.2, 3.6, dGate));
     }
 
     // Winding West Apothecary lane
-    if (x >= 362 && x <= 402 && z >= 1005 && z <= 1030) {
-      const cz = 1014 + Math.sin((400 - x) * 0.085) * 3.8;
-      const dW = Math.abs(z - cz) + warp * 0.35;
-      cob = Math.max(cob, (1 - smoothstep(2.0, 3.4, dW)) * 0.92);
+    if (x >= 362 && x <= 402 && z >= 1004 && z <= 1030) {
+      const cz = 1014 + Math.sin((400 - x) * 0.09) * 4.2;
+      const dW = Math.abs(z - cz) + warp * 0.32;
+      cob = Math.max(cob, (1 - smoothstep(1.9, 3.3, dW)) * 0.92);
     }
 
     // Winding East Stables/Smithy lane
-    if (x >= 398 && x <= 442 && z >= 1000 && z <= 1028) {
-      const cz = 1014 - Math.sin((x - 400) * 0.075) * 2.8;
-      const dE = Math.abs(z - cz) + warp * 0.35;
-      cob = Math.max(cob, (1 - smoothstep(2.0, 3.4, dE)) * 0.92);
+    if (x >= 398 && x <= 442 && z >= 999 && z <= 1028) {
+      const cz = 1014 - Math.sin((x - 400) * 0.085) * 3.1;
+      const dE = Math.abs(z - cz) + warp * 0.32;
+      cob = Math.max(cob, (1 - smoothstep(1.9, 3.3, dE)) * 0.92);
     }
 
     // Winding South Garrison lane
     if (z >= 1012 && z <= 1040 && x >= 384 && x <= 416) {
-      const cx = 400 - Math.sin((z - 1014) * 0.11) * 2.5;
-      const dS = Math.abs(x - cx) + warp * 0.35;
-      cob = Math.max(cob, (1 - smoothstep(1.9, 3.2, dS)) * 0.85);
+      const cx = 400 - Math.sin((z - 1014) * 0.12) * 2.7;
+      const dS = Math.abs(x - cx) + warp * 0.32;
+      cob = Math.max(cob, (1 - smoothstep(1.8, 3.1, dS)) * 0.85);
+    }
+
+    // 2.5m footpaths directly to house doors and facilities
+    for (const [x0, z0, x1, z1] of ASHENFORD_FOOTPATHS) {
+      const dPath = Math.sqrt(distToSegmentSq(x, z, x0, z0, x1, z1));
+      cob = Math.max(cob, (1 - smoothstep(0.9, 1.55, dPath)) * 0.84);
     }
 
     return clamp(cob, 0, 1);
@@ -630,21 +723,38 @@ export class WorldMap {
     }
 
     const roadMask = this.getRoadBlend(x, z);
+    const roadShoulder = this.getRoadShoulderBlend(x, z);
     const clearingMask = Math.max(
-      roadMask * 0.85,
+      roadShoulder * 0.88,
       1 - smoothstep(8, 16, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
       1 - smoothstep(8, 16, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
       1 - smoothstep(7, 13, Math.hypot(x - CHOKEPOINT_1_POS.x, z - CHOKEPOINT_1_POS.z)),
       1 - smoothstep(7, 13, Math.hypot(x - CHOKEPOINT_2_POS.x, z - CHOKEPOINT_2_POS.z)),
-      1 - smoothstep(14, 26, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
+      1 - smoothstep(16, 28, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
       ...this.pois.map((p) => (1 - smoothstep(7, 14, Math.hypot(x - p.x, z - p.z))) * 0.9)
     );
     hill = hill * (1 - clearingMask * 0.72) + 0.52 * (clearingMask * 0.72);
-    hill -= roadMask * 0.14;
+    hill -= roadMask * 0.04;
 
     if (bankDist < 6.5) {
       const shoreT = smoothstep(0, 6.5, bankDist);
       hill = (WATER_LEVEL + 0.28) * (1 - shoreT) + hill * shoreT;
+    }
+
+    // Sculpted Boss Crater (535, 105): -3.5m sunken walkable basin ringed by +3.0m jagged rim with SW road breach
+    const bcDx = x - BOSS_CRATER_POS.x;
+    const bcDz = z - BOSS_CRATER_POS.z;
+    const bcD = Math.hypot(bcDx, bcDz);
+    if (bcD < 28.0) {
+      const ang = Math.atan2(bcDz, bcDx);
+      const swRoadAng = Math.atan2(148 - BOSS_CRATER_POS.z, 395 - BOSS_CRATER_POS.x);
+      let dAng = Math.abs(ang - swRoadAng);
+      if (dAng > Math.PI) dAng = Math.PI * 2 - dAng;
+      const breachMask = 1 - smoothstep(0.18, 0.52, dAng);
+      const bowl = -3.5 * (1 - smoothstep(7.5, 15.5, bcD));
+      const jag = 0.72 + 0.28 * Math.sin(ang * 7.0 + this.noiseC(x * 0.14, z * 0.14) * 3.0);
+      const rim = (1 - smoothstep(0, 7.2, Math.abs(bcD - 18.8))) * 3.0 * jag * (1 - breachMask * 0.92);
+      hill += bowl + rim;
     }
 
     // Ruined Watchtower sits proudly on a raised bluff overlook (y ~ 1.65m)
@@ -672,6 +782,23 @@ export class WorldMap {
       y: ny * invLen,
       z: nz * invLen,
     };
+  }
+
+  public getSlopeDeg(x: number, z: number): number {
+    const n = this.getNormal(x, z);
+    return Math.acos(clamp(n.y, -1, 1)) * (180 / Math.PI);
+  }
+
+  public isMountainHover(x: number, z: number): boolean {
+    const inTownBox =
+      x >= ASHENFORD_BOUNDS.minX - 2.5 &&
+      x <= ASHENFORD_BOUNDS.maxX + 2.5 &&
+      z >= ASHENFORD_BOUNDS.minZ - 2.5 &&
+      z <= ASHENFORD_BOUNDS.maxZ + 2.5;
+    if (inTownBox) return false;
+    if (Math.hypot(x - CAPITAL_BARRICADE_POS.x, z - CAPITAL_BARRICADE_POS.z) <= 9.0) return false;
+    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) <= 27.0) return false;
+    return this.isChokepointRidgeAt(x, z) || this.getSlopeDeg(x, z) > 24 || this.getHeight(x, z) > 7.5;
   }
 
   public getWalkHeight(x: number, z: number): number {
@@ -1090,30 +1217,49 @@ export class WorldMap {
       }
     }
 
-    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, Spores)
+    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, AssetQuest Z2 Mushrooms, Z1 Roadside Flora)
+    const mushKinds: readonly PropSpawnDef['kind'][] = ['mush_amethyst', 'mush_conk', 'mush_bolete', 'mush_agaric', 'mush_inky'];
     for (let z = 30; z < WORLD_DEPTH - 20; z += 17.0) {
       for (let x = 18; x < WORLD_WIDTH - 18; x += 17.0) {
         const px = x + (rng() - 0.5) * 7.5;
         const pz = z + (rng() - 0.5) * 7.5;
-        if (this.isNearClearingOrRoad(px, pz) || this.riverInfoAt(px, pz).inRiver) continue;
+        if (this.riverInfoAt(px, pz).inRiver) continue;
+        const roadW = this.getRoadBlend(px, pz);
         const w = this.getBiomeWeights(px, pz);
         const zId: ZoneId = w.z3 > 0.5 ? 3 : w.z2 > 0.45 ? 2 : 1;
-        if (rng() > 0.56) continue;
+
+        // Roadside & Waystation greenery from Stuffin3D_Foliage (disciplined instance count)
+        const nearWs = Math.hypot(px - WAYSTATION_1_POS.x, pz - WAYSTATION_1_POS.z) < 16 || Math.hypot(px - WAYSTATION_2_POS.x, pz - WAYSTATION_2_POS.z) < 16;
+        if ((zId === 1 && roadW > 0.08 && roadW < 0.34 && rng() < 0.24) || (nearWs && roadW < 0.25 && rng() < 0.35)) {
+          this.props.push({
+            x: px,
+            y: this.getHeight(px, pz) - 0.04,
+            z: pz,
+            scale: 0.85 + rng() * 0.3,
+            yaw: rng() * Math.PI * 2,
+            zone: zId,
+            kind: rng() < 0.52 ? 'foliage_wildflowers' : 'foliage_bush',
+          });
+          continue;
+        }
+
+        if (this.isNearClearingOrRoad(px, pz)) continue;
+        if (rng() > 0.58) continue;
         const pKind: PropSpawnDef['kind'] =
           zId === 3
             ? 'rock3'
             : zId === 2
-              ? rng() < 0.45
-                ? 'mushroom'
+              ? rng() < 0.62
+                ? mushKinds[Math.floor(rng() * mushKinds.length)]
                 : 'rock2'
-              : rng() < 0.64
+              : rng() < 0.62
                 ? 'bush'
                 : 'rock1';
         this.props.push({
           x: px,
           y: this.getHeight(px, pz) - 0.05,
           z: pz,
-          scale: 0.9 + rng() * 0.35,
+          scale: pKind.startsWith('mush_') ? 1.05 + rng() * 0.45 : 0.9 + rng() * 0.35,
           yaw: rng() * Math.PI * 2,
           zone: zId,
           kind: pKind,

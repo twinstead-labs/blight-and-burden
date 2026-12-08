@@ -11,6 +11,17 @@
   - `Modular Character Outfits - Fantasy [Standard]` (`Female_Peasant`, `Female_Ranger`, `Male_Peasant`, `Male_Ranger`)
   - `Universal Animation Library [Standard]` (`UAL1_Standard`: `Idle_Loop`, `Walk_Loop`, `Idle_Talking_Loop`, `Interact`, and humanoid head geometry)
   - `Ultimate Animated Animals` (`Donkey`, `Wolf`, `Bull`, `Stag`, `Fox`, `Cow`, `Horse`)
+- **Stuffin3D** (`https://stuffin3d.com`) — **CC0 1.0 Universal Public Domain**:
+  - `Stuffin3D_Ruins` (`medieval-castle-ruin`, `medieval-stone-house-ruin`, `forge-medieval`, `chateau-well`)
+  - `Stuffin3D_Village` (`medieval-covered-wagon`, `medieval-market-stall`, `rustic-hemp-barrel`, `medieval-wooden-crate`)
+  - `Stuffin3D_Foliage` (`mediterranean-compact-bush`, `field-flowers-varied`)
+- **Agent On Air** (`https://agentonair.itch.io` / MIT & CC0):
+  - `Medieval_50` Props Pack — **CC0 1.0 Universal** (anvil, grindstone, cauldron, potions, firewood, lantern, banner, barrel tap, hay bale, water trough, weapon rack, training dummy, archery target, signpost, shields, spears)
+  - `StylizedWindGrass` (`stylized-grass.js`, from *Hearthless*) — **MIT License** (adapted 2-layer vertex-wind instanced grass system)
+- **Asset Quest** (`https://www.assetquest.dev`) — **CC0 1.0 Universal Public Domain**:
+  - `Free Mushroom Asset Kit` (`Amethyst_Deceiver`, `Artists_Conk`, `Bay_Bolete`, `Fly_Agaric`, `Inky_Cap`)
+- **MurkyDev** — **Medieval Siege Camp (Free Edition v1.0, Free Commercial Game License)** (ballista, siege camp tents, palisade barricade, weapon racks)
+- **Kal Forge (`Vking_Palisades`)** — **Stylized Low-Poly Game Kit License (Free Commercial Game License)** (cheval de frise, angled stakes, stake barricade)
 - **Kenney RPG Audio** by **Kenney Vleugels (`https://www.kenney.nl`)** — **CC0 1.0 Universal (`http://creativecommons.org/publicdomain/zero/1.0/`)** (footsteps across grass/dirt/wood/mud & UI click `.ogg` SFX).
 
 ## Third-Party PBR Terrain Textures

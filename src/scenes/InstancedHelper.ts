@@ -445,3 +445,163 @@ export function createInstancedAsset(
 
   return result;
 }
+
+/**
+ * Merges static multi-mesh / multi-material props by material into 1-2 draw calls
+ * while preserving textures, vertex colors, and FogOfWar shader hooks.
+ */
+export function mergeStaticByMaterial(
+  root: THREE.Object3D,
+  fogUniforms: FogUniforms,
+  options: {
+    tintHex?: number;
+    tintStrength?: number;
+    castShadow?: boolean;
+    receiveShadow?: boolean;
+    frustumCulled?: boolean;
+  } = {}
+): THREE.Group {
+  const {
+    tintHex,
+    tintStrength = 0.25,
+    castShadow = false,
+    receiveShadow = true,
+    frustumCulled = true,
+  } = options;
+  const group = new THREE.Group();
+  const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
+  root.updateMatrixWorld(true);
+
+  const buckets = new Map<string, { mat: THREE.Material; geoms: THREE.BufferGeometry[] }>();
+
+  const pushSlice = (rawGeo: THREE.BufferGeometry, start: number, count: number, worldMat: THREE.Matrix4, srcMat: THREE.Material) => {
+    const nonIdx = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+    const posAttr = nonIdx.getAttribute('position');
+    if (!posAttr) return;
+
+    const end = Math.min(posAttr.count, start + count);
+    const sliceLen = end - start;
+    if (sliceLen < 3) return;
+
+    const sliceGeo = new THREE.BufferGeometry();
+    const srcPos = nonIdx.getAttribute('position');
+    const outPos = new Float32Array(sliceLen * 3);
+    for (let i = 0; i < sliceLen; i++) {
+      outPos[i * 3] = srcPos.getX(start + i);
+      outPos[i * 3 + 1] = srcPos.getY(start + i);
+      outPos[i * 3 + 2] = srcPos.getZ(start + i);
+    }
+    sliceGeo.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+
+    const srcNorm = nonIdx.getAttribute('normal');
+    if (srcNorm) {
+      const outNorm = new Float32Array(sliceLen * 3);
+      for (let i = 0; i < sliceLen; i++) {
+        outNorm[i * 3] = srcNorm.getX(start + i);
+        outNorm[i * 3 + 1] = srcNorm.getY(start + i);
+        outNorm[i * 3 + 2] = srcNorm.getZ(start + i);
+      }
+      sliceGeo.setAttribute('normal', new THREE.Float32BufferAttribute(outNorm, 3));
+    } else {
+      sliceGeo.computeVertexNormals();
+    }
+
+    const std = srcMat instanceof THREE.MeshStandardMaterial ? srcMat : null;
+    const hasMap = Boolean(std?.map);
+    const isOpaqueUntextured = Boolean(std && !hasMap && !std.transparent && (std.alphaTest ?? 0) === 0);
+
+    const srcUv = nonIdx.getAttribute('uv');
+    if (hasMap && srcUv) {
+      const outUv = new Float32Array(sliceLen * 2);
+      for (let i = 0; i < sliceLen; i++) {
+        outUv[i * 2] = srcUv.getX(start + i);
+        outUv[i * 2 + 1] = srcUv.getY(start + i);
+      }
+      sliceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+    }
+
+    sliceGeo.applyMatrix4(worldMat);
+
+    if (isOpaqueUntextured && std) {
+      const col = std.color.clone();
+      if (tintColor) col.lerp(tintColor, tintStrength);
+      const srcCol = nonIdx.getAttribute('color');
+      const outCol = new Float32Array(sliceLen * 3);
+      for (let i = 0; i < sliceLen; i++) {
+        if (srcCol && std.vertexColors) {
+          outCol[i * 3] = srcCol.getX(start + i) * col.r;
+          outCol[i * 3 + 1] = srcCol.getY(start + i) * col.g;
+          outCol[i * 3 + 2] = srcCol.getZ(start + i) * col.b;
+        } else {
+          outCol[i * 3] = col.r;
+          outCol[i * 3 + 1] = col.g;
+          outCol[i * 3 + 2] = col.b;
+        }
+      }
+      sliceGeo.setAttribute('color', new THREE.Float32BufferAttribute(outCol, 3));
+    }
+
+    const texKey = hasMap && std?.map ? std.map.uuid : 'nomap';
+    const key = isOpaqueUntextured
+      ? 'nomap_vcol'
+      : `${texKey}_${std ? std.color.getHexString() : 'ffffff'}_${std?.alphaTest ?? 0}_${std?.transparent ? 1 : 0}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      const mat = isOpaqueUntextured
+        ? new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            vertexColors: true,
+            roughness: 0.88,
+            metalness: 0.1,
+          })
+        : srcMat.clone();
+      if (!isOpaqueUntextured && mat instanceof THREE.MeshStandardMaterial) {
+        if (mat.map && mat.vertexColors) mat.vertexColors = false;
+        mat.roughness = Math.max(mat.roughness ?? 0.85, 0.86);
+        mat.metalness = Math.min(mat.metalness ?? 0.08, 0.2);
+        if (tintColor) mat.color.lerp(tintColor, tintStrength);
+      }
+      applyFogOfWar(mat, fogUniforms);
+      bucket = { mat, geoms: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.geoms.push(sliceGeo);
+  };
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const groups = mesh.geometry.groups;
+    const totalVerts = mesh.geometry.index ? mesh.geometry.index.count : (mesh.geometry.getAttribute('position')?.count ?? 0);
+    if (mats.length > 1 && groups.length > 0) {
+      for (const grp of groups) {
+        const mat = mats[grp.materialIndex ?? 0] ?? mats[0];
+        pushSlice(mesh.geometry, grp.start, grp.count, mesh.matrixWorld, mat);
+      }
+    } else if (totalVerts >= 3) {
+      pushSlice(mesh.geometry, 0, totalVerts, mesh.matrixWorld, mats[0]);
+    }
+  });
+
+  for (const b of buckets.values()) {
+    const merged = b.geoms.length === 1 ? b.geoms[0] : mergeGeometries(b.geoms, false);
+    if (merged) {
+      const m = new THREE.Mesh(merged, b.mat);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      m.frustumCulled = frustumCulled;
+      group.add(m);
+    } else {
+      for (const g of b.geoms) {
+        const m = new THREE.Mesh(g, b.mat);
+        m.castShadow = castShadow;
+        m.receiveShadow = receiveShadow;
+        m.frustumCulled = frustumCulled;
+        group.add(m);
+      }
+    }
+  }
+
+  return group;
+}

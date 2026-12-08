@@ -18,32 +18,67 @@ export interface AshenfordHouseDef {
   dSegs: 2 | 3; // 2 -> 4m, 3 -> 6m
   rotY: number;
   roofTintHex: number;
+  laneTarget: readonly [number, number];
 }
 
-// 15 irregularly clustered full-roofed houses inside the 100x68m Ashenford Garrison-Town
+const house = (
+  cx: number,
+  cz: number,
+  wSegs: 2 | 3,
+  dSegs: 2 | 3,
+  tx: number,
+  tz: number,
+  roofTintHex: number
+): AshenfordHouseDef => ({
+  cx,
+  cz,
+  wSegs,
+  dSegs,
+  rotY: Math.atan2(tx - cx, tz - cz),
+  roofTintHex,
+  laneTarget: [tx, tz],
+});
+
+// 15 irregularly clustered full-roofed houses with doors facing inward toward lanes/plaza
 export const ASHENFORD_HOUSES: readonly AshenfordHouseDef[] = [
   // NW Barracks & Hall Cluster
-  { cx: 362.0, cz: 989.5, wSegs: 3, dSegs: 2, rotY: 0.24, roofTintHex: 0xffffff },
-  { cx: 373.5, cz: 988.5, wSegs: 2, dSegs: 3, rotY: -0.18, roofTintHex: 0xdfd4c6 },
-  { cx: 386.5, cz: 991.5, wSegs: 2, dSegs: 2, rotY: 0.35, roofTintHex: 0xcdd6c9 },
-  { cx: 363.5, cz: 1001.5, wSegs: 2, dSegs: 3, rotY: Math.PI / 2 - 0.22, roofTintHex: 0xe5cec0 },
+  house(362.0, 989.5, 3, 2, 372.0, 1004.0, 0xffffff),
+  house(373.5, 988.5, 2, 3, 379.0, 1008.0, 0xdfd4c6),
+  house(386.5, 991.5, 2, 2, 399.0, 998.0, 0xcdd6c9),
+  house(363.5, 1001.5, 2, 3, 378.0, 1012.0, 0xe5cec0),
 
   // NE Market & Quartermaster Cluster
-  { cx: 414.5, cz: 990.5, wSegs: 2, dSegs: 3, rotY: -0.28, roofTintHex: 0xd8c5b8 },
-  { cx: 426.5, cz: 989.0, wSegs: 3, dSegs: 2, rotY: 0.16, roofTintHex: 0xffffff },
-  { cx: 440.0, cz: 991.5, wSegs: 2, dSegs: 2, rotY: -0.36, roofTintHex: 0xcdd6c9 },
-  { cx: 424.5, cz: 1000.0, wSegs: 2, dSegs: 2, rotY: 0.28, roofTintHex: 0xdfd4c6 },
+  house(414.5, 990.5, 2, 3, 402.0, 996.0, 0xd8c5b8),
+  house(426.5, 989.0, 3, 2, 422.0, 1007.0, 0xffffff),
+  house(440.0, 991.5, 2, 2, 428.0, 1009.0, 0xcdd6c9),
+  house(424.5, 1000.0, 2, 2, 406.0, 1012.0, 0xdfd4c6),
 
   // SW Garrison Cottage Cluster
-  { cx: 362.5, cz: 1039.0, wSegs: 3, dSegs: 2, rotY: Math.PI - 0.25, roofTintHex: 0xe5cec0 },
-  { cx: 376.0, cz: 1038.5, wSegs: 2, dSegs: 2, rotY: Math.PI + 0.32, roofTintHex: 0xffffff },
-  { cx: 387.5, cz: 1026.5, wSegs: 2, dSegs: 2, rotY: Math.PI - 0.15, roofTintHex: 0xd8c5b8 },
-  { cx: 386.5, cz: 1040.0, wSegs: 2, dSegs: 2, rotY: Math.PI + 0.20, roofTintHex: 0xdfd4c6 },
+  house(362.5, 1039.0, 3, 2, 373.0, 1026.0, 0xe5cec0),
+  house(376.0, 1038.5, 2, 2, 388.0, 1024.0, 0xffffff),
+  house(387.5, 1026.5, 2, 2, 398.0, 1016.0, 0xd8c5b8),
+  house(386.5, 1040.0, 2, 2, 397.0, 1027.0, 0xdfd4c6),
 
   // SE Wainwright & Granary Cluster
-  { cx: 414.5, cz: 1039.0, wSegs: 2, dSegs: 3, rotY: Math.PI + 0.22, roofTintHex: 0xcdd6c9 },
-  { cx: 427.5, cz: 1040.0, wSegs: 3, dSegs: 2, rotY: Math.PI - 0.30, roofTintHex: 0xffffff },
-  { cx: 440.5, cz: 1037.5, wSegs: 2, dSegs: 2, rotY: Math.PI + 0.38, roofTintHex: 0xe5cec0 },
+  house(414.5, 1039.0, 2, 3, 403.0, 1026.0, 0xcdd6c9),
+  house(427.5, 1040.0, 3, 2, 422.0, 1025.0, 0xffffff),
+  house(440.5, 1037.5, 2, 2, 430.0, 1025.0, 0xe5cec0),
+];
+
+export function getHouseDoorPos(h: AshenfordHouseDef): readonly [number, number] {
+  const step = h.dSegs + 0.6;
+  return [h.cx + Math.sin(h.rotY) * step, h.cz + Math.cos(h.rotY) * step];
+}
+
+// 2.5m wide cobblestone footpaths connecting every house doorstep & facility to main plaza lanes
+export const ASHENFORD_FOOTPATHS: ReadonlyArray<readonly [number, number, number, number]> = [
+  ...ASHENFORD_HOUSES.map((h) => {
+    const [dx, dz] = getHouseDoorPos(h);
+    return [dx, dz, h.laneTarget[0], h.laneTarget[1]] as const;
+  }),
+  [434.5, 1003.5, 420.0, 1011.0], // Blacksmith doorstep -> East lane
+  [367.5, 1025.0, 380.0, 1017.0], // Apothecary doorstep -> West lane
+  [425.0, 1022.0, 412.0, 1015.0], // Stables pen -> East lane
 ];
 
 export interface AshenfordFacilityDef {

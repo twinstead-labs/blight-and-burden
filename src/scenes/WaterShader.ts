@@ -139,32 +139,35 @@ export function createBeerLambertWater(
       void main() {
         if (vDepth <= 0.004) discard;
 
-        // Deep dark slate-teal Beer-Lambert core (#0e2c36) -> moss-sand bank
+        // Deep dark slate-teal Beer-Lambert core (#0e2c36) -> murky Z2 olive-teal
         float absorb = exp(-vDepth * 2.65);
-        vec3 shallowCol = vec3(0.24, 0.33, 0.23);
-        vec3 deepCol = vec3(0.055, 0.173, 0.212);
+        float mireMask = 1.0 - smoothstep(560.0, 690.0, vWorldPos.z);
+        vec3 shallowCol = mix(vec3(0.22, 0.31, 0.21), vec3(0.19, 0.25, 0.14), mireMask);
+        vec3 deepCol = mix(vec3(0.045, 0.145, 0.185), vec3(0.095, 0.155, 0.105), mireMask);
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        vec2 fDir = normalize(vFlowDir);
+        // Seamless world-space flow projection (ZERO per-vertex slope seams across segments)
+        vec2 fDir = normalize(mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
         vec2 cDir = vec2(-fDir.y, fDir.x);
         float along = dot(vWorldPos.xz, fDir);
         float across = dot(vWorldPos.xz, cDir);
 
-        float w1 = sin(along * 0.72 - uTime * 2.25 + across * 0.22);
-        float w2 = sin((along * 0.92 + across * 0.36) * 1.08 - uTime * 1.65 + cos(along * 0.25) * 1.1);
+        float w1 = sin(along * 0.68 - uTime * 2.1 + across * 0.24);
+        float w2 = sin((along * 0.88 + across * 0.34) * 1.05 - uTime * 1.55 + cos(vWorldPos.x * 0.12 + vWorldPos.z * 0.08) * 1.1);
         float flow = w1 * 0.56 + w2 * 0.44;
 
-        vec3 n = normalize(vec3((w1 - w2) * 0.048, 1.0, flow * 0.048));
+        vec3 n = normalize(vec3((w1 - w2) * 0.052, 1.0, flow * 0.052));
         vec3 viewDir = normalize(vViewPos);
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
         vec3 skyRefl = mix(vec3(0.14, 0.22, 0.36), vec3(0.38, 0.54, 0.74), clamp(uDayFactor, 0.0, 1.0));
 
         vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.58, 0.0, 0.54));
-        waterCol += vec3(0.05, 0.085, 0.105) * smoothstep(0.42, 0.95, flow);
+        waterCol += vec3(0.055, 0.095, 0.115) * smoothstep(0.40, 0.94, flow);
 
-        float edgeFoam = (1.0 - smoothstep(0.0, 0.36, vDepth)) * 0.34;
-        waterCol = mix(waterCol, vec3(0.68, 0.75, 0.75), edgeFoam);
-        waterCol *= mix(1.0, 0.34, clamp(vBridgeShade, 0.0, 1.0));
+        float bankFoam = (1.0 - smoothstep(0.0, 0.42, vDepth)) * (0.36 + 0.12 * sin(along * 0.9 - uTime * 2.4));
+        float pierFoam = smoothstep(0.15, 0.75, vBridgeShade) * (0.14 + 0.08 * sin(along * 1.3 - uTime * 2.6));
+        waterCol = mix(waterCol, vec3(0.70, 0.77, 0.76), clamp(bankFoam + pierFoam, 0.0, 0.48));
+        waterCol *= mix(1.0, 0.36, clamp(vBridgeShade, 0.0, 1.0));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);
@@ -175,11 +178,12 @@ export function createBeerLambertWater(
         float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
         float fowActive = 1.0 - smoothstep(uVisionRadius * 0.68, uVisionRadius * 1.15, distance(vWorldPos.xz, uPartyPos));
 
-        vec3 fowShroud = mix(waterCol * mix(0.08, 0.14, dayT), uFogColor, 0.96);
+        vec3 fowCharcoal = vec3(0.055, 0.071, 0.094);
+        vec3 fowShroud = mix(waterCol * 0.04, fowCharcoal, 0.96);
 
-        float memoryFade = mix(0.42, 0.10, dayT);
-        vec3 fowExploredCol = mix(vec3(0.08, 0.12, 0.20), uFogColor * 0.88, dayT);
-        vec3 fowMemory = mix(waterCol * (1.0 - memoryFade), fowExploredCol, mix(0.24, 0.06, dayT));
+        float fowLum = dot(waterCol, vec3(0.299, 0.587, 0.114));
+        vec3 fowDesat = mix(waterCol, vec3(fowLum), 0.35);
+        vec3 fowMemory = fowDesat * mix(0.58, 0.67, dayT);
         vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
 
         vec3 finalCol = mix(fowShroud, fowRevealed, smoothstep(0.05, 0.86, fowExplored));

@@ -52,7 +52,7 @@ describe('Gate 3.0D WorldAssetLoader & 1K Manifest Verification', () => {
     expect(fs.existsSync(manifestPath)).toBe(true);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-    expect(manifest.version).toBe('3.0D');
+    expect(manifest.version).toBe('3.0E');
     expect(manifest.bonePrefix).toBe('mixamorig');
     expect(manifest.totalBytes).toBeLessThanOrEqual(110 * 1024 * 1024);
     expect(manifest.characters.length).toBe(18);

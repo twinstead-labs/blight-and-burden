@@ -11,7 +11,7 @@ import {
 } from '../core/ashenfordLayout.ts';
 import type { WorldMap } from '../core/WorldMap.ts';
 import { applyFogOfWar, type FogUniforms } from './FogOfWar.ts';
-import { createInstancedAsset, prepareMatteMaterials } from './InstancedHelper.ts';
+import { createInstancedAsset, mergeStaticByMaterial, prepareMatteMaterials } from './InstancedHelper.ts';
 
 export type VillageFacilityId = 'blacksmith' | 'apothecary' | 'stables' | 'wall';
 export type UpgradeStage = 'ruin' | 'lv1' | 'lv2';
@@ -58,7 +58,23 @@ export interface VillageAssetBank {
   wagon: THREE.Object3D;
   fence: THREE.Object3D;
   shadeTree: THREE.Object3D;
-  cowGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
+  ruinWell: THREE.Object3D;
+  ruinForge: THREE.Object3D;
+  villageCart: THREE.Object3D;
+  villageStall: THREE.Object3D;
+  villageBarrel: THREE.Object3D;
+  propAnvil: THREE.Object3D;
+  propGrindstone: THREE.Object3D;
+  propCauldron: THREE.Object3D;
+  propPotions: THREE.Object3D;
+  propHayBale: THREE.Object3D;
+  propWaterTrough: THREE.Object3D;
+  propWeaponRack: THREE.Object3D;
+  propTrainingDummy: THREE.Object3D;
+  propArcheryTarget: THREE.Object3D;
+  foliageBush: THREE.Object3D;
+  foliageWildflowers: THREE.Object3D;
+  donkeyGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
   horseGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
 }
 
@@ -345,7 +361,7 @@ export function buildAshenfordFortress(
     const bR6: THREE.Matrix4[] = [];
     const bTints: number[] = [];
     appendHouseToPools(
-      { cx: w.cx, cz: w.cz, wSegs: 2, dSegs: 3, rotY: w.rotY, roofTintHex: 0xdfd4c6 },
+      { cx: w.cx, cz: w.cz, wSegs: 2, dSegs: 3, rotY: w.rotY, roofTintHex: 0xdfd4c6, laneTarget: [400, 1020] },
       bS,
       bD,
       bW,
@@ -428,12 +444,12 @@ export function buildAshenfordFortress(
     },
   };
 
-  // Blacksmith Anvil, Forge Hearth & Smoldering Ember
+  // Blacksmith Forge Ruin, Anvil, Grindstone & Hearth
   const forgePos = new THREE.Vector3(smithyFac.cx - 2.4, plateauY + 1.2, smithyFac.cz + 0.5);
   lightAnchors.push(forgePos);
   firePositions.push(forgePos);
   const smithyEmber = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.72, 6), new THREE.MeshBasicMaterial({ color: 0xff7b29 }));
-  smithyEmber.position.set(forgePos.x, plateauY + 0.45, forgePos.z);
+  smithyEmber.position.set(forgePos.x, plateauY + 0.55, forgePos.z);
   group.add(smithyEmber);
   flameMeshes.push(smithyEmber);
 
@@ -444,84 +460,104 @@ export function buildAshenfordFortress(
   apothGlow.position.set(apothPos.x, plateauY + 0.78, apothPos.z);
   group.add(apothGlow);
 
-  // 5. Market Canopies framing the central cobblestone well plaza
-  const canopySpecs: Array<[number, number, number]> = [
+  // 5. Merged Facility & Plaza Diorama Props (Blacksmith, Apothecary, Stables, Wall & Watch, Central Mossy Well)
+  const stationPropsGroup = new THREE.Group();
+  const placeProp = (src: THREE.Object3D, px: number, py: number, pz: number, ry = 0, sc = 1) => {
+    const c = src.clone();
+    c.position.set(px, py, pz);
+    c.rotation.set(0, ry, 0);
+    c.scale.setScalar(sc);
+    stationPropsGroup.add(c);
+  };
+  // Central Mossy Stone Well (Stuffin3D_Ruins)
+  placeProp(assets.ruinWell, WELL_POS.x, plateauY, WELL_POS.z, 0.35, 1.05);
+  // Blacksmith (Stuffin3D_Ruins Forge + AgentOnAir_Props Anvil & Grindstone)
+  placeProp(assets.ruinForge, forgePos.x, plateauY, forgePos.z, -Math.PI / 2, 1.0);
+  placeProp(assets.propAnvil, smithyFac.cx - 1.1, plateauY, smithyFac.cz + 1.8, 0.6, 1.1);
+  placeProp(assets.propGrindstone, smithyFac.cx - 2.6, plateauY, smithyFac.cz - 1.4, -0.5, 1.05);
+  // Apothecary (AgentOnAir_Props Cauldron + Potions)
+  placeProp(assets.propCauldron, apothFac.cx + 1.9, plateauY, apothFac.cz - 0.5, 0.2, 1.15);
+  placeProp(assets.propPotions, apothFac.cx + 2.6, plateauY + 0.02, apothFac.cz + 0.9, -0.4, 1.25);
+  // Stables (AgentOnAir_Props Hay Bales + Water Trough)
+  placeProp(assets.propHayBale, stablesFac.cx - 4.8, plateauY, stablesFac.cz - 1.2, 0.4, 1.15);
+  placeProp(assets.propHayBale, stablesFac.cx - 3.6, plateauY, stablesFac.cz - 1.5, -0.3, 1.05);
+  placeProp(assets.propWaterTrough, stablesFac.cx + 2.8, plateauY, stablesFac.cz + 1.5, 0.15, 1.2);
+  // Wall & Watch (AgentOnAir_Props Weapon Rack + Training Dummy + Archery Target)
+  placeProp(assets.propWeaponRack, GATE_POS.x - 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.5, 0.25, 1.05);
+  placeProp(assets.propTrainingDummy, GATE_POS.x + 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.6, -0.4, 1.0);
+  placeProp(assets.propArcheryTarget, GATE_POS.x + 7.2, plateauY, ASHENFORD_BOUNDS.minZ + 4.2, -0.65, 1.0);
+
+  // Market Stalls, Barrels, Crates, Parked Supply Wagons & Courtyard Greenery merged in stationPropsGroup to stay < 100 calls
+  for (const [mx, mz, ry] of [
     [390.5, 1007.5, 0.28],
     [409.5, 1008.0, -0.24],
     [391.0, 1020.5, -0.20],
-  ];
-  const canopyMats: THREE.Matrix4[] = [];
-  const canopyPostGeos: THREE.BufferGeometry[] = [];
-  for (const [mx, mz, ry] of canopySpecs) {
-    dummy.position.set(mx, plateauY + 2.35, mz);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.set(1.25, 1.0, 1.25);
-    dummy.updateMatrix();
-    canopyMats.push(dummy.matrix.clone());
-
-    const cosR = Math.cos(ry);
-    const sinR = Math.sin(ry);
-    for (const lx of [-1.05, 1.05]) {
-      const px = mx + lx * cosR;
-      const pz = mz - lx * sinR;
-      canopyPostGeos.push(new THREE.CylinderGeometry(0.12, 0.13, 2.35, 5).translate(px, plateauY + 1.175, pz));
-    }
+  ] as const) {
+    placeProp(assets.villageStall, mx, plateauY, mz, ry, 1.0);
   }
-  for (const inst of createInstancedAsset(assets.overhangPlaster, canopyMats, fogUniforms, { tintHex: 0x8b4c39, tintStrength: 0.35, castShadow: false, receiveShadow: false, frustumCulled: true })) {
-    group.add(inst);
+  for (const [x, z, ry, s] of [
+    [390.5, 1007.5, 0.25, 1.25],
+    [409.5, 1008.0, -0.4, 1.2],
+    [391.0, 1020.5, 0.5, 1.25],
+    [apothFac.cx + 2.0, apothFac.cz - 0.5, 0.3, 1.2],
+    [394.5, 986.5, 0.1, 1.3],
+    [406.0, 986.5, -0.35, 1.3],
+  ] as const) {
+    placeProp(assets.crate, x, plateauY, z, ry, s);
+  }
+  for (const [x, z, ry] of [
+    [416.0, 1006.5, 0.55],
+    [388.5, 1033.5, -0.4],
+  ] as const) {
+    placeProp(assets.wagon, x, plateauY, z, ry, 0.95);
+  }
+  for (const [bx, bz, ry] of [
+    [392.0, 1009.5, 0.4],
+    [411.2, 1006.2, -0.3],
+    [396.5, 987.2, 0.9],
+    [435.5, 1004.5, -0.6],
+    [366.8, 1024.5, 0.2],
+  ] as const) {
+    placeProp(assets.villageBarrel, bx, plateauY, bz, ry, 0.92);
+  }
+  for (const [gx, gz, sc] of [
+    [358.0, 998.0, 0.85],
+    [442.0, 996.0, 0.85],
+    [382.0, 1011.0, 0.72],
+    [418.0, 1018.0, 0.75],
+    [372.0, 1031.0, 0.8],
+  ] as const) {
+    placeProp(assets.foliageBush, gx, plateauY, gz, gx * 0.4, sc);
+  }
+  for (const [fx, fz] of [
+    [396.5, 1018.5],
+    [403.5, 1017.5],
+    [388.5, 999.0],
+    [412.5, 1000.0],
+  ] as const) {
+    placeProp(assets.foliageWildflowers, fx, plateauY, fz, fz * 0.3, 0.9);
   }
 
-  // 6. Merged Garrison Prop Geometry (Well + Hearth Ring + Canopy Posts + Blacksmith Anvil + Stables Hay/Trough + Gate Weapon Rack -> 1 draw call!)
+  group.add(mergeStaticByMaterial(stationPropsGroup, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
+
+  // Hearth stone ring & brazier bowl (1 draw call)
   const hearthPos = new THREE.Vector3(WELL_POS.x, plateauY + 1.1, WELL_POS.z - 8.5);
   const wellMat = applyFogOfWar(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.9, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0x524c48, roughness: 0.9, metalness: 0.08 }),
     fogUniforms
   );
-  const paintPart = (rawGeo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
-    const g = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
-    const pos = g.getAttribute('position');
-    const c = new THREE.Color(hex);
-    const arr = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) {
-      arr[i * 3] = c.r;
-      arr[i * 3 + 1] = c.g;
-      arr[i * 3 + 2] = c.b;
-    }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(arr, 3));
-    for (const k of Object.keys(g.attributes)) {
-      if (k !== 'position' && k !== 'normal' && k !== 'color') g.deleteAttribute(k);
-    }
-    return g;
-  };
-  const wellGeo = mergeGeometries(
+  const hearthGeo = mergeGeometries(
     [
-      // Central Stone Well
-      paintPart(new THREE.CylinderGeometry(1.55, 1.75, 1.15, 10).translate(WELL_POS.x, plateauY + 0.58, WELL_POS.z), 0x67645e),
-      paintPart(new THREE.CylinderGeometry(0.16, 0.16, 2.2, 6).translate(WELL_POS.x - 1.2, plateauY + 1.6, WELL_POS.z), 0x5c3e26),
-      paintPart(new THREE.CylinderGeometry(0.16, 0.16, 2.2, 6).translate(WELL_POS.x + 1.2, plateauY + 1.6, WELL_POS.z), 0x5c3e26),
-      paintPart(new THREE.ConeGeometry(1.9, 1.2, 4).rotateY(Math.PI / 4).translate(WELL_POS.x, plateauY + 3.1, WELL_POS.z), 0x6f4a37),
-      // Hearth ring
-      paintPart(new THREE.TorusGeometry(0.65, 0.16, 5, 10).rotateX(Math.PI / 2).translate(hearthPos.x, plateauY + 0.12, hearthPos.z), 0x5a554f),
-      // Market canopy timber legs
-      ...canopyPostGeos.map((cg) => paintPart(cg, 0x563924)),
-      // Blacksmith stone hearth base + iron anvil
-      paintPart(new THREE.BoxGeometry(1.3, 0.65, 1.1).translate(forgePos.x, plateauY + 0.32, forgePos.z), 0x524c48),
-      paintPart(new THREE.BoxGeometry(0.75, 0.55, 0.42).translate(smithyFac.cx - 1.2, plateauY + 0.55, smithyFac.cz + 1.6), 0x3b4048),
-      // Stables golden hay bales & wooden trough
-      paintPart(new THREE.CylinderGeometry(0.52, 0.52, 0.95, 7).rotateZ(Math.PI / 2).translate(stablesFac.cx - 4.8, plateauY + 0.48, stablesFac.cz - 1.2), 0xc9a84c),
-      paintPart(new THREE.CylinderGeometry(0.48, 0.48, 0.9, 7).rotateZ(Math.PI / 2).translate(stablesFac.cx - 3.6, plateauY + 0.45, stablesFac.cz - 1.4), 0xc29e44),
-      paintPart(new THREE.BoxGeometry(1.9, 0.42, 0.65).translate(stablesFac.cx + 2.8, plateauY + 0.21, stablesFac.cz + 1.5), 0x5c3e26),
-      // North Gate guard brazier bowl + timber weapon rack
-      paintPart(new THREE.BoxGeometry(1.6, 1.3, 0.35).translate(GATE_POS.x - 4.4, plateauY + 0.65, ASHENFORD_BOUNDS.minZ + 3.5), 0x583c26),
-      paintPart(new THREE.CylinderGeometry(0.45, 0.32, 0.55, 7).translate(GATE_POS.x + 4.4, plateauY + 0.28, ASHENFORD_BOUNDS.minZ + 2.8), 0x3c4048),
+      new THREE.TorusGeometry(0.68, 0.17, 5, 10).rotateX(Math.PI / 2).translate(hearthPos.x, plateauY + 0.12, hearthPos.z),
+      new THREE.CylinderGeometry(0.45, 0.32, 0.55, 7).translate(GATE_POS.x + 5.6, plateauY + 0.28, ASHENFORD_BOUNDS.minZ + 2.8),
     ],
     false
   );
-  if (wellGeo) {
-    const wellMesh = new THREE.Mesh(wellGeo, wellMat);
-    wellMesh.castShadow = false;
-    wellMesh.receiveShadow = true;
-    group.add(wellMesh);
+  if (hearthGeo) {
+    const hMesh = new THREE.Mesh(hearthGeo, wellMat);
+    hMesh.castShadow = false;
+    hMesh.receiveShadow = true;
+    group.add(hMesh);
   }
 
   const flame = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.95, 6), new THREE.MeshBasicMaterial({ color: 0xff9b33 }));
@@ -531,42 +567,7 @@ export function buildAshenfordFortress(
   lightAnchors.push(hearthPos);
   firePositions.push(hearthPos);
 
-  // 7. Instanced Crates, Parked Supply Wagons, 7 Village Shade Trees & SE Livestock Pen
-  const crateMats: THREE.Matrix4[] = [];
-  for (const [x, z, ry, s] of [
-    [390.5, 1007.5, 0.25, 1.25],
-    [409.5, 1008.0, -0.4, 1.2],
-    [391.0, 1020.5, 0.5, 1.25],
-    [apothFac.cx + 2.0, apothFac.cz - 0.5, 0.3, 1.2],
-    [394.5, 986.5, 0.1, 1.3],
-    [406.0, 986.5, -0.35, 1.3],
-  ]) {
-    dummy.position.set(x, plateauY, z);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.setScalar(s);
-    dummy.updateMatrix();
-    crateMats.push(dummy.matrix.clone());
-  }
-  for (const inst of createInstancedAsset(assets.crate, crateMats, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true })) {
-    group.add(inst);
-  }
-
-  const wagonMats: THREE.Matrix4[] = [];
-  for (const [x, z, ry] of [
-    [416.0, 1006.5, 0.55],
-    [388.5, 1033.5, -0.4],
-  ]) {
-    dummy.position.set(x, plateauY, z);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.setScalar(0.95);
-    dummy.updateMatrix();
-    wagonMats.push(dummy.matrix.clone());
-  }
-  for (const inst of createInstancedAsset(assets.wagon, wagonMats, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true })) {
-    group.add(inst);
-  }
-
-  // 7 Garrison Courtyard Shade Trees
+  // 7. 7 Garrison Courtyard Shade Trees & SE Livestock Pen
   const shadeTreeMats: THREE.Matrix4[] = [];
   for (const [tx, tz, sc, ry] of [
     [356.0, 995.5, 0.85, 0.3],
@@ -615,9 +616,11 @@ export function buildAshenfordFortress(
     group.add(inst);
   }
 
+  // Stables Livestock Pen: 2 Horses + 1 Donkey (Cow removed)
   for (const [aniGltf, ax, az, ry, sc] of [
-    [assets.cowGltf, 431.0, 1024.0, 0.7, 0.38] as const,
-    [assets.horseGltf, 438.0, 1024.5, -0.85, 0.40] as const,
+    [assets.horseGltf, 430.5, 1024.0, 0.65, 0.40] as const,
+    [assets.horseGltf, 438.5, 1024.5, -0.85, 0.38] as const,
+    [assets.donkeyGltf, 434.5, 1022.2, 2.25, 0.36] as const,
   ]) {
     const model = cloneSkinned(aniGltf.scene);
     prepareMatteMaterials(model, fogUniforms, { castShadow: false, receiveShadow: false });
