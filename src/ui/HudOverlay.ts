@@ -1,4 +1,4 @@
-import { EventBus, type FpsPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
+import { EventBus, type FacilityBadgeScreenItem, type FpsPayload, type LoadingProgressPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 
 const SUN_SVG =
@@ -41,6 +41,9 @@ export class HudOverlay {
   private provEl!: HTMLElement;
   private vpEl!: HTMLElement;
   private fpsEl!: HTMLElement;
+  private loadingEl!: HTMLElement;
+  private facilityLayerEl!: HTMLElement;
+  private facilityBadgeEls = new Map<string, HTMLElement>();
 
   private drawerEl!: HTMLElement;
   private drawerToggleBtn!: HTMLButtonElement;
@@ -74,11 +77,15 @@ export class HudOverlay {
     this.renderShell();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click ground or hold WASD to explore North · [N] Time · [T] Cart · [V] Audio', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) to explore · [N] Time · [T] Cart · [V] Audio', tone: 'amber' });
   }
 
   private renderShell(): void {
     this.root.innerHTML = `
+      <div class="facility-badges-layer" id="facility-badges-layer"></div>
+
+      <div class="hud-loading" id="hud-loading">Loading Expedition… 0%</div>
+
       <div class="hud-top-band">
         <div class="hud-companions collapsed" id="hud-companions">
           <div class="companions-bar">
@@ -109,12 +116,11 @@ export class HudOverlay {
           <span class="hud-stat"><strong id="hud-prov">4</strong>p</span>
           <span class="hud-div"></span>
           <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
-          <span class="hud-div"></span>
-          <span class="fps-chip" id="hud-fps">60 FPS</span>
         </div>
       </div>
 
       <div class="hud-bottom-band">
+        <span class="perf-pill" id="hud-fps">60 FPS</span>
         <div class="hud-toast" id="hud-toast"></div>
         <div class="dock-cluster">
           <button type="button" class="gfx-pill" id="btn-gfx" title="Toggle Graphics Preset (High / Low)">GFX: High</button>
@@ -153,6 +159,8 @@ export class HudOverlay {
     this.provEl = this.root.querySelector('#hud-prov')!;
     this.vpEl = this.root.querySelector('#hud-vp')!;
     this.fpsEl = this.root.querySelector('#hud-fps')!;
+    this.loadingEl = this.root.querySelector('#hud-loading')!;
+    this.facilityLayerEl = this.root.querySelector('#facility-badges-layer')!;
 
     this.drawerEl = this.root.querySelector('#hud-companions')!;
     this.drawerToggleBtn = this.root.querySelector('#btn-companions-toggle')!;
@@ -253,8 +261,40 @@ export class HudOverlay {
       EventBus.on('world:hover', (payload) => this.showHoverBadge(payload)),
       EventBus.on('world:leave', () => this.hideHoverBadge()),
       EventBus.on('perf:fps', (fps) => this.updateFps(fps)),
+      EventBus.on('loading:progress', (p) => this.updateLoading(p)),
+      EventBus.on('village:badges', (badges) => this.updateFacilityBadges(badges)),
       EventBus.on('toast:show', (toast) => this.showToast(toast))
     );
+  }
+
+  private updateLoading(p: LoadingProgressPayload): void {
+    if (p.done) {
+      this.loadingEl.classList.add('done');
+      return;
+    }
+    const pct = p.total > 0 ? Math.min(99, Math.round((p.loaded / p.total) * 100)) : 0;
+    this.loadingEl.textContent = `Loading Expedition… ${pct}%`;
+  }
+
+  private updateFacilityBadges(badges: FacilityBadgeScreenItem[]): void {
+    for (const b of badges) {
+      let el = this.facilityBadgeEls.get(b.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'facility-badge';
+        el.dataset.facilityId = b.id;
+        this.facilityLayerEl.appendChild(el);
+        this.facilityBadgeEls.set(b.id, el);
+      }
+      if (!b.visible) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+        continue;
+      }
+      if (el.textContent !== b.label) el.textContent = b.label;
+      el.style.display = 'block';
+      el.style.left = `${Math.round(b.screenX)}px`;
+      el.style.top = `${Math.round(b.screenY)}px`;
+    }
   }
 
   private sync(): void {
@@ -388,7 +428,7 @@ export class HudOverlay {
     const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
     const label = `${fps.medianFps} FPS${dc}${tris}`;
     if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
-    this.fpsEl.className = fps.medianFps < 50 ? 'fps-chip warn' : 'fps-chip';
+    this.fpsEl.className = fps.medianFps < 50 ? 'perf-pill warn' : 'perf-pill';
   }
 
   public destroy(): void {

@@ -22,6 +22,20 @@ export interface FpsPayload {
   shadowMapSize?: number;
 }
 
+export interface LoadingProgressPayload {
+  loaded: number;
+  total: number;
+  done: boolean;
+}
+
+export interface FacilityBadgeScreenItem {
+  id: 'blacksmith' | 'apothecary' | 'stables' | 'wall';
+  label: string;
+  screenX: number;
+  screenY: number;
+  visible: boolean;
+}
+
 export interface ToastPayload {
   text: string;
   tone?: 'info' | 'amber' | 'blight';
@@ -32,6 +46,8 @@ export interface EventMap {
   'world:hover': WorldHoverPayload;
   'world:leave': undefined;
   'perf:fps': FpsPayload;
+  'loading:progress': LoadingProgressPayload;
+  'village:badges': FacilityBadgeScreenItem[];
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;
   'gfx:changed': 'high' | 'low';

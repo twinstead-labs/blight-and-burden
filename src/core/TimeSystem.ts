@@ -47,13 +47,13 @@ export class TimeSystem {
     if (h >= 6.5 && h < 18.0) return 1.0;
     if (h >= 18.0 && h < 20.0) {
       const t = (h - 18.0) / 2.0;
-      return 1.0 - t * 0.35;
+      return 1.0 - t * 0.38;
     }
     if (h >= 5.0 && h < 6.5) {
       const t = (h - 5.0) / 1.5;
-      return 0.65 + t * 0.35;
+      return 0.62 + t * 0.38;
     }
-    return 0.65;
+    return 0.62;
   }
 
   /**

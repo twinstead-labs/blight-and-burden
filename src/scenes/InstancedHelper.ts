@@ -297,6 +297,7 @@ export interface InstancedAssetOptions {
   tintHex?: number;
   tintStrength?: number;
   frustumCulled?: boolean;
+  instanceColors?: readonly number[];
 }
 
 export function extractVertexColoredGeometry(
@@ -364,7 +365,8 @@ export function createInstancedAsset(
     receiveShadow = true,
     tintHex,
     tintStrength = 0.35,
-    frustumCulled = true,
+    frustumCulled = false,
+    instanceColors,
   } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
@@ -423,10 +425,16 @@ export function createInstancedAsset(
     applyFogOfWar(mat, fogUniforms);
 
     const inst = new THREE.InstancedMesh(mesh.geometry, mat, worldMatrices.length);
+    const colScratch = new THREE.Color(0xffffff);
     for (let i = 0; i < worldMatrices.length; i++) {
       combined.multiplyMatrices(worldMatrices[i], mesh.matrixWorld);
       inst.setMatrixAt(i, combined);
+      if (instanceColors) {
+        colScratch.setHex(instanceColors[i] ?? 0xffffff);
+        inst.setColorAt(i, colScratch);
+      }
     }
+    if (instanceColors && inst.instanceColor) inst.instanceColor.needsUpdate = true;
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
     inst.castShadow = castShadow;

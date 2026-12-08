@@ -3,10 +3,12 @@ import type { SpecialistId } from './specialists.ts';
 export type TransportTier = 'backpack' | 'mule' | 'cart';
 
 export const COST_UNIT_M = 20;
-export const BLIGHT_CORE_CONTAGION_M = 90;
-export const WATERSKIN_REFRESHED_M = 140;
+export const BLIGHT_CORE_CONTAGION_M = 110;
+export const WATERSKIN_REFRESHED_M = 180;
 export const SPORE_ROLL_INTERVAL_M = 25;
-export const BASE_MOVE_SPEED_MPS = 3.5;
+export const BASE_MOVE_SPEED_MPS = 6.8;
+export const SPRINT_SPEED_MULT = 1.35;
+export const SPRINT_STAM_MULT = 1.5;
 
 export type TerrainType =
   | 'village'
@@ -34,20 +36,20 @@ export interface TerrainMeta {
 }
 
 export const TERRAIN_CATALOG: Record<TerrainType, TerrainMeta> = {
-  village: { type: 'village', label: 'Ashenford Fortress', stamPer20M: 0, sustPer20M: 0, speedMult: 1.06, passable: true },
+  village: { type: 'village', label: 'Ashenford Garrison-Town', stamPer20M: 0, sustPer20M: 0, speedMult: 1.06, passable: true },
   gate: { type: 'gate', label: 'Ashenford North Gate', stamPer20M: 0, sustPer20M: 0, speedMult: 1.05, passable: true },
   wall: { type: 'wall', label: 'Mountain / Palisade', stamPer20M: 0, sustPer20M: 0, speedMult: 0, passable: false },
-  road: { type: 'road', label: 'Main Dirt Road', stamPer20M: 2.0, sustPer20M: 1.0, speedMult: 1.15, passable: true },
-  forest: { type: 'forest', label: 'Woodland', stamPer20M: 3.0, sustPer20M: 1.5, speedMult: 1.0, passable: true },
-  roots: { type: 'roots', label: 'Narrow Roots', stamPer20M: 2.4, sustPer20M: 1.2, speedMult: 0.9, passable: true },
-  mud: { type: 'mud', label: 'Mire / Mud', stamPer20M: 6.0, sustPer20M: 2.8, speedMult: 0.70, passable: true },
-  spore: { type: 'spore', label: 'Spore Fog', stamPer20M: 4.5, sustPer20M: 2.0, speedMult: 0.9, passable: true },
+  road: { type: 'road', label: 'Main Dirt Road', stamPer20M: 1.6, sustPer20M: 0.8, speedMult: 1.18, passable: true },
+  forest: { type: 'forest', label: 'Woodland', stamPer20M: 2.4, sustPer20M: 1.2, speedMult: 1.0, passable: true },
+  roots: { type: 'roots', label: 'Narrow Roots', stamPer20M: 2.0, sustPer20M: 1.0, speedMult: 0.9, passable: true },
+  mud: { type: 'mud', label: 'Mire / Mud', stamPer20M: 5.0, sustPer20M: 2.3, speedMult: 0.70, passable: true },
+  spore: { type: 'spore', label: 'Spore Fog', stamPer20M: 3.8, sustPer20M: 1.7, speedMult: 0.9, passable: true },
   river: { type: 'river', label: 'River', stamPer20M: 0, sustPer20M: 0, speedMult: 0, passable: false },
-  bridge: { type: 'bridge', label: 'Arched Bridge', stamPer20M: 3.0, sustPer20M: 1.5, speedMult: 1.0, passable: true },
-  salvage: { type: 'salvage', label: 'War Salvage', stamPer20M: 3.0, sustPer20M: 1.5, speedMult: 1.0, passable: true },
+  bridge: { type: 'bridge', label: 'Timber Bridge', stamPer20M: 2.4, sustPer20M: 1.2, speedMult: 1.0, passable: true },
+  salvage: { type: 'salvage', label: 'War Salvage', stamPer20M: 2.4, sustPer20M: 1.2, speedMult: 1.0, passable: true },
   waystation: { type: 'waystation', label: 'Waystation Sanctuary', stamPer20M: 0, sustPer20M: 0, speedMult: 1.04, passable: true },
-  poi: { type: 'poi', label: 'Landmark', stamPer20M: 2.0, sustPer20M: 1.0, speedMult: 1.0, passable: true },
-  crater: { type: 'crater', label: 'Boss Crater', stamPer20M: 4.5, sustPer20M: 2.0, speedMult: 0.9, passable: true },
+  poi: { type: 'poi', label: 'Landmark', stamPer20M: 1.6, sustPer20M: 0.8, speedMult: 1.0, passable: true },
+  crater: { type: 'crater', label: 'Boss Crater', stamPer20M: 3.8, sustPer20M: 1.7, speedMult: 0.9, passable: true },
 };
 
 export interface TerrainRateResult {
@@ -112,12 +114,12 @@ export function computeTerrainRates(
   let speedMult = meta.speedMult;
 
   if (terrain === 'roots' && hasScout) {
-    stamPer20M = 1.5;
-    sustPer20M = 1.0;
+    stamPer20M = 1.2;
+    sustPer20M = 0.8;
     speedMult = 1.0;
   } else if (terrain === 'mud' && transport === 'cart') {
-    stamPer20M = hasVanguard ? 7.0 : 9.5;
-    wheelPer20M = -3.5;
+    stamPer20M = hasVanguard ? 5.8 : 8.0;
+    wheelPer20M = -3.0;
     speedMult = hasVanguard ? 0.72 : 0.62;
   } else if (terrain === 'spore') {
     blightChancePer15M = hasCook ? 6 : 25;

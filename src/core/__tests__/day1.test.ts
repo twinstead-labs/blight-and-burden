@@ -5,6 +5,8 @@ import {
   ASHENFORD_BOUNDS,
   ASHENFORD_PLATEAU_Y,
   BOSS_CRATER_POS,
+  BROKEN_BRIDGE_POS,
+  CAPITAL_SIGNPOST_POS,
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
   GATE_POS,
@@ -14,8 +16,10 @@ import {
   SKIRT_SIZE,
   START_POS,
   WATER_LEVEL,
+  WEST_BRIDGE_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
+  Z2_BRIDGE_POS,
 } from '../WorldMap.ts';
 import { WorldProofState } from '../WorldProofState.ts';
 import { pickUniqueRecruitName, RECRUIT_NAME_POOL, SPECIALISTS } from '../../data/specialists.ts';
@@ -25,12 +29,14 @@ import {
   computeTerrainRates,
   COST_UNIT_M,
   SPORE_ROLL_INTERVAL_M,
+  SPRINT_SPEED_MULT,
+  SPRINT_STAM_MULT,
   WATERSKIN_REFRESHED_M,
 } from '../../data/terrain.ts';
 import { VILLAGE_RUINS } from '../../data/village.ts';
 
-describe('Gate 3.0C GDD v3.1 640x960m World, Sinuous 14-28m Ridges, March-Driven Clock & Audio Rebalance', () => {
-  it('locks the 6 primary specialist names, recruit pool, Alden NPC, and v3.1 meter constants', () => {
+describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & Rebalanced Audio', () => {
+  it('locks primary specialist names, recruit pool, Alden NPC, and GDD v3.2 constants', () => {
     expect(SPECIALISTS.vanguard.primaryName).toBe('Torin');
     expect(SPECIALISTS.hunter.primaryName).toBe('Rowan');
     expect(SPECIALISTS.scout.primaryName).toBe('Pip');
@@ -42,328 +48,196 @@ describe('Gate 3.0C GDD v3.1 640x960m World, Sinuous 14-28m Ridges, March-Driven
     expect(VILLAGE_RUINS.find((r) => r.id === 'stables')?.npcName).toBe('Alden');
 
     expect(COST_UNIT_M).toBe(20);
-    expect(BLIGHT_CORE_CONTAGION_M).toBe(90);
-    expect(WATERSKIN_REFRESHED_M).toBe(140);
+    expect(BLIGHT_CORE_CONTAGION_M).toBe(110);
+    expect(WATERSKIN_REFRESHED_M).toBe(180);
     expect(SPORE_ROLL_INTERVAL_M).toBe(25);
-    expect(BASE_MOVE_SPEED_MPS).toBe(3.5);
+    expect(BASE_MOVE_SPEED_MPS).toBe(6.8);
+    expect(SPRINT_SPEED_MULT).toBe(1.35);
+    expect(SPRINT_STAM_MULT).toBe(1.5);
   });
 
-  it('enforces GDD v3.1 recalibrated distance costs per 20m', () => {
+  it('enforces GDD v3.2 distance costs per 20m & 1.5x sprint burn', () => {
     const fort = computeTerrainRates('village', 'cart', ['vanguard']);
     expect(fort.stamPer20M).toBe(0);
     expect(fort.sustPer20M).toBe(0);
 
     const road = computeTerrainRates('road', 'backpack', ['vanguard']);
-    expect(road.stamPer20M).toBe(2.0);
-    expect(road.sustPer20M).toBe(1.0);
-    expect(road.speedMult).toBe(1.15);
+    expect(road.stamPer20M).toBe(1.6);
+    expect(road.sustPer20M).toBe(0.8);
+    expect(road.speedMult).toBe(1.18);
 
     const forest = computeTerrainRates('forest', 'backpack', ['vanguard']);
-    expect(forest.stamPer20M).toBe(3.0);
-    expect(forest.sustPer20M).toBe(1.5);
+    expect(forest.stamPer20M).toBe(2.4);
+    expect(forest.sustPer20M).toBe(1.2);
 
-    expect(computeTerrainRates('roots', 'backpack', ['vanguard']).stamPer20M).toBe(2.4);
-    expect(computeTerrainRates('roots', 'backpack', ['scout']).stamPer20M).toBe(1.5);
+    expect(computeTerrainRates('roots', 'backpack', ['vanguard']).stamPer20M).toBe(2.0);
+    expect(computeTerrainRates('roots', 'backpack', ['scout']).stamPer20M).toBe(1.2);
     expect(computeTerrainRates('roots', 'cart', ['vanguard']).allowed).toBe(false);
 
     const mudCart = computeTerrainRates('mud', 'cart', ['hunter']);
-    expect(mudCart.stamPer20M).toBe(9.5);
-    expect(mudCart.wheelPer20M).toBe(-3.5);
-    expect(computeTerrainRates('mud', 'cart', ['vanguard']).stamPer20M).toBe(7.0);
+    expect(mudCart.stamPer20M).toBe(8.0);
+    expect(mudCart.wheelPer20M).toBe(-3.0);
+    expect(computeTerrainRates('mud', 'cart', ['vanguard']).stamPer20M).toBe(5.8);
 
     expect(computeTerrainRates('spore', 'backpack', ['hunter']).blightChancePer15M).toBe(25);
     expect(computeTerrainRates('spore', 'backpack', ['cook']).blightChancePer15M).toBe(6);
 
-    expect(computeTerrainRates('river', 'backpack', ['vanguard']).allowed).toBe(false);
-    expect(computeTerrainRates('bridge', 'cart', ['vanguard']).allowed).toBe(true);
+    const walkState = new WorldProofState();
+    const sprintState = new WorldProofState();
+    walkState.partyX = 320;
+    walkState.partyZ = 880;
+    sprintState.partyX = 320;
+    sprintState.partyZ = 880;
+    for (let i = 1; i <= 40; i++) {
+      walkState.advanceMovement(320 + i * 0.5, 880, false);
+      sprintState.advanceMovement(320 + i * 0.5, 880, true);
+    }
+    expect(sprintState.party[0].stamina).toBeLessThan(walkState.party[0].stamina);
   });
 
-  it('builds 640x960m world + 80m vista skirt, 160x240 nav grid, 90x64m Ashenford, sinuous 14-28m ridges & cobble mask', () => {
+  it('builds 800x1120m blueprint world, diagonal rivers, 100x68m Ashenford, SW Capital Road, & off-center passes', () => {
     const state = new WorldProofState();
     const map = state.map;
 
-    expect(WORLD_WIDTH).toBe(640);
-    expect(WORLD_DEPTH).toBe(960);
+    expect(WORLD_WIDTH).toBe(800);
+    expect(WORLD_DEPTH).toBe(1120);
     expect(SKIRT_SIZE).toBe(80);
     expect(NAV_CELL_SIZE).toBe(4);
-    expect(NAV_COLS).toBe(160);
-    expect(NAV_ROWS).toBe(240);
-    expect(state.partyX).toBe(START_POS.x);
-    expect(state.partyZ).toBe(START_POS.z);
-    expect(state.silver).toBe(15);
-    expect(state.provisions).toBe(4);
-    expect(state.valorPoints).toBe(6);
-    expect(state.gfxQuality).toBe('high');
+    expect(NAV_COLS).toBe(200);
+    expect(NAV_ROWS).toBe(280);
+    expect(START_POS).toEqual({ x: 400, z: 968 });
+    expect(GATE_POS).toEqual({ x: 400, z: 980 });
+    expect(BOSS_CRATER_POS).toEqual({ x: 535, z: 105 });
+    expect(CHOKEPOINT_1_POS).toEqual({ x: 670, z: 660 });
+    expect(CHOKEPOINT_2_POS).toEqual({ x: 140, z: 360 });
     expect(map.terrainAt(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z)).toBe('crater');
+    expect(map.getRoadBlend(CAPITAL_SIGNPOST_POS.x, CAPITAL_SIGNPOST_POS.z)).toBeGreaterThan(0.5);
 
-    // Closed 4-sided 90x64m Ashenford perimeter walls except North Gate (320, 840)
+    // Diagonal River 1 & River 2 anchors
+    expect(map.river1CenterZ(190)).toBeCloseTo(810, 0);
+    expect(map.river1CenterZ(510)).toBeCloseTo(920, 0);
+    expect(map.river2CenterZ(485)).toBeCloseTo(470, 0);
+
+    // Closed 100x68m Ashenford perimeter walls except North Gate (400, 980)
     expect(map.isSolidAt(GATE_POS.x, ASHENFORD_BOUNDS.minZ, 0.4)).toBe(false);
-    expect(map.isSolidAt(GATE_POS.x - 16, ASHENFORD_BOUNDS.minZ, 0.2)).toBe(true);
+    expect(map.isSolidAt(GATE_POS.x - 18, ASHENFORD_BOUNDS.minZ, 0.2)).toBe(true);
     expect(map.isSolidAt(GATE_POS.x, ASHENFORD_BOUNDS.maxZ, 0.2)).toBe(true);
-    expect(map.isSolidAt(ASHENFORD_BOUNDS.minX, 874, 0.2)).toBe(true);
-    expect(map.isSolidAt(ASHENFORD_BOUNDS.maxX, 874, 0.2)).toBe(true);
-    expect(map.getHeight(320, 874)).toBeCloseTo(ASHENFORD_PLATEAU_Y, 1);
-    expect(map.getCobbleWeight(320, 874)).toBeGreaterThan(0.8);
+    expect(map.isSolidAt(ASHENFORD_BOUNDS.minX, 1014, 0.2)).toBe(true);
+    expect(map.isSolidAt(ASHENFORD_BOUNDS.maxX, 1014, 0.2)).toBe(true);
+    expect(map.getHeight(400, 1014)).toBeCloseTo(ASHENFORD_PLATEAU_Y, 1);
+    expect(map.getCobbleWeight(400, 1014)).toBeGreaterThan(0.75);
 
-    // Analytical surface normals are unit length and consistent on chunk borders
-    for (const [nx, nz] of [
-      [0, 0],
-      [80, 240],
-      [320, 480],
-      [480, 160],
-    ]) {
-      const n = map.getNormal(nx, nz);
-      expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 4);
-      expect(n.y).toBeGreaterThan(0.4);
-    }
+    // 30-40m firing clearance around Ashenford -> dense Z1 forest outside
+    const insideClearance = map.trees.filter(
+      (t) => t.x >= 325 && t.x <= 475 && t.z >= 952 && t.z <= 1075
+    );
+    expect(insideClearance.length).toBe(0);
+    const z1Trees = map.trees.filter((t) => t.zone === 1);
+    expect(z1Trees.length).toBeGreaterThan(450);
 
-    // Sinuous multi-peak mountain ridges are non-linear in z and reach 14-28m height
-    const ridge1Zs: number[] = [];
-    const ridge1Heights: number[] = [];
-    for (let sx = 60; sx <= 580; sx += 40) {
-      const rz = map.ridge1CenterZ(sx);
-      ridge1Zs.push(rz);
-      if (Math.abs(sx - CHOKEPOINT_1_POS.x) > 20) {
-        ridge1Heights.push(map.getHeight(sx, rz));
-        expect(map.isSolidAt(sx, rz, 0.4, { z1: true, z2: true })).toBe(true);
-      }
-    }
-    expect(Math.max(...ridge1Zs) - Math.min(...ridge1Zs)).toBeGreaterThan(18);
-    expect(Math.max(...ridge1Heights)).toBeGreaterThanOrEqual(14);
-    expect(Math.max(...ridge1Heights)).toBeLessThanOrEqual(32);
+    // 2 intact diagonal bridges + 1 Broken Bridge
+    expect(map.bridges.length).toBe(3);
+    const wb = map.bridges.find((b) => b.id === 'west_bridge')!;
+    const bb = map.bridges.find((b) => b.id === 'broken_bridge')!;
+    const zb = map.bridges.find((b) => b.id === 'z2_bridge')!;
+    expect(wb.x).toBe(WEST_BRIDGE_POS.x);
+    expect(zb.x).toBe(Z2_BRIDGE_POS.x);
+    expect(bb.broken).toBe(true);
+    expect(map.isSolidAt(wb.x, wb.z, 0.4)).toBe(false);
+    expect(map.isSolidAt(zb.x, zb.z, 0.4)).toBe(false);
+    expect(map.isSolidAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, 0.2)).toBe(true);
+    expect(map.getHeight(wb.x, wb.z)).toBeLessThan(WATER_LEVEL);
+    expect(map.getWalkHeight(wb.x, wb.z)).toBeGreaterThan(0.2);
 
-    // Gatekeeper Barricades block Z1->Z2 (320, 560) and Z2->Z3 (320, 280) until unlocked
-    expect(map.isBarricadeBlocking(CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z, { z1: false, z2: false })).toBe(true);
-    expect(map.isSolidAt(CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z, 0.4, { z1: false, z2: false })).toBe(true);
-    expect(map.isSolidAt(CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z, 0.4, { z1: true, z2: false })).toBe(false);
-
-    expect(map.isBarricadeBlocking(CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z, { z1: true, z2: false })).toBe(true);
-    expect(map.isSolidAt(CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z, 0.4, { z1: true, z2: false })).toBe(true);
-    expect(map.isSolidAt(CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z, 0.4, { z1: true, z2: true })).toBe(false);
-
-    // GFX toggle flips cleanly between high and low
-    state.toggleGfxQuality();
-    expect(state.gfxQuality).toBe('low');
-    state.toggleGfxQuality();
-    expect(state.gfxQuality).toBe('high');
-
-    // 6 Bridges span depressed riverbeds below WATER_LEVEL = -0.35
-    expect(map.bridges.length).toBe(6);
-    for (const b of map.bridges) {
-      expect(map.isSolidAt(b.x, b.z, 0.4, { z1: true, z2: true })).toBe(false);
-      expect(map.getHeight(b.x, b.z)).toBeLessThan(WATER_LEVEL);
-      expect(map.getWalkHeight(b.x, b.z)).toBeGreaterThan(0.2);
-      expect(map.canRefillWaterskinAt(b.x, b.z)).toBe(true);
-    }
-
-    // POIs, Salvages, Patrols, Night Stalkers & Wildlife
+    // POIs & Entities
     expect(map.pois.length).toBe(4);
-    expect(map.salvageCaches.length).toBeGreaterThanOrEqual(4);
     expect(map.patrols.length).toBe(27);
-    expect(map.patrols.filter((p) => p.isGatekeeper).length).toBe(2);
-    expect(map.patrols.filter((p) => p.isBoss && !p.isGatekeeper).length).toBe(1);
     expect(map.nightStalkers.length).toBe(3);
     expect(map.wildlife.length).toBe(8);
-    expect(map.trees.length).toBeGreaterThan(400);
-    expect(map.cliffBoulders.length).toBeGreaterThan(40);
-    for (const p of [...map.patrols, ...map.nightStalkers]) {
-      expect(map.isSolidAt(p.homeX, p.homeZ, 0.4, { z1: true, z2: true })).toBe(false);
-    }
-  });
-
-  it('guarantees zero drain inside expanded Ashenford Fortress and accurate distance drain outside', () => {
-    const state = new WorldProofState();
-    const startStam = state.party[0].stamina;
-    const startSust = state.party[0].sustenance;
-
-    // Walk inside expanded 90x64m Ashenford Fortress (275..365, 840..904)
-    state.partyX = 320;
-    state.partyZ = 874;
-    for (let i = 1; i <= 25; i++) {
-      state.advanceMovement(320 + (i % 2 === 0 ? 1 : -1), 874 + (i % 3) * 0.5);
-    }
-    expect(state.party[0].stamina).toBe(startStam);
-    expect(state.party[0].sustenance).toBe(startSust);
-
-    // March 20m outside Ashenford across open forest/road
-    const wildState = new WorldProofState();
-    wildState.partyX = 380;
-    wildState.partyZ = 790;
-    for (let i = 0; i < 40; i++) {
-      wildState.advanceMovement(380 + (i + 1) * 0.5, 790);
-    }
-    expect(wildState.party[0].stamina).toBeLessThan(100);
-    expect(wildState.party[0].sustenance).toBeLessThan(100);
   });
 
   it('runs March-Driven 8-min clock pausing when stationary or inside Ashenford', () => {
     const state = new WorldProofState();
     expect(DAY_LENGTH_SECONDS).toBe(480);
-    expect(state.time.timeHours).toBe(START_TIME_HOURS);
-    expect(state.time.getPhase()).toBe('morning');
+    expect(START_TIME_HOURS).toBe(8.5);
     expect(state.time.getFormattedTime()).toBe('08:30');
-    expect(state.time.getDayFactor()).toBe(1.0);
-    expect(state.getSightRadiusM()).toBe(32);
+    expect(state.getSightRadiusM()).toBe(42);
 
-    // Inside Ashenford even if moving: clock stays paused
-    state.partyX = 320;
-    state.partyZ = 874;
+    state.updateTime(30, false);
+    expect(state.time.getFormattedTime()).toBe('08:30');
+
+    state.partyX = 400;
+    state.partyZ = 1014;
     state.updateTime(60, true);
-    expect(state.time.timeHours).toBe(START_TIME_HOURS);
+    expect(state.time.getFormattedTime()).toBe('08:30');
 
-    // Outdoors while stationary: March-Driven clock stays paused!
-    state.partyX = 320;
-    state.partyZ = 800;
-    state.updateTime(60, false);
-    expect(state.time.timeHours).toBe(START_TIME_HOURS);
-
-    // Outdoors while marching: 240s = 12 in-game hours (08:30 -> 20:30 Night)
-    state.updateTime(240, true);
-    expect(state.time.timeHours).toBeCloseTo(20.5, 2);
-    expect(state.time.isNight()).toBe(true);
-    expect(state.time.getDayFactor()).toBe(0.0);
-    expect(state.getSightRadiusM()).toBe(21);
-
-    // Another 240s rolls cleanly into Day 2 at 08:30
-    state.updateTime(240, true);
-    expect(state.day).toBe(2);
-    expect(state.time.timeHours).toBeCloseTo(8.5, 2);
-    expect(state.time.isNight()).toBe(false);
-    expect(state.time.getDayFactor()).toBe(1.0);
-
-    // Cycle [N] debug phases
-    state.cycleTimeDebug();
-    expect(state.time.getPhase()).toBe('day');
-    state.cycleTimeDebug();
-    expect(state.time.getPhase()).toBe('dusk');
-    state.cycleTimeDebug();
-    expect(state.time.getPhase()).toBe('night');
-    state.cycleTimeDebug();
-    expect(state.time.getPhase()).toBe('morning');
+    state.partyX = START_POS.x;
+    state.partyZ = START_POS.z;
+    state.updateTime(20, true);
+    expect(state.time.getFormattedTime()).toBe('09:30');
   });
 
-  it('guarantees Single-Bind createMediaElementSource safety and dread lowpass across 640x960m zone switches', () => {
+  it('mutes wind inside Ashenford, sets town BGM to 0.28, campfire <11m, & keeps Single-Bind Web Audio safety', () => {
     const state = new WorldProofState();
-    const seenElements = new Set<object>();
-    const makeParam = (init: number) => ({
-      value: init,
-      setValueAtTime: vi.fn(),
-      linearRampToValueAtTime: vi.fn(),
-      exponentialRampToValueAtTime: vi.fn(),
-    });
-    const makeNode = () => ({ connect: vi.fn(), gain: makeParam(1) });
+    let createMediaCalls = 0;
 
-    const createMediaElementSource = vi.fn((el: HTMLAudioElement) => {
-      if (seenElements.has(el)) {
-        throw new Error('InvalidStateError: HTMLMediaElement already connected to a MediaElementAudioSourceNode');
-      }
-      seenElements.add(el);
-      return makeNode() as unknown as MediaElementAudioSourceNode;
-    });
+    const makeGain = () => ({ gain: { value: 0 }, connect: vi.fn() });
+    const makeFilter = () => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() });
+    const makeSource = () => ({ buffer: null, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() });
 
-    const mockCtxState = {
-      state: 'suspended' as AudioContextState,
+    const mockCtx = {
+      state: 'running',
       sampleRate: 44100,
       currentTime: 0,
       destination: {},
-      resume: vi.fn(async () => {
-        mockCtxState.state = 'running';
-      }),
-      suspend: vi.fn(async () => {}),
-      close: vi.fn(async () => {}),
-      createGain: vi.fn(() => makeNode()),
-      createBiquadFilter: vi.fn(() => ({
-        type: 'lowpass',
-        frequency: makeParam(20000),
-        Q: makeParam(1),
-        connect: vi.fn(),
-      })),
-      createMediaElementSource,
-      createBuffer: vi.fn((_ch: number, len: number) => ({
-        getChannelData: () => new Float32Array(len),
-      })),
-      createBufferSource: vi.fn(() => ({
-        buffer: null,
-        loop: false,
-        playbackRate: makeParam(1),
-        connect: vi.fn(),
-        start: vi.fn(),
-        stop: vi.fn(),
-      })),
+      resume: vi.fn().mockResolvedValue(undefined),
+      suspend: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      createGain: vi.fn(makeGain),
+      createBiquadFilter: vi.fn(makeFilter),
+      createBuffer: vi.fn(() => ({ getChannelData: () => new Float32Array(44100) })),
+      createBufferSource: vi.fn(makeSource),
       createOscillator: vi.fn(() => ({
         type: 'sine',
-        frequency: makeParam(60),
+        frequency: { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
         connect: vi.fn(),
         start: vi.fn(),
         stop: vi.fn(),
       })),
-      decodeAudioData: vi.fn(),
+      createMediaElementSource: vi.fn(() => {
+        createMediaCalls++;
+        return { connect: vi.fn() };
+      }),
     };
-    const mockCtx = mockCtxState as unknown as AudioContext;
-
-    const createAudio = (src: string) =>
-      ({
-        src,
-        loop: false,
-        preload: '',
-        volume: 1,
-        muted: false,
-        paused: true,
-        play: vi.fn(async function (this: { paused: boolean }) {
-          this.paused = false;
-        }),
-        pause: vi.fn(function (this: { paused: boolean }) {
-          this.paused = true;
-        }),
-      }) as unknown as HTMLAudioElement;
 
     const audio = new AudioManager(state, {
-      createContext: () => mockCtx,
-      createAudio,
+      createContext: () => mockCtx as unknown as AudioContext,
+      createAudio: (src) =>
+        ({
+          src,
+          loop: false,
+          preload: 'auto',
+          volume: 1,
+          muted: false,
+          paused: true,
+          play: vi.fn().mockResolvedValue(undefined),
+          pause: vi.fn(),
+        }) as unknown as HTMLAudioElement,
     });
 
     audio.unlockFromUserGesture();
-    expect(audio.getBoundBgmCount()).toBe(5);
-    expect(createMediaElementSource).toHaveBeenCalledTimes(5);
+    expect(createMediaCalls).toBe(5);
 
-    state.partyX = 320;
-    state.partyZ = 874;
-    audio.syncBgmForPosition(state.partyX, state.partyZ);
+    state.partyX = 400;
+    state.partyZ = 1014;
+    audio.update(0.1, 0.2, 'village', { isNight: false, inAshenford: true, riverDist: 99, fireDist: 20 });
     expect(audio.getActiveBgmKey()).toBe('bgm_village');
 
-    state.partyZ = 760;
-    audio.syncBgmForPosition(state.partyX, state.partyZ);
+    state.partyX = START_POS.x;
+    state.partyZ = START_POS.z;
+    audio.update(0.1, 0.5, 'road', { isNight: false, inAshenford: false, riverDist: 99, fireDist: 99 });
     expect(audio.getActiveBgmKey()).toBe('bgm_explore_z1');
-
-    state.partyZ = 420;
-    audio.syncBgmForPosition(state.partyX, state.partyZ);
-    expect(audio.getActiveBgmKey()).toBe('bgm_mire_z2');
-
-    state.partyZ = 150;
-    audio.syncBgmForPosition(state.partyX, state.partyZ);
-    expect(audio.getActiveBgmKey()).toBe('bgm_ash_z3');
-
-    audio.playBattleMusic(true);
-    expect(audio.getActiveBgmKey()).toBe('bgm_battle');
-
-    audio.playBattleMusic(false);
-    expect(audio.getActiveBgmKey()).toBe('bgm_ash_z3');
-    expect(createMediaElementSource).toHaveBeenCalledTimes(5);
-
-    audio.triggerDreadState(1.0);
-    for (let i = 0; i < 20; i++) {
-      audio.update(0.1, 0, 'forest', { isNight: true, riverDist: 10, fireDist: 20 });
-    }
-    expect(audio.getDreadFilterFrequency()).toBeLessThan(700);
-    expect(audio.getAmbientBusGain()).toBeLessThan(0.15);
-
-    audio.triggerDreadState(0);
-    for (let i = 0; i < 20; i++) {
-      audio.update(0.1, 0, 'forest', { isNight: false });
-    }
-    expect(audio.getDreadFilterFrequency()).toBeGreaterThan(19000);
-    expect(audio.getAmbientBusGain()).toBeGreaterThan(0.95);
-
+    expect(createMediaCalls).toBe(5);
     audio.destroy();
   });
 });

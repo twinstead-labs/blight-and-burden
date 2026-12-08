@@ -16,6 +16,7 @@ const ALL_BGM_KEYS: readonly BgmKey[] = [
 
 export interface AudioEnvParams {
   isNight?: boolean;
+  inAshenford?: boolean;
   riverDist?: number;
   fireDist?: number;
 }
@@ -295,9 +296,9 @@ export class AudioManager {
       return gain;
     };
 
-    // 1. Daytime ambient wind (audible 0.19)
-    this.dayWindGain = makeNoiseLayer('bandpass', 380, 0.7, 0.18);
-    // 2. Night wind + quiet low eerie drone (audible 0.21 at Night)
+    // 1. Daytime ambient wind (-30%: 0.13 in wild, 0 in town)
+    this.dayWindGain = makeNoiseLayer('bandpass', 380, 0.7, 0.0);
+    // 2. Night wind + quiet low eerie drone (-30%: 0.14 in wild Night, 0 in town)
     this.nightWindGain = makeNoiseLayer('bandpass', 210, 1.1, 0.0);
     if (typeof ctx.createOscillator === 'function') {
       const droneOsc = ctx.createOscillator();
@@ -374,7 +375,8 @@ export class AudioManager {
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
-      this.bgmTargets.set(k, k === target && !this.state.muted ? 0.42 : 0);
+      const vol = k === 'bgm_village' ? 0.28 : 0.42;
+      this.bgmTargets.set(k, k === target && !this.state.muted ? vol : 0);
     }
 
     if (this.state.muted) return;
@@ -490,14 +492,15 @@ export class AudioManager {
 
     // Update procedural ambient layers
     const isNight = Boolean(env.isNight);
+    const inAshenford = Boolean(env.inAshenford);
     const riverDist = env.riverDist ?? 99;
     const fireDist = env.fireDist ?? 99;
     if (this.dayWindGain) {
-      const targetDay = isNight ? 0.05 : 0.19;
+      const targetDay = inAshenford ? 0 : isNight ? 0.035 : 0.13;
       this.dayWindGain.gain.value += (targetDay - this.dayWindGain.gain.value) * Math.min(1, clampedDt * 2.5);
     }
     if (this.nightWindGain) {
-      const targetNight = isNight ? 0.21 : 0.0;
+      const targetNight = inAshenford || !isNight ? 0 : 0.14;
       this.nightWindGain.gain.value += (targetNight - this.nightWindGain.gain.value) * Math.min(1, clampedDt * 2.5);
     }
     if (this.riverGain) {
@@ -506,9 +509,11 @@ export class AudioManager {
       this.riverGain.gain.value += (targetRiver - this.riverGain.gain.value) * Math.min(1, clampedDt * 4.0);
     }
     if (this.fireGain) {
-      const fireFactor = Math.max(0, 1 - fireDist / 26);
-      const crackleJitter = fireFactor > 0 ? 0.7 + Math.random() * 0.6 : 0;
-      const targetFire = fireFactor * 0.26 * crackleJitter;
+      // Campfire crackle: -50% peak (~0.12) & 11m radius with quadratic falloff
+      const linFire = Math.max(0, 1 - fireDist / 11);
+      const fireFactor = linFire * linFire;
+      const crackleJitter = fireFactor > 0 ? 0.75 + Math.random() * 0.5 : 0;
+      const targetFire = fireFactor * 0.12 * crackleJitter;
       this.fireGain.gain.value += (targetFire - this.fireGain.gain.value) * Math.min(1, clampedDt * 8.0);
     }
 

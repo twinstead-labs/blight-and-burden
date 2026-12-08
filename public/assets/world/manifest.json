@@ -1,0 +1,596 @@
+{
+  "version": "3.0D",
+  "converter": "FBX2glTF",
+  "bonePrefix": "mixamorig",
+  "generatedAt": "2026-12-08T09:22:04.927Z",
+  "budgetBytes": 115343360,
+  "breakdownBytes": {
+    "characters": 7747392,
+    "animations": 923916,
+    "village": 8720612,
+    "nature": 2062816,
+    "npcs": 1193936,
+    "animals": 642372,
+    "textures": 3375364
+  },
+  "characters": [
+    {
+      "id": "torin_paladin",
+      "role": "crew",
+      "path": "characters/torin_paladin.glb",
+      "targetHeightM": 1.84,
+      "tris": 6514,
+      "bytes": 366028
+    },
+    {
+      "id": "rowan_erika",
+      "role": "crew",
+      "path": "characters/rowan_erika.glb",
+      "targetHeightM": 1.76,
+      "tris": 6540,
+      "bytes": 725008
+    },
+    {
+      "id": "pip_heraklios",
+      "role": "crew",
+      "path": "characters/pip_heraklios.glb",
+      "targetHeightM": 1.78,
+      "tris": 6506,
+      "bytes": 541520
+    },
+    {
+      "id": "bramwell_brute",
+      "role": "crew",
+      "path": "characters/bramwell_brute.glb",
+      "targetHeightM": 1.92,
+      "tris": 9169,
+      "bytes": 1234700
+    },
+    {
+      "id": "tamsin_dreyar",
+      "role": "crew",
+      "path": "characters/tamsin_dreyar.glb",
+      "targetHeightM": 1.8,
+      "tris": 6498,
+      "bytes": 325748
+    },
+    {
+      "id": "oona_arissa",
+      "role": "crew",
+      "path": "characters/oona_arissa.glb",
+      "targetHeightM": 1.76,
+      "tris": 6496,
+      "bytes": 391164
+    },
+    {
+      "id": "boss_maw",
+      "role": "boss",
+      "path": "characters/boss_maw.glb",
+      "targetHeightM": 2.55,
+      "tris": 6500,
+      "bytes": 435380
+    },
+    {
+      "id": "boss_warrok",
+      "role": "boss",
+      "path": "characters/boss_warrok.glb",
+      "targetHeightM": 2.65,
+      "tris": 6500,
+      "bytes": 328020
+    },
+    {
+      "id": "boss_mutant",
+      "role": "boss",
+      "path": "characters/boss_mutant.glb",
+      "targetHeightM": 2.75,
+      "tris": 11267,
+      "bytes": 1193596
+    },
+    {
+      "id": "guard_castle",
+      "role": "guard",
+      "path": "characters/guard_castle.glb",
+      "targetHeightM": 1.82,
+      "tris": 3499,
+      "bytes": 144368
+    },
+    {
+      "id": "mob_brady",
+      "role": "mob",
+      "path": "characters/mob_brady.glb",
+      "targetHeightM": 1.82,
+      "tris": 4065,
+      "bytes": 447164
+    },
+    {
+      "id": "mob_drake",
+      "role": "mob",
+      "path": "characters/mob_drake.glb",
+      "targetHeightM": 1.84,
+      "tris": 3498,
+      "bytes": 202692
+    },
+    {
+      "id": "mob_maynard",
+      "role": "mob",
+      "path": "characters/mob_maynard.glb",
+      "targetHeightM": 1.8,
+      "tris": 3498,
+      "bytes": 238760
+    },
+    {
+      "id": "mob_parasite",
+      "role": "mob",
+      "path": "characters/mob_parasite.glb",
+      "targetHeightM": 1.82,
+      "tris": 3527,
+      "bytes": 248488
+    },
+    {
+      "id": "mob_romero",
+      "role": "mob",
+      "path": "characters/mob_romero.glb",
+      "targetHeightM": 1.82,
+      "tris": 3466,
+      "bytes": 257896
+    },
+    {
+      "id": "mob_skeletonzombie",
+      "role": "mob",
+      "path": "characters/mob_skeletonzombie.glb",
+      "targetHeightM": 1.82,
+      "tris": 3499,
+      "bytes": 194708
+    },
+    {
+      "id": "mob_warzombie",
+      "role": "mob",
+      "path": "characters/mob_warzombie.glb",
+      "targetHeightM": 1.85,
+      "tris": 3499,
+      "bytes": 178960
+    },
+    {
+      "id": "mob_zombiegirl",
+      "role": "mob",
+      "path": "characters/mob_zombiegirl.glb",
+      "targetHeightM": 1.74,
+      "tris": 3537,
+      "bytes": 293192
+    }
+  ],
+  "animations": {
+    "path": "animations/mixamo_clips.glb",
+    "bytes": 923916,
+    "clips": [
+      "idle_1",
+      "attack_bow",
+      "attack_melee",
+      "attack_melee_combo",
+      "attack_melee_inward_slash",
+      "cast_skill",
+      "cast_skill_spell",
+      "death",
+      "death_dying",
+      "death_left",
+      "death_right",
+      "disarm_bow",
+      "hit_react_large_form_back",
+      "hit_react_large_form_front",
+      "hit_react_large_form_left",
+      "hit_react_large_form_right",
+      "hit_react_small_form_front",
+      "hit_react_small_form_right",
+      "idle",
+      "idle_examine",
+      "idle_ready",
+      "idle_warior",
+      "mob_death",
+      "mob_punch",
+      "mob_roaring",
+      "mob_swiping_attack",
+      "run",
+      "walk"
+    ]
+  },
+  "village": [
+    {
+      "file": "Wall_Plaster_Straight.glb",
+      "tris": 86,
+      "bytes": 288456,
+      "path": "village/Wall_Plaster_Straight.glb"
+    },
+    {
+      "file": "Wall_Plaster_Door_Round.glb",
+      "tris": 137,
+      "bytes": 422844,
+      "path": "village/Wall_Plaster_Door_Round.glb"
+    },
+    {
+      "file": "Wall_Plaster_Window_Wide_Flat.glb",
+      "tris": 96,
+      "bytes": 440804,
+      "path": "village/Wall_Plaster_Window_Wide_Flat.glb"
+    },
+    {
+      "file": "Wall_Plaster_WoodGrid.glb",
+      "tris": 248,
+      "bytes": 291460,
+      "path": "village/Wall_Plaster_WoodGrid.glb"
+    },
+    {
+      "file": "Wall_UnevenBrick_Straight.glb",
+      "tris": 56,
+      "bytes": 444328,
+      "path": "village/Wall_UnevenBrick_Straight.glb"
+    },
+    {
+      "file": "Wall_UnevenBrick_Door_Round.glb",
+      "tris": 136,
+      "bytes": 445096,
+      "path": "village/Wall_UnevenBrick_Door_Round.glb"
+    },
+    {
+      "file": "Wall_UnevenBrick_Window_Wide_Round.glb",
+      "tris": 116,
+      "bytes": 444952,
+      "path": "village/Wall_UnevenBrick_Window_Wide_Round.glb"
+    },
+    {
+      "file": "Wall_Arch.glb",
+      "tris": 196,
+      "bytes": 207668,
+      "path": "village/Wall_Arch.glb"
+    },
+    {
+      "file": "Corner_Exterior_Brick.glb",
+      "tris": 3102,
+      "bytes": 174240,
+      "path": "village/Corner_Exterior_Brick.glb"
+    },
+    {
+      "file": "Corner_Exterior_Wood.glb",
+      "tris": 12,
+      "bytes": 204936,
+      "path": "village/Corner_Exterior_Wood.glb"
+    },
+    {
+      "file": "Roof_RoundTiles_4x4.glb",
+      "tris": 1996,
+      "bytes": 330920,
+      "path": "village/Roof_RoundTiles_4x4.glb"
+    },
+    {
+      "file": "Roof_RoundTiles_4x6.glb",
+      "tris": 2520,
+      "bytes": 337112,
+      "path": "village/Roof_RoundTiles_4x6.glb"
+    },
+    {
+      "file": "Roof_RoundTiles_6x6.glb",
+      "tris": 3244,
+      "bytes": 349008,
+      "path": "village/Roof_RoundTiles_6x6.glb"
+    },
+    {
+      "file": "Roof_RoundTiles_6x8.glb",
+      "tris": 3796,
+      "bytes": 353812,
+      "path": "village/Roof_RoundTiles_6x8.glb"
+    },
+    {
+      "file": "Roof_Tower_RoundTiles.glb",
+      "tris": 3996,
+      "bytes": 574132,
+      "path": "village/Roof_Tower_RoundTiles.glb"
+    },
+    {
+      "file": "Roof_Front_Brick4.glb",
+      "tris": 252,
+      "bytes": 291516,
+      "path": "village/Roof_Front_Brick4.glb"
+    },
+    {
+      "file": "Roof_Log.glb",
+      "tris": 164,
+      "bytes": 207416,
+      "path": "village/Roof_Log.glb"
+    },
+    {
+      "file": "Overhang_Roof_Plaster.glb",
+      "tris": 38,
+      "bytes": 287620,
+      "path": "village/Overhang_Roof_Plaster.glb"
+    },
+    {
+      "file": "Overhang_Roof_UnevenBricks.glb",
+      "tris": 38,
+      "bytes": 362548,
+      "path": "village/Overhang_Roof_UnevenBricks.glb"
+    },
+    {
+      "file": "Floor_UnevenBrick.glb",
+      "tris": 4,
+      "bytes": 157784,
+      "path": "village/Floor_UnevenBrick.glb"
+    },
+    {
+      "file": "Stairs_Exterior_Straight.glb",
+      "tris": 62,
+      "bytes": 289408,
+      "path": "village/Stairs_Exterior_Straight.glb"
+    },
+    {
+      "file": "Prop_Chimney.glb",
+      "tris": 618,
+      "bytes": 296432,
+      "path": "village/Prop_Chimney.glb"
+    },
+    {
+      "file": "Prop_Crate.glb",
+      "tris": 230,
+      "bytes": 209476,
+      "path": "village/Prop_Crate.glb"
+    },
+    {
+      "file": "Prop_Wagon.glb",
+      "tris": 1672,
+      "bytes": 237148,
+      "path": "village/Prop_Wagon.glb"
+    },
+    {
+      "file": "Prop_WoodenFence_Single.glb",
+      "tris": 40,
+      "bytes": 205568,
+      "path": "village/Prop_WoodenFence_Single.glb"
+    },
+    {
+      "file": "Prop_MetalFence_Simple.glb",
+      "tris": 2744,
+      "bytes": 114368,
+      "path": "village/Prop_MetalFence_Simple.glb"
+    },
+    {
+      "file": "Prop_Support.glb",
+      "tris": 16,
+      "bytes": 205052,
+      "path": "village/Prop_Support.glb"
+    },
+    {
+      "file": "Prop_Brick1.glb",
+      "tris": 108,
+      "bytes": 136520,
+      "path": "village/Prop_Brick1.glb"
+    },
+    {
+      "file": "Prop_Brick2.glb",
+      "tris": 94,
+      "bytes": 136412,
+      "path": "village/Prop_Brick2.glb"
+    },
+    {
+      "file": "Prop_Brick3.glb",
+      "tris": 126,
+      "bytes": 136776,
+      "path": "village/Prop_Brick3.glb"
+    },
+    {
+      "file": "Prop_Brick4.glb",
+      "tris": 126,
+      "bytes": 136800,
+      "path": "village/Prop_Brick4.glb"
+    }
+  ],
+  "nature": [
+    {
+      "file": "Pine_1.glb",
+      "tris": 1568,
+      "bytes": 184288,
+      "path": "nature/Pine_1.glb"
+    },
+    {
+      "file": "Pine_2.glb",
+      "tris": 1549,
+      "bytes": 183204,
+      "path": "nature/Pine_2.glb"
+    },
+    {
+      "file": "CommonTree_1.glb",
+      "tris": 1498,
+      "bytes": 229196,
+      "path": "nature/CommonTree_1.glb"
+    },
+    {
+      "file": "CommonTree_2.glb",
+      "tris": 1497,
+      "bytes": 231420,
+      "path": "nature/CommonTree_2.glb"
+    },
+    {
+      "file": "TwistedTree_1.glb",
+      "tris": 1499,
+      "bytes": 232256,
+      "path": "nature/TwistedTree_1.glb"
+    },
+    {
+      "file": "TwistedTree_2.glb",
+      "tris": 1498,
+      "bytes": 231996,
+      "path": "nature/TwistedTree_2.glb"
+    },
+    {
+      "file": "DeadTree_1.glb",
+      "tris": 1547,
+      "bytes": 195920,
+      "path": "nature/DeadTree_1.glb"
+    },
+    {
+      "file": "DeadTree_2.glb",
+      "tris": 1548,
+      "bytes": 195912,
+      "path": "nature/DeadTree_2.glb"
+    },
+    {
+      "file": "Rock_Medium_1.glb",
+      "tris": 342,
+      "bytes": 65428,
+      "path": "nature/Rock_Medium_1.glb"
+    },
+    {
+      "file": "Rock_Medium_2.glb",
+      "tris": 244,
+      "bytes": 63832,
+      "path": "nature/Rock_Medium_2.glb"
+    },
+    {
+      "file": "Rock_Medium_3.glb",
+      "tris": 522,
+      "bytes": 68408,
+      "path": "nature/Rock_Medium_3.glb"
+    },
+    {
+      "file": "Bush_Common.glb",
+      "tris": 900,
+      "bytes": 64268,
+      "path": "nature/Bush_Common.glb"
+    },
+    {
+      "file": "Mushroom_Common.glb",
+      "tris": 650,
+      "bytes": 108484,
+      "path": "nature/Mushroom_Common.glb"
+    },
+    {
+      "file": "Grass_Common_Tall.glb",
+      "tris": 326,
+      "bytes": 8204,
+      "path": "nature/Grass_Common_Tall.glb"
+    }
+  ],
+  "npcs": [
+    {
+      "file": "Female_Peasant.glb",
+      "tris": 4195,
+      "bytes": 168832,
+      "path": "npcs/Female_Peasant.glb"
+    },
+    {
+      "file": "Female_Ranger.glb",
+      "tris": 6355,
+      "bytes": 326504,
+      "path": "npcs/Female_Ranger.glb"
+    },
+    {
+      "file": "Male_Peasant.glb",
+      "tris": 4195,
+      "bytes": 200896,
+      "path": "npcs/Male_Peasant.glb"
+    },
+    {
+      "file": "Male_Ranger.glb",
+      "tris": 6288,
+      "bytes": 322140,
+      "path": "npcs/Male_Ranger.glb"
+    }
+  ],
+  "quaterniusAnims": {
+    "file": "quaternius_anims.glb",
+    "bytes": 175564,
+    "clipNames": [
+      "Idle_Loop",
+      "Idle_Talking_Loop",
+      "Interact",
+      "Walk_Loop"
+    ]
+  },
+  "animals": [
+    {
+      "file": "Donkey.glb",
+      "tris": 1990,
+      "bytes": 113928,
+      "path": "animals/Donkey.glb"
+    },
+    {
+      "file": "Wolf.glb",
+      "tris": 1934,
+      "bytes": 105588,
+      "path": "animals/Wolf.glb"
+    },
+    {
+      "file": "Stag.glb",
+      "tris": 3637,
+      "bytes": 126044,
+      "path": "animals/Stag.glb"
+    },
+    {
+      "file": "Fox.glb",
+      "tris": 1834,
+      "bytes": 103488,
+      "path": "animals/Fox.glb"
+    },
+    {
+      "file": "Cow.glb",
+      "tris": 2440,
+      "bytes": 95368,
+      "path": "animals/Cow.glb"
+    },
+    {
+      "file": "Horse.glb",
+      "tris": 2168,
+      "bytes": 97956,
+      "path": "animals/Horse.glb"
+    }
+  ],
+  "textures": [
+    {
+      "id": "forest_soil",
+      "albedo": "textures/forest_soil_albedo.webp",
+      "roughness": "textures/forest_soil_roughness.webp",
+      "normal": "textures/forest_soil_nor.webp",
+      "bytes": 789274
+    },
+    {
+      "id": "mud_road",
+      "albedo": "textures/mud_road_albedo.webp",
+      "roughness": "textures/mud_road_roughness.webp",
+      "normal": null,
+      "bytes": 393292
+    },
+    {
+      "id": "rocky_cliff",
+      "albedo": "textures/rocky_cliff_albedo.webp",
+      "roughness": "textures/rocky_cliff_roughness.webp",
+      "normal": null,
+      "bytes": 389284
+    },
+    {
+      "id": "burned_ash",
+      "albedo": "textures/burned_ash_albedo.webp",
+      "roughness": "textures/burned_ash_roughness.webp",
+      "normal": null,
+      "bytes": 476754
+    },
+    {
+      "id": "aerial_grass_rock",
+      "albedo": "textures/aerial_grass_rock_albedo.webp",
+      "roughness": null,
+      "normal": null,
+      "bytes": 221230
+    },
+    {
+      "id": "coast_sand_rocks_02",
+      "albedo": "textures/coast_sand_rocks_02_albedo.webp",
+      "roughness": null,
+      "normal": "textures/coast_sand_rocks_02_nor.webp",
+      "bytes": 590534
+    },
+    {
+      "id": "cobblestone_floor_001",
+      "albedo": "textures/cobblestone_floor_001_albedo.webp",
+      "roughness": null,
+      "normal": "textures/cobblestone_floor_001_nor.webp",
+      "bytes": 514996
+    }
+  ],
+  "totalBytes": 24679875
+}

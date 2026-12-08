@@ -8,6 +8,7 @@ import {
   computeTerrainRates,
   COST_UNIT_M,
   SPORE_ROLL_INTERVAL_M,
+  SPRINT_STAM_MULT,
   type TerrainType,
   type TransportTier,
 } from '../data/terrain.ts';
@@ -157,7 +158,7 @@ export class WorldProofState {
 
   public getLocationPillText(): string {
     if (this.isInsideAshenford()) {
-      return 'Ashenford Fortress';
+      return 'Ashenford Garrison-Town';
     }
     const z = this.getCurrentZone();
     if (z === 1) return 'Zone 1 · Mossy Fringe';
@@ -175,8 +176,12 @@ export class WorldProofState {
   }
 
   public getSightRadiusM(): number {
-    const base = this.getPartyClasses().includes('scout') ? 42 : 32;
+    const base = this.getPartyClasses().includes('scout') ? 52 : 42;
     return Math.round(base * this.time.getVisionMultiplier());
+  }
+
+  public canSprint(): boolean {
+    return this.party.some((m) => m.stamina > 0);
   }
 
   public updateTime(dt: number, partyIsMoving = false): void {
@@ -199,7 +204,7 @@ export class WorldProofState {
     EventBus.emit('state:changed', undefined);
   }
 
-  public advanceMovement(newX: number, newZ: number): MovementOutcome {
+  public advanceMovement(newX: number, newZ: number, isSprinting = false): MovementOutcome {
     const dx = newX - this.partyX;
     const dz = newZ - this.partyZ;
     const dist = Math.hypot(dx, dz);
@@ -218,7 +223,8 @@ export class WorldProofState {
 
     if (!this.isInsideAshenford(newX, newZ) && terrain !== 'gate' && terrain !== 'waystation') {
       const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
-      this.stamDebt += (rate.stamPer20M * dist) / COST_UNIT_M;
+      const stamSprintFactor = isSprinting ? SPRINT_STAM_MULT : 1.0;
+      this.stamDebt += ((rate.stamPer20M * stamSprintFactor) * dist) / COST_UNIT_M;
       this.sustDebt += (rate.sustPer20M * dist) / COST_UNIT_M;
       if (rate.wheelPer20M < 0) {
         this.wheelDebt += (Math.abs(rate.wheelPer20M) * dist) / COST_UNIT_M;
@@ -328,7 +334,7 @@ export class WorldProofState {
     writePersistedGfxQuality(this.gfxQuality);
     EventBus.emit('gfx:changed', this.gfxQuality);
     EventBus.emit('toast:show', {
-      text: this.gfxQuality === 'high' ? 'Graphics: High (1024px Shadows · Full Grass)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
+      text: this.gfxQuality === 'high' ? 'Graphics: High (2048px Shadows · Full Detail)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
       tone: 'info',
     });
     EventBus.emit('state:changed', undefined);

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "prepare:assets": "node scripts/prepare-3d-assets.mjs",
-    "prepare:wartales": "node scripts/prepare-wartales-assets.mjs",
+    "prepare:world": "node scripts/prepare-world-assets.mjs",
+    "verify:world": "node scripts/verify-world-assets.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

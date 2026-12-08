@@ -1,4 +1,4 @@
-/* Wartales-Inspired Ultra-Slim Icon HUD (>92% Pure 3D Viewport) */
+/* Low-Poly Tactical Overworld HUD (>92% Pure 3D Viewport) */
 :root {
   --bg-timber: #14181c;
   --bg-slate: #1c2126;
@@ -80,7 +80,16 @@ body,
 }
 
 .hud-center-pill {
-  margin: 0 auto;
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  margin: 0;
+}
+
+.hud-stats-pill {
+  margin-left: auto;
 }
 
 .clock-chip {
@@ -346,7 +355,7 @@ body,
   background: var(--bar-stam);
 }
 
-/* Bottom-Right Toast + Square Icon Dock + GFX Toggle */
+/* Bottom-Left Perf Telemetry Pill + Toast + Bottom-Right Square Icon Dock */
 .hud-bottom-band {
   display: flex;
   align-items: flex-end;
@@ -354,9 +363,33 @@ body,
   gap: 12px;
 }
 
+.perf-pill {
+  position: fixed;
+  bottom: 10px;
+  left: 10px;
+  z-index: 11;
+  pointer-events: none;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #84c5e8;
+  opacity: 0.72;
+  background: rgba(20, 24, 28, 0.85);
+  border: 1px solid var(--border-iron);
+  white-space: nowrap;
+}
+
+.perf-pill.warn {
+  color: #f3c882;
+}
+
 .hud-toast {
   pointer-events: none;
-  max-width: 440px;
+  position: fixed;
+  bottom: 38px;
+  left: 10px;
+  z-index: 12;
+  max-width: 460px;
   padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 500;
@@ -367,6 +400,47 @@ body,
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.hud-loading {
+  position: fixed;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  padding: 5px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent-amber);
+  background: rgba(20, 24, 28, 0.94);
+  border: 1px solid var(--border-brass);
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+
+.hud-loading.done {
+  opacity: 0;
+}
+
+.facility-badges-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.facility-badge {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  padding: 2px 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-parchment);
+  background: rgba(20, 24, 28, 0.88);
+  border: 1px solid var(--border-brass);
+  box-shadow: 0 2px 0 #090b0d;
+  white-space: nowrap;
+  display: none;
 }
 
 .hud-toast.visible {

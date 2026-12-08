@@ -6,9 +6,11 @@ import {
   NAV_CELL_SIZE,
   NAV_COLS,
   NAV_ROWS,
+  WEST_BRIDGE_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
   WorldMap,
+  Z2_BRIDGE_POS,
   type GatekeeperFlags,
 } from './WorldMap.ts';
 
@@ -40,7 +42,7 @@ interface SearchNode {
   parentIdx: number;
 }
 
-export const MAX_ASTAR_ITERATIONS = 4500;
+export const MAX_ASTAR_ITERATIONS = 5000;
 
 const DIRS: ReadonlyArray<{ dx: number; dz: number; dist: number }> = [
   { dx: 0, dz: -1, dist: NAV_CELL_SIZE },
@@ -53,13 +55,14 @@ const DIRS: ReadonlyArray<{ dx: number; dz: number; dist: number }> = [
   { dx: -1, dz: -1, dist: NAV_CELL_SIZE * Math.SQRT2 },
 ];
 
-export function findWorldPath(
+function findSegmentPath(
   map: WorldMap,
   start: WorldPoint,
-  goal: WorldPoint,
+  effectiveGoal: WorldPoint,
   transport: TransportTier,
   partyClasses: readonly SpecialistId[],
-  gatekeepers: GatekeeperFlags = { z1: false, z2: false }
+  gatekeepers: GatekeeperFlags,
+  redirectedByGatekeeper?: 'z1' | 'z2'
 ): WorldPathResult {
   const fail = (reason: string): WorldPathResult => ({
     reachable: false,
@@ -70,21 +73,6 @@ export function findWorldPath(
     estimatedSust: 0,
     estimatedWheelDelta: 0,
   });
-
-  // Locked-Zone Early-Out: redirect clicks north of a locked Chokepoint to its open staging apron
-  let effectiveGoal: WorldPoint = {
-    x: Math.max(2, Math.min(WORLD_WIDTH - 2, goal.x)),
-    z: Math.max(2, Math.min(WORLD_DEPTH - 2, goal.z)),
-  };
-  let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
-
-  if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 12 };
-    redirectedByGatekeeper = 'z1';
-  } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
-    effectiveGoal = { x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 12 };
-    redirectedByGatekeeper = 'z2';
-  }
 
   const goalTerrain = map.terrainAt(effectiveGoal.x, effectiveGoal.z);
   const goalRate = computeTerrainRates(goalTerrain, transport, partyClasses);
@@ -282,5 +270,97 @@ export function findWorldPath(
     estimatedStam: endNode.stam,
     estimatedSust: endNode.sust,
     estimatedWheelDelta: endNode.wheel,
+  };
+}
+
+const REGION_PORTALS: readonly WorldPoint[] = [
+  WEST_BRIDGE_POS,
+  CHOKEPOINT_1_POS,
+  Z2_BRIDGE_POS,
+  CHOKEPOINT_2_POS,
+];
+
+/** Classifies a world point into corridor regions 0..4 separated by River 1, Ridge 1, River 2, and Ridge 2. */
+function classifyRegion(map: WorldMap, x: number, z: number): number {
+  if (z >= map.river1CenterZ(x)) return 0;
+  if (z >= map.ridge1CenterZ(x)) return 1;
+  if (z >= map.river2CenterZ(x)) return 2;
+  if (z >= map.ridge2CenterZ(x)) return 3;
+  return 4;
+}
+
+export function findWorldPath(
+  map: WorldMap,
+  start: WorldPoint,
+  goal: WorldPoint,
+  transport: TransportTier,
+  partyClasses: readonly SpecialistId[],
+  gatekeepers: GatekeeperFlags = { z1: false, z2: false }
+): WorldPathResult {
+  // Locked-Zone Early-Out: redirect clicks north of a locked Chokepoint to its open southern canyon approach
+  let effectiveGoal: WorldPoint = {
+    x: Math.max(2, Math.min(WORLD_WIDTH - 2, goal.x)),
+    z: Math.max(2, Math.min(WORLD_DEPTH - 2, goal.z)),
+  };
+  let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
+
+  if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
+    effectiveGoal = { x: CHOKEPOINT_1_POS.x - 5, z: CHOKEPOINT_1_POS.z + 18 };
+    redirectedByGatekeeper = 'z1';
+  } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
+    effectiveGoal = { x: CHOKEPOINT_2_POS.x + 5, z: CHOKEPOINT_2_POS.z + 18 };
+    redirectedByGatekeeper = 'z2';
+  }
+
+  const rStart = classifyRegion(map, start.x, start.z);
+  const rGoal = classifyRegion(map, effectiveGoal.x, effectiveGoal.z);
+
+  if (rStart === rGoal) {
+    return findSegmentPath(map, start, effectiveGoal, transport, partyClasses, gatekeepers, redirectedByGatekeeper);
+  }
+
+  // Stitch region transitions across fixed bridge/chokepoint portals so every leg finishes well within MAX_ASTAR_ITERATIONS
+  const targets: WorldPoint[] = [];
+  if (rStart < rGoal) {
+    for (let r = rStart; r < rGoal; r++) targets.push(REGION_PORTALS[r]);
+  } else {
+    for (let r = rStart - 1; r >= rGoal; r--) targets.push(REGION_PORTALS[r]);
+  }
+  targets.push(effectiveGoal);
+
+  let curStart = start;
+  const stitched: WorldPoint[] = [];
+  let totalDistanceM = 0;
+  let estimatedStam = 0;
+  let estimatedSust = 0;
+  let estimatedWheelDelta = 0;
+
+  for (let i = 0; i < targets.length; i++) {
+    const segGoal = targets[i];
+    if (i < targets.length - 1 && Math.hypot(segGoal.x - curStart.x, segGoal.z - curStart.z) < 4) {
+      continue;
+    }
+    const seg = findSegmentPath(map, curStart, segGoal, transport, partyClasses, gatekeepers, redirectedByGatekeeper);
+    if (!seg.reachable) {
+      return seg;
+    }
+    for (let w = 0; w < seg.waypoints.length; w++) {
+      stitched.push(seg.waypoints[w]);
+    }
+    totalDistanceM += seg.totalDistanceM;
+    estimatedStam += seg.estimatedStam;
+    estimatedSust += seg.estimatedSust;
+    estimatedWheelDelta += seg.estimatedWheelDelta;
+    curStart = segGoal;
+  }
+
+  return {
+    reachable: true,
+    redirectedByGatekeeper,
+    waypoints: stitched,
+    totalDistanceM,
+    estimatedStam,
+    estimatedSust,
+    estimatedWheelDelta,
   };
 }
