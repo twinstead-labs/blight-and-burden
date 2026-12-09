@@ -466,29 +466,6 @@ body,
   margin-left: auto;
 }
 
-.gfx-pill {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  color: var(--accent-amber);
-  background: rgba(20, 24, 28, 0.90);
-  border: 1px solid var(--border-brass);
-  box-shadow: 0 2px 0 #090b0d;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.gfx-pill.low {
-  color: #84c5e8;
-  border-color: var(--border-iron);
-}
-
-.gfx-pill:hover {
-  border-color: var(--accent-amber);
-}
-
 .action-dock {
   display: flex;
   gap: 4px;
@@ -562,28 +539,7 @@ body,
 }
 
 
-/* Compass + Save Popover + Bottom-Left Grid Inventory Drawer (Gate 3.0E + 3.1) */
-.compass-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border-brass);
-  background: var(--ledger-panel);
-  color: var(--text-parchment);
-  cursor: pointer;
-}
-
-.compass-btn:hover {
-  border-color: var(--accent-amber);
-}
-
-#hud-compass-svg {
-  transition: transform 60ms linear;
-}
-
+/* Unified Pause & Settings Modal + Saved Chip (Gate 3.1B-UI) */
 .saved-chip {
   font-size: 9.5px;
   font-weight: 700;
@@ -597,12 +553,7 @@ body,
   display: none;
 }
 
-.save-menu-wrap {
-  position: relative;
-  display: inline-flex;
-}
-
-.save-menu-btn {
+.settings-gear-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -615,49 +566,192 @@ body,
   cursor: pointer;
 }
 
-.save-menu-btn:hover {
+.settings-gear-btn:hover {
   color: var(--accent-amber);
   border-color: var(--accent-amber);
 }
 
-.save-popover {
-  position: absolute;
-  top: 26px;
-  right: 0;
-  z-index: 40;
+.pause-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: auto;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 126px;
-  padding: 5px;
-  background: rgba(20, 24, 28, 0.96);
-  border: 1px solid var(--border-brass);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65);
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 11, 15, 0.68);
+  backdrop-filter: blur(2px);
 }
 
-.save-popover.hidden {
+.pause-modal-backdrop.hidden {
   display: none;
 }
 
-.save-pop-btn {
-  padding: 5px 8px;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: left;
+.pause-modal {
+  width: min(360px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  background: rgba(18, 22, 26, 0.97);
+  border: 1px solid var(--border-brass);
+  box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.28), 0 10px 28px rgba(0, 0, 0, 0.82);
   color: var(--text-parchment);
-  background: var(--ledger-panel);
+}
+
+.pause-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-iron);
+}
+
+.pause-modal-title {
+  margin: 0;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-amber);
+}
+
+.pause-close-btn {
+  width: 24px;
+  height: 24px;
+  line-height: 1;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: #14181c;
   border: 1px solid var(--border-iron);
   cursor: pointer;
 }
 
-.save-pop-btn:hover {
+.pause-close-btn:hover {
+  color: var(--accent-amber);
+  border-color: var(--border-brass);
+}
+
+.pause-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pause-save-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pause-save-row .pause-btn {
+  flex: 1;
+}
+
+.pause-save-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: #88d19e;
+  min-width: 52px;
+}
+
+.pause-btn {
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-parchment);
+  background: var(--ledger-panel);
+  border: 1px solid var(--border-iron);
+  cursor: pointer;
+  text-align: center;
+}
+
+.pause-btn.primary {
+  background: #2b2319;
+  border-color: var(--border-brass);
+  color: var(--accent-amber);
+}
+
+.pause-btn:hover {
   border-color: var(--accent-amber);
   color: var(--accent-amber);
 }
 
-.save-pop-btn.danger:hover {
+.pause-btn.danger:hover {
   border-color: #d46262;
   color: #f08a8a;
+}
+
+.pause-settings-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  background: rgba(12, 15, 18, 0.85);
+  border: 1px solid var(--border-iron);
+}
+
+.pause-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pause-setting-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.pause-setting-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pause-toggle-btn {
+  min-width: 60px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-amber);
+  background: var(--ledger-panel);
+  border: 1px solid var(--border-brass);
+  cursor: pointer;
+}
+
+.pause-toggle-btn.off {
+  color: var(--text-muted);
+  border-color: var(--border-iron);
+}
+
+.pause-toggle-btn.low {
+  color: #84c5e8;
+  border-color: var(--border-iron);
+}
+
+.pause-vol-slider {
+  width: 96px;
+  accent-color: var(--accent-amber);
+  cursor: pointer;
+}
+
+.pause-vol-val {
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 34px;
+  text-align: right;
+  color: var(--text-parchment);
+}
+
+.pause-controls-footer {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-iron);
+  font-size: 10px;
+  text-align: center;
+  color: var(--text-muted);
 }
 
 .inventory-drawer {

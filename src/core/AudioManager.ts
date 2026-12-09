@@ -83,6 +83,7 @@ export class AudioManager {
   private ambLoops = new Map<AmbLoopKey, AmbLoopRuntime>();
   private loadingBuffers = false;
   private unlocked = false;
+  private paused = false;
   private destroyed = false;
 
   // Shared Master Dread Bus
@@ -118,7 +119,7 @@ export class AudioManager {
 
   private readonly onVisibility = (): void => {
     if (this.destroyed) return;
-    if (document.hidden) {
+    if (document.hidden || this.paused) {
       if (this.ctx && this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
@@ -161,8 +162,36 @@ export class AudioManager {
 
     this.unsubs.push(
       EventBus.on('audio:mute-changed', (muted) => this.applyMuteState(muted)),
+      EventBus.on('audio:volume-changed', (vol) => this.applyMasterVolume(vol)),
+      EventBus.on('game:paused', (paused) => this.setPaused(paused)),
       EventBus.on('toast:show', () => this.playUiClick())
     );
+  }
+
+  public setPaused(paused: boolean): void {
+    if (this.destroyed || this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+      for (const a of this.bgmEls.values()) a.pause();
+      return;
+    }
+
+    const hidden = typeof document !== 'undefined' && document.hidden;
+    if (!hidden && this.unlocked) {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.state.muted && this.activeBgmKey) {
+        const el = this.bgmEls.get(this.activeBgmKey);
+        if (el) {
+          el.muted = false;
+          el.play().catch(() => {});
+        }
+      }
+    }
   }
 
   public unlockFromUserGesture(): void {
@@ -171,11 +200,18 @@ export class AudioManager {
     this.unlocked = true;
     this.ensureAudioContext();
 
+    if (this.paused) {
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+      return;
+    }
+
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx
         .resume()
         .then(() => {
-          if (!this.destroyed) {
+          if (!this.destroyed && !this.paused) {
             this.startAllReadyAmbienceLoops();
             if (!this.state.muted) {
               this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
@@ -274,7 +310,7 @@ export class AudioManager {
 
   private initSharedDreadGraph(ctx: AudioContext): void {
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.state.muted ? 0 : 1;
+    this.masterGain.gain.value = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
     this.masterGain.connect(ctx.destination);
 
     this.dreadFilter = ctx.createBiquadFilter();
@@ -411,16 +447,24 @@ export class AudioManager {
     await Promise.all([...sfxJobs, ...ambJobs, ...wolfJobs]);
   }
 
+  private applyMasterVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.state.muted ? 0 : clamped;
+    }
+  }
+
   private applyMuteState(muted: boolean): void {
     if (this.masterGain) {
-      this.masterGain.gain.value = muted ? 0 : 1;
+      this.masterGain.gain.value = muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
     }
+    const hidden = typeof document !== 'undefined' && document.hidden;
     for (const [k, a] of this.bgmEls) {
       a.muted = muted;
-      if (muted) a.pause();
-      else if (this.unlocked && k === this.activeBgmKey) a.play().catch(() => {});
+      if (muted || this.paused) a.pause();
+      else if (this.unlocked && !hidden && k === this.activeBgmKey) a.play().catch(() => {});
     }
-    if (!muted && this.unlocked) {
+    if (!muted && !this.paused && this.unlocked) {
       this.ensureAudioContext();
       this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
     }
@@ -456,7 +500,7 @@ export class AudioManager {
 
     const el = this.bgmEls.get(target);
     const hidden = typeof document !== 'undefined' && document.hidden;
-    if (el && this.unlocked && !hidden) {
+    if (el && this.unlocked && !hidden && !this.paused) {
       el.muted = false;
       el.play().catch(() => {});
     }
@@ -467,7 +511,7 @@ export class AudioManager {
   }
 
   public playUiClick(): void {
-    if (this.destroyed || !this.unlocked || this.state.muted) return;
+    if (this.destroyed || !this.unlocked || this.state.muted || this.paused) return;
     if (typeof document !== 'undefined' && document.hidden) return;
     this.playBuffer('ui_click', 0.24, 1.0, false);
   }
@@ -567,7 +611,7 @@ export class AudioManager {
   }
 
   public update(dt: number, movedM: number, terrain: TerrainType, env: AudioEnvParams = {}): void {
-    if (this.destroyed) return;
+    if (this.destroyed || this.paused) return;
     const clampedDt = Math.max(0, Math.min(0.1, dt));
 
     // Smoothly interpolate Dread State -> lowpass muffle, ambient attenuation, heartbeat

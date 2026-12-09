@@ -50,6 +50,8 @@ export interface EventMap {
   'village:badges': FacilityBadgeScreenItem[];
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;
+  'audio:volume-changed': number;
+  'game:paused': boolean;
   'gfx:changed': 'high' | 'low';
   'camera:yaw': number;
   'camera:reset-north': undefined;

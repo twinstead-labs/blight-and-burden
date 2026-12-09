@@ -19,20 +19,8 @@ const ICON_MAP =
 const ICON_TRANSPORT =
   '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 12.5h11l1.8-4.5H5.2L3 12.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="6.2" cy="15.2" r="1.8" stroke="currentColor" stroke-width="1.4"/><circle cx="13.2" cy="15.2" r="1.8" stroke="currentColor" stroke-width="1.4"/></svg>';
 
-const ICON_SOUND_ON =
-  '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3.5 8h3.2L11 4.5v11L6.7 12H3.5V8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5.2a7 7 0 0 1 0 9.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
-
-const ICON_SOUND_OFF =
-  '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3.5 8h3.2L11 4.5v11L6.7 12H3.5V8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m14 7.5 3.5 5M17.5 7.5 14 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
-
-const ICON_ACT =
-  '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.2v4.6M10 12.2v4.6M3.2 10h4.6M12.2 10h4.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="10" r="2.2" stroke="currentColor" stroke-width="1.4"/></svg>';
-
-const ICON_COMPASS =
-  '<svg id="hud-compass-svg" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.3"/><path d="M10 3.2 12.2 10H7.8L10 3.2Z" fill="#e89b3c"/><path d="M10 16.8 7.8 10h4.4L10 16.8Z" fill="#707884"/><circle cx="10" cy="10" r="1.2" fill="#e5dfd3"/></svg>';
-
-const ICON_SAVE =
-  '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 3.5h9.5l3 3V16.5H4V3.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 3.5v4h5.5v-4M7 16.5v-5h6v5" stroke="currentColor" stroke-width="1.3"/></svg>';
+const ICON_GEAR =
+  '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="10" r="5.3" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.4 2.2"/></svg>';
 
 export class HudOverlay {
   private readonly root: HTMLElement;
@@ -58,17 +46,16 @@ export class HudOverlay {
   private companionsCollapsed = true;
 
   private transportBtn!: HTMLButtonElement;
-  private muteBtn!: HTMLButtonElement;
-  private muteIconEl!: HTMLElement;
-  private gfxBtn!: HTMLButtonElement;
-  private compassBtn!: HTMLButtonElement;
-  private compassSvgEl!: HTMLElement;
   private invBtn!: HTMLButtonElement;
-  private interactBtn!: HTMLButtonElement;
-  private saveMenuBtn!: HTMLButtonElement;
-  private savePopoverEl!: HTMLElement;
+  private settingsBtn!: HTMLButtonElement;
   private savedChipEl!: HTMLElement;
-  private saveNewBtn!: HTMLButtonElement;
+  private pauseBackdropEl!: HTMLElement;
+  private pauseSaveStatusEl!: HTMLElement;
+  private pauseNewBtn!: HTMLButtonElement;
+  private pauseMuteBtn!: HTMLButtonElement;
+  private pauseVolumeInput!: HTMLInputElement;
+  private pauseVolumeValEl!: HTMLElement;
+  private pauseGfxBtn!: HTMLButtonElement;
   private saveNewArmed = false;
   private savedChipTimer?: number;
   private toastEl!: HTMLElement;
@@ -93,7 +80,7 @@ export class HudOverlay {
     this.renderShell();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) to explore · [N] Time · [T] Cart · [V] Audio', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) · [Z] Reset Camera · [Esc] Pause & Settings', tone: 'amber' });
   }
 
   private renderShell(): void {
@@ -115,10 +102,6 @@ export class HudOverlay {
         </div>
 
         <div class="hud-pill hud-center-pill" id="hud-ribbon">
-          <button type="button" class="compass-btn" id="btn-compass" title="Camera Compass · Click or [Home] to Reset North">
-            ${ICON_COMPASS}
-          </button>
-          <span class="hud-div"></span>
           <span class="clock-chip">
             <span id="hud-clock-icon">${SUN_SVG}</span>
             <strong id="hud-clock-text">Day 1 · 08:30 · Morning</strong>
@@ -138,14 +121,7 @@ export class HudOverlay {
           <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
           <span class="hud-div"></span>
           <span class="saved-chip hidden" id="hud-saved-chip">Saved ✓</span>
-          <div class="save-menu-wrap">
-            <button type="button" class="save-menu-btn" id="btn-save-menu" title="Save / Load / New Expedition">${ICON_SAVE}</button>
-            <div class="save-popover hidden" id="save-popover">
-              <button type="button" class="save-pop-btn" id="btn-save-now">Save Now</button>
-              <button type="button" class="save-pop-btn" id="btn-save-load">Load Save</button>
-              <button type="button" class="save-pop-btn danger" id="btn-save-new">New Expedition</button>
-            </div>
-          </div>
+          <button type="button" class="settings-gear-btn" id="btn-settings" title="Pause &amp; Settings [Esc]">${ICON_GEAR}</button>
         </div>
       </div>
 
@@ -153,7 +129,6 @@ export class HudOverlay {
         <span class="perf-pill" id="hud-fps">60 FPS</span>
         <div class="hud-toast" id="hud-toast"></div>
         <div class="dock-cluster">
-          <button type="button" class="gfx-pill" id="btn-gfx" title="Toggle Graphics Preset (High / Low)">GFX: High</button>
           <div class="action-dock">
             <button type="button" class="icon-btn accent" id="btn-inventory" title="Grid Inventory [I]">
               ${ICON_PACK}<span class="key-tag">I</span>
@@ -167,13 +142,45 @@ export class HudOverlay {
             <button type="button" class="icon-btn accent" id="btn-transport" title="Cycle Transport [T]">
               ${ICON_TRANSPORT}<span class="key-tag">T</span>
             </button>
-            <button type="button" class="icon-btn" id="btn-mute" title="Toggle Audio [V]">
-              <span id="mute-icon">${ICON_SOUND_ON}</span><span class="key-tag">V</span>
-            </button>
-            <button type="button" class="icon-btn accent" id="btn-interact" title="Inspect / Scavenge [Space]">
-              ${ICON_ACT}<span class="key-tag">␣</span>
-            </button>
           </div>
+        </div>
+      </div>
+
+      <div class="pause-modal-backdrop hidden" id="pause-modal-backdrop" role="presentation">
+        <div class="pause-modal" id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title">
+          <div class="pause-modal-head">
+            <h2 class="pause-modal-title" id="pause-modal-title">Expedition Paused</h2>
+            <button type="button" class="pause-close-btn" id="btn-pause-close" title="Resume [Esc]">×</button>
+          </div>
+
+          <div class="pause-actions-col">
+            <button type="button" class="pause-btn primary" id="btn-pause-resume">Resume Expedition</button>
+            <div class="pause-save-row">
+              <button type="button" class="pause-btn" id="btn-pause-save">Save Game</button>
+              <span class="pause-save-status" id="pause-save-status"></span>
+            </div>
+            <button type="button" class="pause-btn" id="btn-pause-load">Load Save</button>
+            <button type="button" class="pause-btn danger" id="btn-pause-new">New Expedition</button>
+          </div>
+
+          <div class="pause-settings-box">
+            <div class="pause-setting-row">
+              <span class="pause-setting-lbl">Audio</span>
+              <div class="pause-setting-ctrl">
+                <button type="button" class="pause-toggle-btn" id="btn-pause-mute">On</button>
+                <input type="range" class="pause-vol-slider" id="input-pause-volume" min="0" max="100" step="5" value="100" aria-label="Master Volume" />
+                <span class="pause-vol-val" id="pause-volume-val">100%</span>
+              </div>
+            </div>
+            <div class="pause-setting-row">
+              <span class="pause-setting-lbl">Graphic</span>
+              <div class="pause-setting-ctrl">
+                <button type="button" class="pause-toggle-btn" id="btn-pause-gfx">High</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pause-controls-footer">Q/E or RMB: Orbit · Z: Reset Camera · I/C/M/T: Menus · Esc: Pause</div>
         </div>
       </div>
 
@@ -197,17 +204,16 @@ export class HudOverlay {
     this.partyListEl = this.root.querySelector('#hud-party')!;
     this.stripListEl = this.root.querySelector('#hud-party-strip')!;
     this.transportBtn = this.root.querySelector('#btn-transport')!;
-    this.muteBtn = this.root.querySelector('#btn-mute')!;
-    this.muteIconEl = this.root.querySelector('#mute-icon')!;
-    this.gfxBtn = this.root.querySelector('#btn-gfx')!;
-    this.compassBtn = this.root.querySelector('#btn-compass')!;
-    this.compassSvgEl = this.root.querySelector('#hud-compass-svg')!;
     this.invBtn = this.root.querySelector('#btn-inventory')!;
-    this.interactBtn = this.root.querySelector('#btn-interact')!;
-    this.saveMenuBtn = this.root.querySelector('#btn-save-menu')!;
-    this.savePopoverEl = this.root.querySelector('#save-popover')!;
+    this.settingsBtn = this.root.querySelector('#btn-settings')!;
     this.savedChipEl = this.root.querySelector('#hud-saved-chip')!;
-    this.saveNewBtn = this.root.querySelector('#btn-save-new')!;
+    this.pauseBackdropEl = this.root.querySelector('#pause-modal-backdrop')!;
+    this.pauseSaveStatusEl = this.root.querySelector('#pause-save-status')!;
+    this.pauseNewBtn = this.root.querySelector('#btn-pause-new')!;
+    this.pauseMuteBtn = this.root.querySelector('#btn-pause-mute')!;
+    this.pauseVolumeInput = this.root.querySelector('#input-pause-volume')!;
+    this.pauseVolumeValEl = this.root.querySelector('#pause-volume-val')!;
+    this.pauseGfxBtn = this.root.querySelector('#btn-pause-gfx')!;
     this.toastEl = this.root.querySelector('#hud-toast')!;
     this.hoverBadgeEl = this.root.querySelector('#tile-hover-badge')!;
 
@@ -263,54 +269,66 @@ export class HudOverlay {
       this.state.cycleTransport();
     });
 
-    this.muteBtn.addEventListener('click', () => {
-      this.state.toggleMute();
-    });
-
-    this.gfxBtn.addEventListener('click', () => {
-      this.state.toggleGfxQuality();
-    });
-
-    this.compassBtn.addEventListener('click', () => {
-      EventBus.emit('camera:reset-north', undefined);
-    });
-
     this.invBtn.addEventListener('click', () => {
       EventBus.emit('inventory:toggle', undefined);
     });
 
-    this.interactBtn.addEventListener('click', () => {
-      EventBus.emit('interact:trigger', undefined);
-    });
-
-    this.saveMenuBtn.addEventListener('click', (e) => {
+    this.settingsBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.saveNewArmed = false;
-      this.saveNewBtn.textContent = 'New Expedition';
-      this.savePopoverEl.classList.toggle('hidden');
+      this.setPauseModalOpen(!this.state.isModalOpen);
     });
 
-    this.root.querySelector('#btn-save-now')?.addEventListener('click', () => {
-      this.savePopoverEl.classList.add('hidden');
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'contextmenu']) {
+      this.pauseBackdropEl.addEventListener(ev, (e) => e.stopPropagation());
+    }
+
+    this.pauseBackdropEl.addEventListener('click', (e) => {
+      if (e.target === this.pauseBackdropEl) {
+        this.setPauseModalOpen(false);
+      }
+    });
+
+    this.root.querySelector('#btn-pause-close')?.addEventListener('click', () => {
+      this.setPauseModalOpen(false);
+    });
+
+    this.root.querySelector('#btn-pause-resume')?.addEventListener('click', () => {
+      this.setPauseModalOpen(false);
+    });
+
+    this.root.querySelector('#btn-pause-save')?.addEventListener('click', () => {
       EventBus.emit('save:request', 'Manual Save');
+      this.pauseSaveStatusEl.textContent = 'Saved ✓';
     });
 
-    this.root.querySelector('#btn-save-load')?.addEventListener('click', () => {
-      this.savePopoverEl.classList.add('hidden');
+    this.root.querySelector('#btn-pause-load')?.addEventListener('click', () => {
+      this.setPauseModalOpen(false);
       EventBus.emit('save:load', undefined);
     });
 
-    this.saveNewBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
+    this.pauseNewBtn.addEventListener('click', () => {
       if (!this.saveNewArmed) {
         this.saveNewArmed = true;
-        this.saveNewBtn.textContent = 'Confirm Reset?';
+        this.pauseNewBtn.textContent = 'Confirm Reset?';
         return;
       }
       this.saveNewArmed = false;
-      this.saveNewBtn.textContent = 'New Expedition';
-      this.savePopoverEl.classList.add('hidden');
+      this.pauseNewBtn.textContent = 'New Expedition';
+      this.setPauseModalOpen(false);
       EventBus.emit('save:new', undefined);
+    });
+
+    this.pauseMuteBtn.addEventListener('click', () => {
+      this.state.toggleMute();
+    });
+
+    this.pauseVolumeInput.addEventListener('input', () => {
+      const pct = Number(this.pauseVolumeInput.value);
+      this.state.setMasterVolume(pct / 100);
+    });
+
+    this.pauseGfxBtn.addEventListener('click', () => {
+      this.state.toggleGfxQuality();
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('.icon-btn[data-stub]').forEach((btn) => {
@@ -321,10 +339,56 @@ export class HudOverlay {
     });
   }
 
+  private setPauseModalOpen(open: boolean): void {
+    this.saveNewArmed = false;
+    this.pauseNewBtn.textContent = 'New Expedition';
+    this.pauseSaveStatusEl.textContent = '';
+    this.pauseBackdropEl.classList.toggle('hidden', !open);
+    this.state.setModalOpen(open);
+    if (open) {
+      this.hideHoverBadge();
+      this.syncPauseModalControls();
+    }
+  }
+
+  private syncPauseModalControls(): void {
+    const muted = this.state.muted;
+    this.pauseMuteBtn.textContent = muted ? 'Muted' : 'On';
+    this.pauseMuteBtn.className = muted ? 'pause-toggle-btn off' : 'pause-toggle-btn';
+
+    const volPct = Math.round(this.state.masterVolume * 100);
+    if (this.pauseVolumeInput.value !== String(volPct)) {
+      this.pauseVolumeInput.value = String(volPct);
+    }
+    this.pauseVolumeValEl.textContent = `${volPct}%`;
+
+    const isHigh = this.state.gfxQuality === 'high';
+    this.pauseGfxBtn.textContent = isHigh ? 'High' : 'Low';
+    this.pauseGfxBtn.className = isHigh ? 'pause-toggle-btn' : 'pause-toggle-btn low';
+  }
+
   private bindEvents(): void {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (this.state.isModalOpen) return;
       const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        e.preventDefault();
+        if (this.state.isModalOpen) {
+          this.setPauseModalOpen(false);
+          return;
+        }
+        const invEl = this.root.querySelector('#inventory-drawer');
+        if (invEl && !invEl.classList.contains('hidden')) {
+          EventBus.emit('inventory:toggle', undefined);
+          return;
+        }
+        this.setPauseModalOpen(true);
+        return;
+      }
+
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)) return;
+      if (this.state.isModalOpen) return;
+
       if (k === 'i') EventBus.emit('inventory:toggle', undefined);
       else if (k === 'c') this.showToast({ text: 'Camp Roster unlocks in Gate 3.3', tone: 'info' });
       else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 3.3', tone: 'info' });
@@ -333,24 +397,11 @@ export class HudOverlay {
         EventBus.emit('interact:trigger', undefined);
       } else if (k === 'v') this.state.toggleMute();
     };
-    const onDocClick = () => {
-      if (!this.savePopoverEl.classList.contains('hidden')) {
-        this.savePopoverEl.classList.add('hidden');
-        this.saveNewArmed = false;
-        this.saveNewBtn.textContent = 'New Expedition';
-      }
-    };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('click', onDocClick);
 
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
-      () => window.removeEventListener('click', onDocClick),
       EventBus.on('state:changed', () => this.sync()),
-      EventBus.on('camera:yaw', (yawRad) => {
-        const deg = (yawRad * 180) / Math.PI;
-        this.compassSvgEl.style.transform = `rotate(${deg.toFixed(1)}deg)`;
-      }),
       EventBus.on('save:indicator', (reason) => {
         this.savedChipEl.textContent = reason === 'Manual Save' ? 'Saved ✓' : 'Auto-Saved';
         this.savedChipEl.classList.remove('hidden');
@@ -438,17 +489,9 @@ export class HudOverlay {
           : `Transport: Cart (${this.state.wheelIntegrity}% Wheel) [T]`;
     if (this.transportBtn.title !== tTitle) this.transportBtn.title = tTitle;
 
-    const nextMuteSvg = this.state.muted ? ICON_SOUND_OFF : ICON_SOUND_ON;
-    if (this.muteIconEl.dataset.muted !== String(this.state.muted)) {
-      this.muteIconEl.dataset.muted = String(this.state.muted);
-      this.muteIconEl.innerHTML = nextMuteSvg;
+    if (!this.pauseBackdropEl.classList.contains('hidden')) {
+      this.syncPauseModalControls();
     }
-    this.muteBtn.className = this.state.muted ? 'icon-btn muted' : 'icon-btn';
-    this.muteBtn.title = this.state.muted ? 'Audio: OFF [V]' : 'Audio: ON [V]';
-
-    const gfxText = this.state.gfxQuality === 'high' ? 'GFX: High' : 'GFX: Low';
-    if (this.gfxBtn.textContent !== gfxText) this.gfxBtn.textContent = gfxText;
-    this.gfxBtn.className = this.state.gfxQuality === 'high' ? 'gfx-pill' : 'gfx-pill low';
 
     for (let i = 0; i < this.state.party.length; i++) {
       const m = this.state.party[i];

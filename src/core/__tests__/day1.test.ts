@@ -420,4 +420,78 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
 
     audio.destroy();
   });
+
+  it('suspends AudioContext & pauses BGM on game:paused and scales masterGain on setMasterVolume', () => {
+    const state = new WorldProofState();
+    const gains: Array<{ gain: { value: number } }> = [];
+    const bgmMockEls: Array<{ src: string; pause: ReturnType<typeof vi.fn>; play: ReturnType<typeof vi.fn>; muted: boolean; paused: boolean }> = [];
+
+    const mockCtx = {
+      state: 'running' as 'running' | 'suspended',
+      sampleRate: 44100,
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn(async () => {
+        mockCtx.state = 'running';
+      }),
+      suspend: vi.fn(async () => {
+        mockCtx.state = 'suspended';
+      }),
+      close: vi.fn().mockResolvedValue(undefined),
+      createGain: vi.fn(() => {
+        const g = {
+          gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          connect: vi.fn(),
+        };
+        gains.push(g);
+        return g;
+      }),
+      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() })),
+      createBufferSource: vi.fn(() => ({ buffer: null, loop: false, playbackRate: { value: 1 }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() })),
+      createMediaElementSource: vi.fn(() => ({ connect: vi.fn() })),
+    };
+
+    const audio = new AudioManager(state, {
+      createContext: () => mockCtx as unknown as AudioContext,
+      createAudio: (src) => {
+        const el = {
+          src,
+          loop: false,
+          preload: 'auto',
+          volume: 1,
+          muted: false,
+          paused: true,
+          play: vi.fn().mockResolvedValue(undefined),
+          pause: vi.fn(),
+        };
+        bgmMockEls.push(el);
+        return el as unknown as HTMLAudioElement;
+      },
+    });
+
+    audio.unlockFromUserGesture();
+    state.setMasterVolume(0.5);
+    expect(state.masterVolume).toBe(0.5);
+    expect(gains[0].gain.value).toBeCloseTo(0.5, 2);
+
+    const playCallsBeforePause = bgmMockEls.reduce((s, e) => s + e.play.mock.calls.length, 0);
+    state.setModalOpen(true);
+    expect(mockCtx.suspend).toHaveBeenCalledTimes(1);
+    expect(bgmMockEls.every((e) => e.pause.mock.calls.length >= 1)).toBe(true);
+
+    // Unpause when unmuted resumes context and active BGM
+    state.setModalOpen(false);
+    expect(mockCtx.resume).toHaveBeenCalled();
+    const playCallsAfterResume = bgmMockEls.reduce((s, e) => s + e.play.mock.calls.length, 0);
+    expect(playCallsAfterResume).toBeGreaterThan(playCallsBeforePause);
+
+    // Muted stays silent across pause/resume
+    state.toggleMute();
+    const playCallsWhenMuted = bgmMockEls.reduce((s, e) => s + e.play.mock.calls.length, 0);
+    state.setModalOpen(true);
+    state.setModalOpen(false);
+    expect(bgmMockEls.reduce((s, e) => s + e.play.mock.calls.length, 0)).toBe(playCallsWhenMuted);
+
+    audio.destroy();
+  });
 });

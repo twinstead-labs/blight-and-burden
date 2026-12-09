@@ -2251,17 +2251,24 @@ export class DioramaScene {
     window.addEventListener('resize', onResize);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)) return;
+      if (this.state.isModalOpen) return;
+
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
       if (e.shiftKey) this.keysDown.add('shift');
-      if (k === 'home') {
+      if (k === 'z' || k === 'home') {
+        const twoPi = Math.PI * 2;
+        this.cameraYaw = ((((this.cameraYaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
         this.targetCameraYaw = 0;
+        this.targetZoomDist = DEFAULT_ZOOM_DIST;
         EventBus.emit('camera:yaw', this.cameraYaw);
-      } else if (!this.state.isModalOpen && k === 't') {
+      } else if (k === 't') {
         this.state.cycleTransport();
-      } else if (!this.state.isModalOpen && k === 'g') {
+      } else if (k === 'g') {
         this.state.toggleGatekeepersDebug();
-      } else if (!this.state.isModalOpen && k === 'n') {
+      } else if (k === 'n') {
         this.state.cycleTimeDebug();
       }
     };
@@ -2274,6 +2281,7 @@ export class DioramaScene {
 
     const dom = this.renderer.domElement;
     const onWheel = (e: WheelEvent) => {
+      if (this.state.isModalOpen) return;
       e.preventDefault();
       this.targetZoomDist = Math.max(MIN_ZOOM_DIST, Math.min(MAX_ZOOM_DIST, this.targetZoomDist + e.deltaY * 0.035));
     };
@@ -2301,7 +2309,7 @@ export class DioramaScene {
       }
     };
     const onWindowPointerMove = (e: PointerEvent) => {
-      if (!this.isRightDragging) return;
+      if (this.state.isModalOpen || !this.isRightDragging) return;
       if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) > 5) {
         this.rmbDragged = true;
       }
@@ -2361,9 +2369,20 @@ export class DioramaScene {
       () => window.removeEventListener('pointercancel', releasePointer),
       () => window.removeEventListener('blur', releasePointer),
       EventBus.on('state:changed', () => this.syncTransport()),
+      EventBus.on('game:paused', (paused) => {
+        if (paused) {
+          this.keysDown.clear();
+          this.isPointerDown = false;
+          this.isRightDragging = false;
+          this.rmbDragged = false;
+        }
+      }),
       EventBus.on('gfx:changed', (q) => this.applyGfxQuality(q, false)),
       EventBus.on('camera:reset-north', () => {
+        const twoPi = Math.PI * 2;
+        this.cameraYaw = ((((this.cameraYaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
         this.targetCameraYaw = 0;
+        this.targetZoomDist = DEFAULT_ZOOM_DIST;
       }),
       EventBus.on('interact:trigger', () => {
         if (this.state.lootNearbyPoiOrSalvage()) {
@@ -2605,6 +2624,11 @@ export class DioramaScene {
     const dt = Math.min(rawDeltaMs, 50) / 1000;
 
     this.trackFps(rawDeltaMs);
+    if (this.state.isModalOpen) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     this.encounterCooldownMs = Math.max(0, this.encounterCooldownMs - rawDeltaMs);
     this.dreadFlickerPhase += dt * 19.0;
     this.waterObj.material.uniforms.uTime.value = nowMs * 0.001;

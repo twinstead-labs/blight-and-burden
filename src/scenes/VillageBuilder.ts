@@ -600,25 +600,33 @@ export function buildAshenfordFortress(
     group.add(inst);
   }
 
-  // Stables Livestock Pen: 2 Horses + 1 Donkey (Cow removed)
-  for (const [aniGltf, ax, az, ry, sc] of [
-    [assets.horseGltf, 430.5, 1024.0, 0.65, 0.40] as const,
-    [assets.horseGltf, 438.5, 1024.5, -0.85, 0.38] as const,
-    [assets.donkeyGltf, 434.5, 1022.2, 2.25, 0.36] as const,
-  ]) {
-    const model = cloneSkinned(aniGltf.scene);
-    prepareMatteMaterials(model, fogUniforms, { castShadow: false, receiveShadow: false });
-    model.position.set(ax, plateauY, az);
-    model.rotation.y = ry;
-    model.scale.setScalar(sc);
+  // Stables Livestock Pen: 3 distinct animated Horses (Bay, Chestnut, Dark Brown)
+  const horseVariants = [
+    { x: 431.4, z: 1025.6, ry: 0.55, sc: 0.41, tintHex: 0x8c5634, tintStrength: 0.28 },
+    { x: 435.0, z: 1022.4, ry: -2.25, sc: 0.39, tintHex: 0xa6643a, tintStrength: 0.25 },
+    { x: 439.2, z: 1023.4, ry: -1.15, sc: 0.40, tintHex: 0x4d3528, tintStrength: 0.32 },
+  ] as const;
+  horseVariants.forEach((hv, idx) => {
+    const model = cloneSkinned(assets.horseGltf.scene);
+    prepareMatteMaterials(model, fogUniforms, {
+      tintHex: hv.tintHex,
+      tintStrength: hv.tintStrength,
+      castShadow: false,
+      receiveShadow: false,
+    });
+    model.position.set(hv.x, plateauY, hv.z);
+    model.rotation.y = hv.ry;
+    model.scale.setScalar(hv.sc);
     group.add(model);
-    const clip = aniGltf.animations.find((c) => c.name === 'Idle') ?? aniGltf.animations[0];
+    const clip = assets.horseGltf.animations.find((c) => c.name === 'Idle') ?? assets.horseGltf.animations[0];
     if (clip) {
       const mixer = new THREE.AnimationMixer(model);
-      mixer.clipAction(clip).play();
+      const action = mixer.clipAction(clip);
+      action.time = idx * 0.9;
+      action.play();
       livestockUnits.push({ root: model, mixer });
     }
-  }
+  });
 
   const facilityAnchors: FacilityAnchor[] = ASHENFORD_FACILITIES.map((f) => ({
     id: f.id,

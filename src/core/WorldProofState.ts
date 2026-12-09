@@ -97,6 +97,31 @@ function writePersistedGfxQuality(q: 'high' | 'low'): void {
   }
 }
 
+function readPersistedMasterVolume(): number {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem('blight_master_vol_v1');
+      if (raw !== null) {
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed)) return Math.max(0, Math.min(1, parsed));
+      }
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+  return 1.0;
+}
+
+function writePersistedMasterVolume(vol: number): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem('blight_master_vol_v1', String(Math.max(0, Math.min(1, vol))));
+    }
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 export class WorldProofState {
   public readonly map: WorldMap;
   public readonly time = new TimeSystem();
@@ -114,6 +139,7 @@ export class WorldProofState {
   public totalDistanceM = 0;
   public gatekeepersDefeated: GatekeeperFlags = { z1: false, z2: false };
   public muted = readPersistedMute();
+  public masterVolume = readPersistedMasterVolume();
   public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
   public cameraYaw = 0;
@@ -565,6 +591,15 @@ export class WorldProofState {
     EventBus.emit('state:changed', undefined);
   }
 
+  public setMasterVolume(vol: number): void {
+    const clamped = Math.max(0, Math.min(1, vol));
+    if (Math.abs(this.masterVolume - clamped) < 0.001) return;
+    this.masterVolume = clamped;
+    writePersistedMasterVolume(clamped);
+    EventBus.emit('audio:volume-changed', clamped);
+    EventBus.emit('state:changed', undefined);
+  }
+
   public toggleGfxQuality(): void {
     this.gfxQuality = this.gfxQuality === 'high' ? 'low' : 'high';
     writePersistedGfxQuality(this.gfxQuality);
@@ -579,6 +614,7 @@ export class WorldProofState {
   public setModalOpen(open: boolean): void {
     if (this.isModalOpen === open) return;
     this.isModalOpen = open;
+    EventBus.emit('game:paused', open);
     EventBus.emit('state:changed', undefined);
   }
 }

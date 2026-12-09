@@ -7,14 +7,18 @@ import {
 } from '../core/GridInventory.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { getItemDef, ITEM_CATALOG, type ItemDef } from '../data/items.ts';
+import { SPECIALISTS } from '../data/specialists.ts';
 
 const CELL_PX = 36;
+
+function cleanAssetKey(relPath: string): string {
+  return relPath.replace(/^\.\//, '').replace(/^\//, '');
+}
 
 function resolvePublicAssetUrl(relPath: string): string {
   const metaEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
   const base = (metaEnv?.BASE_URL ?? './').replace(/\/?$/, '/');
-  const cleaned = relPath.replace(/^\.\//, '').replace(/^\//, '');
-  return `${base}${cleaned}`;
+  return `${base}${cleanAssetKey(relPath)}`;
 }
 
 export class InventoryDrawer {
@@ -32,6 +36,7 @@ export class InventoryDrawer {
   private hoverY = -1;
   private inspectedItemId: string | null = null;
   private lastRenderSignature = '';
+  private readonly assetDataUrlCache = new Map<string, string>();
 
   private unsubs: Array<() => void> = [];
 
@@ -50,17 +55,46 @@ export class InventoryDrawer {
     this.render();
   }
 
+  private resolveCachedAssetSrc(relPath: string): string {
+    const key = cleanAssetKey(relPath);
+    return this.assetDataUrlCache.get(key) ?? resolvePublicAssetUrl(relPath);
+  }
+
   private preloadAssets(): void {
-    if (typeof Image === 'undefined') return;
+    if (typeof fetch === 'undefined' || typeof FileReader === 'undefined') return;
+    const paths = new Set<string>();
     for (const def of Object.values(ITEM_CATALOG)) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = resolvePublicAssetUrl(def.iconPath);
+      paths.add(def.iconPath);
+    }
+    for (const sp of Object.values(SPECIALISTS)) {
+      paths.add(sp.portraitPath);
     }
     for (const member of this.state.party) {
-      const img = new Image();
-      img.decoding = 'async';
-      img.src = resolvePublicAssetUrl(member.portraitPath);
+      paths.add(member.portraitPath);
+    }
+
+    for (const relPath of paths) {
+      const key = cleanAssetKey(relPath);
+      if (this.assetDataUrlCache.has(key)) continue;
+      const url = resolvePublicAssetUrl(relPath);
+      void fetch(url)
+        .then(async (resp) => {
+          if (!resp.ok) return;
+          const blob = await resp.blob();
+          if (!blob.type.startsWith('image/')) return;
+          const dataUrl = await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+          if (!dataUrl) return;
+          this.assetDataUrlCache.set(key, dataUrl);
+          this.drawerEl.querySelectorAll<HTMLImageElement>(`img[data-asset-key="${key}"]`).forEach((imgEl) => {
+            if (imgEl.src !== dataUrl) imgEl.src = dataUrl;
+          });
+        })
+        .catch(() => {});
     }
   }
 
@@ -262,10 +296,7 @@ export class InventoryDrawer {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!this.isOpen) return;
       const k = e.key.toLowerCase();
-      if (k === 'escape') {
-        e.preventDefault();
-        this.toggle(false);
-      } else if (k === 'r') {
+      if (k === 'r') {
         e.preventDefault();
         this.rotateActiveOrHovered();
       }
@@ -312,7 +343,7 @@ export class InventoryDrawer {
           <div class="inv-pouch-card">
             <div class="inv-pouch-title">
               <div class="inv-pouch-crew">
-                <img class="inv-crew-portrait" src="${resolvePublicAssetUrl(m.portraitPath)}" alt="${m.name}" decoding="async" />
+                <img class="inv-crew-portrait" data-asset-key="${cleanAssetKey(m.portraitPath)}" src="${this.resolveCachedAssetSrc(m.portraitPath)}" alt="${m.name}" decoding="sync" />
                 <span class="inv-crew-name">${m.name.split(' ')[0]}</span>
               </div>
               <span class="inv-pouch-dim">2×2</span>
@@ -337,7 +368,7 @@ export class InventoryDrawer {
                   const sel = this.heldUid === ov.uid ? ' selected' : '';
                   return `
                     <button type="button" class="inv-ov-chip${sel}" data-ov-uid="${ov.uid}" title="${def.name} (${def.w}×${def.h})">
-                      <img src="${resolvePublicAssetUrl(def.iconPath)}" alt="${def.name}" decoding="async" />
+                      <img data-asset-key="${cleanAssetKey(def.iconPath)}" src="${this.resolveCachedAssetSrc(def.iconPath)}" alt="${def.name}" decoding="sync" />
                       <span>${def.name}</span>
                       <strong>×${ov.qty}</strong>
                     </button>
@@ -446,7 +477,7 @@ export class InventoryDrawer {
                data-cy="${it.y}"
                data-item-id="${it.itemId}"
                style="left:${left + 1}px;top:${top + 1}px;width:${width}px;height:${height}px;">
-            <img src="${resolvePublicAssetUrl(def.iconPath)}" alt="${def.name}" decoding="async" draggable="false" />
+            <img data-asset-key="${cleanAssetKey(def.iconPath)}" src="${this.resolveCachedAssetSrc(def.iconPath)}" alt="${def.name}" decoding="sync" draggable="false" />
             ${it.qty > 1 ? `<span class="inv-qty">${it.qty}</span>` : ''}
           </div>
         `;
