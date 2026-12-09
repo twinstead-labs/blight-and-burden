@@ -1,10 +1,10 @@
 import type { TerrainType } from '../data/terrain.ts';
 import { EventBus } from './EventBus.ts';
+import { BLACKSMITH_FORGE_POS } from './ashenfordLayout.ts';
 import {
   BOSS_CRATER_POS,
   WAYSTATION_1_POS,
   WAYSTATION_2_POS,
-  WELL_POS,
   ZONE_1_MIN_Z,
   ZONE_2_MIN_Z,
 } from './WorldMap.ts';
@@ -559,10 +559,8 @@ export class AudioManager {
   private computeDynamicFireDist(): number {
     const px = this.state.partyX;
     const pz = this.state.partyZ;
-    const hearthX = WELL_POS.x;
-    const hearthZ = WELL_POS.z - 8.5;
     return Math.min(
-      Math.hypot(px - hearthX, pz - hearthZ),
+      Math.hypot(px - BLACKSMITH_FORGE_POS.x, pz - BLACKSMITH_FORGE_POS.z),
       Math.hypot(px - WAYSTATION_1_POS.x, pz - WAYSTATION_1_POS.z),
       Math.hypot(px - WAYSTATION_2_POS.x, pz - WAYSTATION_2_POS.z)
     );

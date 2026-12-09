@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { ITEM_CATALOG } from '../../data/items.ts';
+import { SPECIALISTS } from '../../data/specialists.ts';
 import { GridInventory } from '../GridInventory.ts';
 
 describe('GridInventory (Gate 3.1)', () => {
@@ -109,5 +113,29 @@ describe('GridInventory (Gate 3.1)', () => {
     const res2 = inv.applyBlightContagion();
     expect(res2.spoiledStacks).toBe(0);
     expect(outsideFood.itemId).toBe('provisions');
+  });
+
+  it('verifies every item icon and specialist portrait resolves to a valid PNG file in public/', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    for (const def of Object.values(ITEM_CATALOG)) {
+      const rel = def.iconPath.replace(/^\.\//, '');
+      const fullPath = path.join(publicDir, rel);
+      expect(fs.existsSync(fullPath), `Missing icon ${fullPath}`).toBe(true);
+      const buf = fs.readFileSync(fullPath);
+      expect(buf[0]).toBe(0x89);
+      expect(buf[1]).toBe(0x50);
+      expect(buf[2]).toBe(0x4e);
+      expect(buf[3]).toBe(0x47);
+    }
+    for (const sp of Object.values(SPECIALISTS)) {
+      const rel = sp.portraitPath.replace(/^\.\//, '');
+      const fullPath = path.join(publicDir, rel);
+      expect(fs.existsSync(fullPath), `Missing portrait ${fullPath}`).toBe(true);
+      const buf = fs.readFileSync(fullPath);
+      expect(buf[0]).toBe(0x89);
+      expect(buf[1]).toBe(0x50);
+      expect(buf[2]).toBe(0x4e);
+      expect(buf[3]).toBe(0x47);
+    }
   });
 });

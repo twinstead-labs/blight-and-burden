@@ -817,6 +817,7 @@ body,
 }
 
 .inv-crew-portrait {
+  display: block;
   width: 22px;
   height: 22px;
   flex-shrink: 0;
@@ -892,6 +893,9 @@ body,
 }
 
 .inv-item img {
+  display: block;
+  width: 28px;
+  height: 28px;
   max-width: 82%;
   max-height: 82%;
   object-fit: contain;
@@ -943,6 +947,7 @@ body,
 }
 
 .inv-ov-chip img {
+  display: block;
   width: 16px;
   height: 16px;
   object-fit: contain;

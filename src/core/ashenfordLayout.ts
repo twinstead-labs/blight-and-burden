@@ -10,6 +10,7 @@ export const ASHENFORD_BOUNDS = {
 export const GATE_POS = { x: 400, z: 980 } as const;
 export const START_POS = { x: 400, z: 968 } as const;
 export const WELL_POS = { x: 400, z: 1014 } as const;
+export const BLACKSMITH_FORGE_POS = { x: 436.1, z: 1003.0 } as const;
 
 export interface AshenfordHouseDef {
   cx: number;

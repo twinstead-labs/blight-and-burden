@@ -6,9 +6,16 @@ import {
   type PlacedItem,
 } from '../core/GridInventory.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
-import { getItemDef, type ItemDef } from '../data/items.ts';
+import { getItemDef, ITEM_CATALOG, type ItemDef } from '../data/items.ts';
 
 const CELL_PX = 36;
+
+function resolvePublicAssetUrl(relPath: string): string {
+  const metaEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
+  const base = (metaEnv?.BASE_URL ?? './').replace(/\/?$/, '/');
+  const cleaned = relPath.replace(/^\.\//, '').replace(/^\//, '');
+  return `${base}${cleaned}`;
+}
 
 export class InventoryDrawer {
   private readonly root: HTMLElement;
@@ -24,6 +31,7 @@ export class InventoryDrawer {
   private hoverX = -1;
   private hoverY = -1;
   private inspectedItemId: string | null = null;
+  private lastRenderSignature = '';
 
   private unsubs: Array<() => void> = [];
 
@@ -37,8 +45,44 @@ export class InventoryDrawer {
     this.drawerEl.setAttribute('aria-label', 'Grid Inventory');
     this.root.appendChild(this.drawerEl);
 
+    this.preloadAssets();
     this.bindEvents();
     this.render();
+  }
+
+  private preloadAssets(): void {
+    if (typeof Image === 'undefined') return;
+    for (const def of Object.values(ITEM_CATALOG)) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = resolvePublicAssetUrl(def.iconPath);
+    }
+    for (const member of this.state.party) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = resolvePublicAssetUrl(member.portraitPath);
+    }
+  }
+
+  private computeRenderSignature(): string {
+    const inv = this.state.inventory;
+    const summary = inv.getWeightSummary();
+    const partySig = this.state.party.map((m) => `${m.id}:${m.name}:${m.portraitPath}`).join('|');
+    const itemsSig = inv.items
+      .map((i) => `${i.uid}@${i.containerId}:${i.x},${i.y},${i.rotated ? 1 : 0}:${i.itemId}:${i.qty}`)
+      .join('|');
+    const overflowSig = inv.overflow.map((o) => `${o.uid}:${o.itemId}:${o.qty}`).join('|');
+    return [
+      inv.transportTier,
+      summary.totalWeightKg.toFixed(2),
+      summary.maxWeightKg,
+      this.heldUid ?? '',
+      this.heldRotated ? '1' : '0',
+      this.inspectedItemId ?? '',
+      partySig,
+      itemsSig,
+      overflowSig,
+    ].join('#');
   }
 
   public getIsOpen(): boolean {
@@ -240,7 +284,12 @@ export class InventoryDrawer {
     );
   }
 
-  public render(): void {
+  public render(force = false): void {
+    const sig = this.computeRenderSignature();
+    if (!force && sig === this.lastRenderSignature && this.drawerEl.childElementCount > 0) {
+      return;
+    }
+    this.lastRenderSignature = sig;
     const inv = this.state.inventory;
     const summary = inv.getWeightSummary();
     const cargoDim = inv.getContainerDimensions('cargo');
@@ -263,7 +312,7 @@ export class InventoryDrawer {
           <div class="inv-pouch-card">
             <div class="inv-pouch-title">
               <div class="inv-pouch-crew">
-                <img class="inv-crew-portrait" src="${m.portraitPath}" alt="${m.name}" />
+                <img class="inv-crew-portrait" src="${resolvePublicAssetUrl(m.portraitPath)}" alt="${m.name}" decoding="async" />
                 <span class="inv-crew-name">${m.name.split(' ')[0]}</span>
               </div>
               <span class="inv-pouch-dim">2×2</span>
@@ -288,7 +337,7 @@ export class InventoryDrawer {
                   const sel = this.heldUid === ov.uid ? ' selected' : '';
                   return `
                     <button type="button" class="inv-ov-chip${sel}" data-ov-uid="${ov.uid}" title="${def.name} (${def.w}×${def.h})">
-                      <img src="${def.iconPath}" alt="${def.name}" />
+                      <img src="${resolvePublicAssetUrl(def.iconPath)}" alt="${def.name}" decoding="async" />
                       <span>${def.name}</span>
                       <strong>×${ov.qty}</strong>
                     </button>
@@ -397,7 +446,7 @@ export class InventoryDrawer {
                data-cy="${it.y}"
                data-item-id="${it.itemId}"
                style="left:${left + 1}px;top:${top + 1}px;width:${width}px;height:${height}px;">
-            <img src="${def.iconPath}" alt="${def.name}" draggable="false" />
+            <img src="${resolvePublicAssetUrl(def.iconPath)}" alt="${def.name}" decoding="async" draggable="false" />
             ${it.qty > 1 ? `<span class="inv-qty">${it.qty}</span>` : ''}
           </div>
         `;

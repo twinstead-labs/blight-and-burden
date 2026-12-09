@@ -5,6 +5,7 @@ import {
   ASHENFORD_FACILITIES,
   ASHENFORD_HOUSES,
   ASHENFORD_PLATEAU_Y,
+  BLACKSMITH_FORGE_POS,
   GATE_POS,
   WELL_POS,
   type AshenfordHouseDef,
@@ -146,7 +147,6 @@ export function buildAshenfordFortress(
 
   const gatePos = new THREE.Vector3(GATE_POS.x, plateauY + 2.8, ASHENFORD_BOUNDS.minZ - 1.5);
   lightAnchors.push(gatePos);
-  firePositions.push(gatePos);
 
   // 2. 6 Watchtowers (4 corners + 2 North Gate towers)
   const towerStoneMat = applyFogOfWar(
@@ -445,7 +445,7 @@ export function buildAshenfordFortress(
   };
 
   // Blacksmith Forge Ruin, Anvil, Grindstone & Hearth
-  const forgePos = new THREE.Vector3(smithyFac.cx - 2.4, plateauY + 1.2, smithyFac.cz + 0.5);
+  const forgePos = new THREE.Vector3(BLACKSMITH_FORGE_POS.x, plateauY + 1.2, BLACKSMITH_FORGE_POS.z);
   lightAnchors.push(forgePos);
   firePositions.push(forgePos);
   const smithyEmber = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.72, 6), new THREE.MeshBasicMaterial({ color: 0xff7b29 }));
@@ -540,32 +540,16 @@ export function buildAshenfordFortress(
 
   group.add(mergeStaticByMaterial(stationPropsGroup, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
 
-  // Hearth stone ring & brazier bowl (1 draw call)
-  const hearthPos = new THREE.Vector3(WELL_POS.x, plateauY + 1.1, WELL_POS.z - 8.5);
+  // Gatehouse brazier bowl (plaza road north of well kept clear)
   const wellMat = applyFogOfWar(
     new THREE.MeshStandardMaterial({ color: 0x524c48, roughness: 0.9, metalness: 0.08 }),
     fogUniforms
   );
-  const hearthGeo = mergeGeometries(
-    [
-      new THREE.TorusGeometry(0.68, 0.17, 5, 10).rotateX(Math.PI / 2).translate(hearthPos.x, plateauY + 0.12, hearthPos.z),
-      new THREE.CylinderGeometry(0.45, 0.32, 0.55, 7).translate(GATE_POS.x + 5.6, plateauY + 0.28, ASHENFORD_BOUNDS.minZ + 2.8),
-    ],
-    false
-  );
-  if (hearthGeo) {
-    const hMesh = new THREE.Mesh(hearthGeo, wellMat);
-    hMesh.castShadow = false;
-    hMesh.receiveShadow = true;
-    group.add(hMesh);
-  }
-
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.95, 6), new THREE.MeshBasicMaterial({ color: 0xff9b33 }));
-  flame.position.set(hearthPos.x, plateauY + 0.48, hearthPos.z);
-  group.add(flame);
-  flameMeshes.push(flame);
-  lightAnchors.push(hearthPos);
-  firePositions.push(hearthPos);
+  const brazierMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.32, 0.55, 7), wellMat);
+  brazierMesh.position.set(GATE_POS.x + 5.6, plateauY + 0.28, ASHENFORD_BOUNDS.minZ + 2.8);
+  brazierMesh.castShadow = false;
+  brazierMesh.receiveShadow = true;
+  group.add(brazierMesh);
 
   // 7. 7 Garrison Courtyard Shade Trees & SE Livestock Pen
   const shadeTreeMats: THREE.Matrix4[] = [];

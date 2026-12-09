@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AudioManager } from '../AudioManager.ts';
+import { BLACKSMITH_FORGE_POS, WELL_POS } from '../ashenfordLayout.ts';
 import { DAY_LENGTH_SECONDS, START_TIME_HOURS } from '../TimeSystem.ts';
 import {
   ASHENFORD_BOUNDS,
@@ -390,15 +391,24 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     }
     expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.14);
 
-    // Inside Ashenford (z >= 978) mutes all wilderness loops and fades in amb_ashenford
-    state.partyX = 400;
-    state.partyZ = 1014;
-    for (let i = 0; i < 30; i++) {
+    // Inside Ashenford (z >= 978) mutes all wilderness loops, fades in amb_ashenford, and keeps plaza road clear of campfire
+    state.partyX = WELL_POS.x;
+    state.partyZ = WELL_POS.z - 8.5;
+    for (let i = 0; i < 40; i++) {
       audio.update(0.1, 0, 'village', { isNight: false, timeHours: 14, inAshenford: true, riverDist: 99 });
     }
     expect(audio.getAmbienceGain('amb_z1_day')).toBe(0);
     expect(audio.getAmbienceGain('amb_z1_night')).toBe(0);
     expect(audio.getAmbienceGain('amb_ashenford')).toBeGreaterThan(0.15);
+    expect(audio.getAmbienceGain('amb_campfire')).toBeLessThan(0.01);
+
+    // Blacksmith Forge hearth triggers amb_campfire within < 13m
+    state.partyX = BLACKSMITH_FORGE_POS.x + 1;
+    state.partyZ = BLACKSMITH_FORGE_POS.z + 1;
+    for (let i = 0; i < 40; i++) {
+      audio.update(0.1, 0, 'village', { isNight: false, timeHours: 14, inAshenford: true, riverDist: 99 });
+    }
+    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.14);
 
     // Wolf howl triggers a non-looping StereoPannerNode one-shot
     const fired = audio.triggerWolfHowl(0.45);
