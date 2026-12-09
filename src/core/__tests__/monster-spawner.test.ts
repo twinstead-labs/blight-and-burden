@@ -132,5 +132,26 @@ describe('Gate 3.2 — MonsterSpawner Exclusion Masks & Backward-Compatible Save
     stateLegacy.applySavedState(legacyLoaded);
     expect(stateLegacy.party[0].xp).toBe(0);
     expect(stateLegacy.spawner.activePatrols.length).toBe(17);
+    expect(stateLegacy.clearedLairIds.size).toBe(0);
+  });
+
+  it('Gate 3.2C — spawns 2-3 Blight Lairs per zone respecting Waystation 38m, Road 18m & 22m POI/crossing exclusions', () => {
+    const map = new WorldMap();
+    expect(map.blightLairs.length).toBe(7); // 3 Z1 + 2 Z2 + 2 Z3
+    expect(map.blightLairs.filter((l) => l.zone === 1).length).toBe(3);
+    expect(map.blightLairs.filter((l) => l.zone === 2).length).toBe(2);
+    expect(map.blightLairs.filter((l) => l.zone === 3).length).toBe(2);
+
+    for (const lair of map.blightLairs) {
+      expect(lair.z).toBeLessThan(ASHENFORD_SAFE_MAX_Z);
+      expect(Math.hypot(lair.x - WAYSTATION_1_POS.x, lair.z - WAYSTATION_1_POS.z)).toBeGreaterThanOrEqual(
+        WAYSTATION_NO_SPAWN_RADIUS_M - 0.1
+      );
+      expect(Math.hypot(lair.x - WAYSTATION_2_POS.x, lair.z - WAYSTATION_2_POS.z)).toBeGreaterThanOrEqual(
+        WAYSTATION_NO_SPAWN_RADIUS_M - 0.1
+      );
+      expect(map.getDistanceToRoadM(lair.x, lair.z)).toBeGreaterThanOrEqual(18 - 0.1);
+      expect(map.isSolidAt(lair.x, lair.z, 0.8, { z1: true, z2: true })).toBe(false);
+    }
   });
 });

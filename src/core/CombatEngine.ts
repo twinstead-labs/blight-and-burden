@@ -100,6 +100,7 @@ export interface CombatUnit {
   pendingTell: PendingEnemyTell | null;
   roundCounter: number;
   sporeVulnerable?: boolean;
+  enraged?: boolean;
   baseXp: number;
 }
 
@@ -133,6 +134,7 @@ export interface CombatLogEvent {
     | 'supply'
     | 'bait'
     | 'vp_hold'
+    | 'enrage'
     | 'victory'
     | 'defeat'
     | 'fled';
@@ -140,6 +142,8 @@ export interface CombatLogEvent {
   targetId?: string;
   skillId?: string;
   mitigated?: boolean;
+  glancing?: boolean;
+  movePath?: Array<{ col: number; row: number }>;
   col?: number;
   row?: number;
   amount?: number;
@@ -154,6 +158,7 @@ export interface CombatSetupOptions {
   riskTier: EncounterRiskTier;
   encounterTitle: string;
   patrolId?: string;
+  lairId?: string;
   gatekeeperId?: 'z1' | 'z2';
   enemies: MonsterArchetype[];
   party: Array<{
@@ -181,6 +186,7 @@ export interface CombatResult {
   zone: ZoneId;
   riskTier: EncounterRiskTier;
   patrolId?: string;
+  lairId?: string;
   gatekeeperId?: 'z1' | 'z2';
   roundsElapsed: number;
   vpRemaining: number;
@@ -228,8 +234,10 @@ export class CombatEngine {
   public readonly riskTier: EncounterRiskTier;
   public readonly encounterTitle: string;
   public readonly patrolId?: string;
+  public readonly lairId?: string;
   public readonly gatekeeperId?: 'z1' | 'z2';
   public readonly isBossFight: boolean;
+  public readonly bossRecommendedLevel: number;
   public readonly transportTier: TransportTier;
   public readonly inventory?: GridInventory;
   private readonly rng: () => number;
@@ -270,6 +278,7 @@ export class CombatEngine {
     this.riskTier = opts.riskTier;
     this.encounterTitle = opts.encounterTitle;
     this.patrolId = opts.patrolId;
+    this.lairId = opts.lairId;
     this.gatekeeperId = opts.gatekeeperId;
     this.isBossFight = Boolean(opts.gatekeeperId);
     this.transportTier = opts.transportTier;
@@ -403,6 +412,12 @@ export class CombatEngine {
 
     this.buildTurnSlots(Boolean(opts.surprised));
     this.selectFirstReadyAlly();
+
+    const bossUnit = this.units.find((u) => u.team === 'enemy' && u.isBoss);
+    this.bossRecommendedLevel =
+      this.isBossFight && bossUnit
+        ? (bossUnit.monsterKind ? MONSTER_PROFILES[bossUnit.monsterKind]?.recommendedLevel : undefined) ?? bossUnit.level
+        : 0;
   }
 
   private generateObstacles(seed: number): ObstacleKind[][] {
@@ -593,6 +608,7 @@ export class CombatEngine {
     let atk = unit.atk;
     if (unit.exhausted) atk *= 0.75;
     if (this.hasStatus(unit, 'atk_debuff')) atk *= 0.8;
+    if (unit.enraged) atk *= 1.15;
     if (unit.team === 'enemy') {
       const commanderNearby = this.units.some(
         (other) =>
@@ -895,6 +911,7 @@ export class CombatEngine {
     let aooTriggered = false;
     let trapped = false;
     const aooFiredFrom = new Set<string>();
+    const stepsTaken: Array<{ col: number; row: number }> = [];
 
     for (const step of res.path) {
       if (!hasFreeDisengage) {
@@ -907,6 +924,16 @@ export class CombatEngine {
             this.performStrike(attacker, unit, 1.0, { isAoO: true });
             if (unit.hp <= 0) {
               unit.movedThisTurn = true;
+              if (stepsTaken.length > 0) {
+                this.logs.push({
+                  type: 'move',
+                  unitId: unit.id,
+                  col: unit.col,
+                  row: unit.row,
+                  movePath: stepsTaken,
+                  text: `${unit.name} moved to (${unit.col}, ${unit.row}).`,
+                });
+              }
               this.refreshEngagements();
               this.checkVictoryOrDefeat();
               return { moved: true, aooTriggered, trapped };
@@ -918,6 +945,7 @@ export class CombatEngine {
       unit.facingYaw = Math.atan2(step.col - unit.col, step.row - unit.row);
       unit.col = step.col;
       unit.row = step.row;
+      stepsTaken.push({ col: step.col, row: step.row });
 
       const haz = this.hazards.find((h) => h.col === step.col && h.row === step.row);
       if (haz && unit.team === 'ally') {
@@ -963,6 +991,7 @@ export class CombatEngine {
       unitId: unit.id,
       col: unit.col,
       row: unit.row,
+      movePath: stepsTaken,
       text: `${unit.name} moved to (${unit.col}, ${unit.row}).`,
     });
     this.refreshEngagements();
@@ -1866,8 +1895,25 @@ export class CombatEngine {
     const flankMult = isFlank ? 1.3 : 1.0;
 
     let bonusMult = attacker.allSkillDmgMult;
+    let bossPassiveMitigated = false;
+    let isGlancing = false;
     if (attacker.team === 'ally' && defender.isBoss) {
       bonusMult *= attacker.bossDmgMult;
+    }
+    if (defender.monsterKind === 'boss_maw' && !isFlank && !this.hasStatus(defender, 'marked')) {
+      bonusMult *= 0.8;
+      bossPassiveMitigated = true;
+    } else if (defender.monsterKind === 'boss_warrok' && !this.hasStatus(defender, 'marked')) {
+      bonusMult *= 0.8;
+      bossPassiveMitigated = true;
+    }
+    if (this.isBossFight && this.bossRecommendedLevel > 0) {
+      if (attacker.team === 'ally' && !attacker.isTransport && this.bossRecommendedLevel - attacker.level >= 2) {
+        bonusMult *= 0.65;
+        isGlancing = true;
+      } else if (attacker.team === 'enemy' && defender.team === 'ally' && !defender.isTransport && this.bossRecommendedLevel - defender.level >= 2) {
+        bonusMult *= 1.3;
+      }
     }
     if (this.hasStatus(defender, 'marked')) {
       bonusMult *= 1.35;
@@ -1897,14 +1943,34 @@ export class CombatEngine {
       amount: dmg,
       crit: isCrit,
       flank: isFlank,
-      mitigated: Boolean(bulwarkSt) || effDef >= 8,
-      text: `${attacker.name} dealt ${dmg}${isCrit ? ' CRIT' : ''}${isFlank ? ' FLANK' : ''} DMG to ${defender.name}.`,
+      glancing: isGlancing,
+      mitigated: Boolean(bulwarkSt) || bossPassiveMitigated || effDef >= 8,
+      text: `${attacker.name} dealt ${dmg}${isGlancing ? ' GLANCING' : ''}${isCrit ? ' CRIT' : ''}${isFlank ? ' FLANK' : ''} DMG to ${defender.name}.`,
     });
 
     if (defender.hp <= 0) {
       this.handleUnitDeath(defender);
+    } else {
+      this.checkBossEnrage(defender);
     }
     return dmg;
+  }
+
+  private checkBossEnrage(unit: CombatUnit): void {
+    if (
+      unit.hp > 0 &&
+      (unit.monsterKind === 'boss_maw' || unit.monsterKind === 'boss_warrok') &&
+      !unit.enraged &&
+      unit.hp < unit.maxHp * 0.5
+    ) {
+      unit.enraged = true;
+      this.logs.push({
+        type: 'enrage',
+        unitId: unit.id,
+        targetId: unit.id,
+        text: `${unit.name} ENRAGED! +15% ATK`,
+      });
+    }
   }
 
   private applyDirectDamage(target: CombatUnit, rawDmg: number, label: string): void {
@@ -1918,6 +1984,8 @@ export class CombatEngine {
     });
     if (target.hp <= 0) {
       this.handleUnitDeath(target);
+    } else {
+      this.checkBossEnrage(target);
     }
   }
 
@@ -2049,7 +2117,14 @@ export class CombatEngine {
 
     if (outcome === 'victory') {
       const baseSum = enemies.reduce((s, e) => s + e.baseXp, 0);
-      xpMult = this.riskTier === 'veteran' ? 1.25 : this.riskTier === 'stalker' ? 1.35 : 1.0;
+      xpMult =
+        this.riskTier === 'lair'
+          ? 1.4
+          : this.riskTier === 'veteran'
+            ? 1.25
+            : this.riskTier === 'stalker'
+              ? 1.35
+              : 1.0;
 
       const avgLv = allies.reduce((s, a) => s + a.level, 0) / Math.max(1, allies.length);
       if (avgLv >= ZONE_RECOMMENDED_LEVEL[this.zone] + 3) {
@@ -2068,6 +2143,9 @@ export class CombatEngine {
         silverReward = 75;
         creepDelta = -12;
         lootItems.push({ itemId: 'broken_grand_relic', qty: 1 }, { itemId: 'raw_blight_crystal', qty: 1 });
+      } else if (this.riskTier === 'lair') {
+        silverReward = 20 + this.zone * 5;
+        lootItems.push({ itemId: 'war_salvage', qty: 2 });
       } else {
         const baseSilver = 8 + this.zone * 5;
         silverReward = this.riskTier === 'stalker' ? baseSilver * 2 : baseSilver;
@@ -2107,6 +2185,7 @@ export class CombatEngine {
       zone: this.zone,
       riskTier: this.riskTier,
       patrolId: this.patrolId,
+      lairId: this.lairId,
       gatekeeperId: this.gatekeeperId,
       roundsElapsed: this.round,
       vpRemaining: this.valorPoints,

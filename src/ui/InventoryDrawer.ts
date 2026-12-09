@@ -46,7 +46,7 @@ export class InventoryDrawer {
 
     this.drawerEl = document.createElement('aside');
     this.drawerEl.id = 'inventory-drawer';
-    this.drawerEl.className = 'inventory-drawer hidden';
+    this.drawerEl.className = 'inventory-drawer bb-panel hidden';
     this.drawerEl.setAttribute('aria-label', 'Grid Inventory');
     this.root.appendChild(this.drawerEl);
 
@@ -392,14 +392,16 @@ export class InventoryDrawer {
       <div class="inv-header">
         <div class="inv-title-wrap">
           <span class="inv-title">Field Pack &amp; Cargo</span>
-          <span class="inv-tier-chip">${tierName}</span>
+          <span class="inv-tier-chip bb-badge">${tierName}</span>
         </div>
         <div class="inv-actions">
-          <button type="button" class="inv-btn" id="btn-inv-rotate" title="Rotate Selected [R]">Rotate [R]</button>
-          <button type="button" class="inv-btn" id="btn-inv-autosort" title="Auto-Sort Cargo">Auto-Sort</button>
-          <button type="button" class="inv-close" id="btn-inv-close" title="Close [I]">×</button>
+          <button type="button" class="inv-btn bb-btn" id="btn-inv-rotate" title="Rotate Selected [R]">Rotate [R]</button>
+          <button type="button" class="inv-btn bb-btn" id="btn-inv-autosort" title="Auto-Sort Cargo">Auto-Sort</button>
+          <button type="button" class="inv-close bb-btn" id="btn-inv-close" title="Close [I]">×</button>
         </div>
       </div>
+
+      <div class="bb-divider"></div>
 
       <div class="inv-weight-row ${summary.isOverencumbered ? 'over' : ''}">
         <span class="inv-weight-text">Load: <strong>${summary.totalWeightKg.toFixed(1)}</strong> / ${summary.maxWeightKg} kg</span>

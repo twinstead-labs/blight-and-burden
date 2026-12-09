@@ -54,6 +54,7 @@ export interface SavePayloadV1 {
   telemetry: CampaignTelemetry;
   activePatrols?: ActivePatrolRecord[];
   defeatedPatrolIds?: string[];
+  clearedLairIds?: string[];
 }
 
 export interface StorageLike {

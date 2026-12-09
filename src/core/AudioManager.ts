@@ -84,21 +84,21 @@ const ALL_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = [
 ];
 
 const COMBAT_SFX_KEY_TO_FILE: Partial<Record<CombatSfxKind, { file: CombatSfxFileKey; gain: number; jitter: boolean }>> = {
-  combat_start: { file: 'sfx_combat_start', gain: 0.45, jitter: false },
-  sword_hit: { file: 'sfx_sword_hit', gain: 0.36, jitter: true },
-  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.38, jitter: true },
-  shield_block: { file: 'sfx_shield_block', gain: 0.36, jitter: true },
-  magic_cast: { file: 'sfx_magic_cast', gain: 0.36, jitter: true },
-  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.34, jitter: true },
-  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.44, jitter: true },
-  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.4, jitter: true },
-  monster_roar: { file: 'sfx_monster_roar', gain: 0.46, jitter: true },
-  monster_die: { file: 'sfx_monster_die', gain: 0.4, jitter: true },
-  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.52, jitter: false },
-  player_die: { file: 'sfx_player_die', gain: 0.44, jitter: true },
-  heal_potion: { file: 'sfx_heal_potion', gain: 0.38, jitter: true },
-  victory: { file: 'sfx_victory', gain: 0.48, jitter: false },
-  defeat: { file: 'sfx_defeat', gain: 0.48, jitter: false },
+  combat_start: { file: 'sfx_combat_start', gain: 0.65, jitter: false },
+  sword_hit: { file: 'sfx_sword_hit', gain: 0.64, jitter: true },
+  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.65, jitter: true },
+  shield_block: { file: 'sfx_shield_block', gain: 0.64, jitter: true },
+  magic_cast: { file: 'sfx_magic_cast', gain: 0.64, jitter: true },
+  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.62, jitter: true },
+  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.72, jitter: true },
+  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.65, jitter: true },
+  monster_roar: { file: 'sfx_monster_roar', gain: 0.72, jitter: true },
+  monster_die: { file: 'sfx_monster_die', gain: 0.66, jitter: true },
+  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.75, jitter: false },
+  player_die: { file: 'sfx_player_die', gain: 0.68, jitter: true },
+  heal_potion: { file: 'sfx_heal_potion', gain: 0.64, jitter: true },
+  victory: { file: 'sfx_victory', gain: 0.72, jitter: false },
+  defeat: { file: 'sfx_defeat', gain: 0.72, jitter: false },
 };
 
 export interface AudioEnvParams {
@@ -136,7 +136,11 @@ export class AudioManager {
   private battleAmbBuffer: AudioBuffer | null = null;
   private battleAmbSource: AudioBufferSourceNode | null = null;
   private battleAmbGain: GainNode | null = null;
+  private battleAmbFilter: BiquadFilterNode | null = null;
   private battleAmbActive = false;
+  private pendingCombatStartSfx = false;
+  private prefetchedRaw = new Map<string, Promise<ArrayBuffer | null>>();
+  private currentAudioZone: 'ashenford' | 1 | 2 | 3 = 'ashenford';
   private wolfBuffers = new Map<WolfShotKey, AudioBuffer>();
   private ambLoops = new Map<AmbLoopKey, AmbLoopRuntime>();
   private loadingBuffers = false;
@@ -213,6 +217,10 @@ export class AudioManager {
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', this.onGesture, { passive: true });
       window.addEventListener('keydown', this.onGesture, { passive: true });
+      if (typeof fetch !== 'undefined' && !deps.fetchAudio) {
+        const startUrl = './assets/audio/sfx_combat_start.mp3';
+        this.prefetchedRaw.set(startUrl, this.fetchArrayBuffer(startUrl));
+      }
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibility);
@@ -319,6 +327,10 @@ export class AudioManager {
     return this.lastAmbientScalar;
   }
 
+  public hasCombatSfxBuffered(fileKey: CombatSfxFileKey): boolean {
+    return this.combatSfxBuffers.has(fileKey);
+  }
+
   public getContextState(): string {
     return this.ctx ? this.ctx.state : 'uninitialized';
   }
@@ -349,6 +361,11 @@ export class AudioManager {
 
   private async fetchArrayBuffer(url: string): Promise<ArrayBuffer | null> {
     if (this.deps.fetchAudio) return this.deps.fetchAudio(url);
+    const cached = this.prefetchedRaw.get(url);
+    if (cached) {
+      this.prefetchedRaw.delete(url);
+      return cached;
+    }
     if (typeof fetch === 'undefined') return null;
     try {
       const resp = await fetch(url);
@@ -510,7 +527,17 @@ export class AudioManager {
       }
     });
 
-    const combatSfxJobs = ALL_COMBAT_SFX_KEYS.map(async (k) => {
+    const combatStartJob = decodeSafe('./assets/audio/sfx_combat_start.mp3').then((decoded) => {
+      if (decoded && !this.destroyed) {
+        this.combatSfxBuffers.set('sfx_combat_start', decoded);
+        if (this.pendingCombatStartSfx) {
+          this.pendingCombatStartSfx = false;
+          this.playCombatSfx('combat_start');
+        }
+      }
+    });
+
+    const combatSfxJobs = ALL_COMBAT_SFX_KEYS.filter((k) => k !== 'sfx_combat_start').map(async (k) => {
       const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
       if (decoded && !this.destroyed) {
         this.combatSfxBuffers.set(k, decoded);
@@ -526,7 +553,7 @@ export class AudioManager {
       }
     });
 
-    await Promise.all([...sfxJobs, ...ambJobs, ...wolfJobs, ...combatSfxJobs, battleAmbJob]);
+    await Promise.all([combatStartJob, ...sfxJobs, ...ambJobs, ...wolfJobs, ...combatSfxJobs, battleAmbJob]);
   }
 
   private applyMasterVolume(volume: number): void {
@@ -571,9 +598,21 @@ export class AudioManager {
     src.buffer = this.battleAmbBuffer;
     src.loop = true;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.14;
-    src.connect(gain);
-    gain.connect(this.sfxBusGain ?? this.ctx.destination);
+    gain.gain.value = 0.04;
+    const dest = this.sfxBusGain ?? this.ctx.destination;
+    if (typeof this.ctx.createBiquadFilter === 'function') {
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 2500;
+      lp.Q.value = 0.7;
+      src.connect(gain);
+      gain.connect(lp);
+      lp.connect(dest);
+      this.battleAmbFilter = lp;
+    } else {
+      src.connect(gain);
+      gain.connect(dest);
+    }
     src.start();
     this.battleAmbSource = src;
     this.battleAmbGain = gain;
@@ -597,24 +636,36 @@ export class AudioManager {
       }
       this.battleAmbGain = null;
     }
+    if (this.battleAmbFilter) {
+      try {
+        this.battleAmbFilter.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.battleAmbFilter = null;
+    }
   }
 
   public playBattleMusic(enabled = true): void {
     this.inBattleMode = enabled;
-    if (!enabled) this.setCombatAmbienceActive(false);
+    if (!enabled) {
+      this.pendingCombatStartSfx = false;
+      this.setCombatAmbienceActive(false);
+    }
     if (enabled) this.switchBgm('bgm_battle', true);
     else this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
   }
 
-  public syncBgmForPosition(x: number, z: number, forcePlay = false): void {
+  public syncBgmForPosition(_x: number, _z: number, _forcePlay = false): void {
     if (this.destroyed || !this.unlocked || this.inBattleMode) return;
-    let next: BgmKey;
-    if (this.state.isInsideAshenford(x, z)) next = 'bgm_village';
-    else if (z >= ZONE_1_MIN_Z) next = 'bgm_explore_z1';
-    else if (z >= ZONE_2_MIN_Z) next = 'bgm_mire_z2';
-    else next = 'bgm_ash_z3';
-
-    this.switchBgm(next, forcePlay);
+    // Pure-Ambience Overworld: zero BGM outside combat (Ashenford included)
+    this.activeBgmKey = null;
+    for (const k of ALL_BGM_KEYS) {
+      this.bgmTargets.set(k, 0);
+    }
+    for (const a of this.bgmEls.values()) {
+      if (!a.paused) a.pause();
+    }
   }
 
   private switchBgm(target: BgmKey, forcePlay = false): void {
@@ -622,7 +673,7 @@ export class AudioManager {
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
-      const vol = k === 'bgm_village' ? 0.28 : 0.42;
+      const vol = k === 'bgm_battle' ? 0.26 : 0;
       this.bgmTargets.set(k, k === target && !this.state.muted ? vol : 0);
     }
 
@@ -658,7 +709,10 @@ export class AudioManager {
     const spec = COMBAT_SFX_KEY_TO_FILE[kind];
     if (!spec) return;
     const buf = this.combatSfxBuffers.get(spec.file);
-    if (!buf || typeof this.ctx.createBufferSource !== 'function') return;
+    if (!buf || typeof this.ctx.createBufferSource !== 'function') {
+      if (kind === 'combat_start') this.pendingCombatStartSfx = true;
+      return;
+    }
 
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
@@ -799,9 +853,28 @@ export class AudioManager {
       nightBlend = 1;
     }
 
-    const inTownOrGate = Boolean(env.inAshenford) || this.state.partyZ >= 978;
-    const zone: 1 | 2 | 3 =
-      env.zone ?? (this.state.partyZ >= ZONE_1_MIN_Z ? 1 : this.state.partyZ >= ZONE_2_MIN_Z ? 2 : 3);
+    const pz = this.state.partyZ;
+    if (env.inAshenford === true || pz >= 978) {
+      this.currentAudioZone = 'ashenford';
+    } else if (env.zone !== undefined) {
+      this.currentAudioZone = env.zone;
+    } else {
+      // 10m (+/-5m) hysteresis band across Ashenford <-> Z1 <-> Z2 <-> Z3 borders
+      if (this.currentAudioZone === 'ashenford') {
+        if (pz < 973) this.currentAudioZone = pz >= ZONE_1_MIN_Z ? 1 : pz >= ZONE_2_MIN_Z ? 2 : 3;
+      } else if (this.currentAudioZone === 1) {
+        if (pz >= 978) this.currentAudioZone = 'ashenford';
+        else if (pz < ZONE_1_MIN_Z - 5) this.currentAudioZone = pz < ZONE_2_MIN_Z - 5 ? 3 : 2;
+      } else if (this.currentAudioZone === 2) {
+        if (pz >= ZONE_1_MIN_Z + 5) this.currentAudioZone = 1;
+        else if (pz < ZONE_2_MIN_Z - 5) this.currentAudioZone = 3;
+      } else {
+        if (pz >= ZONE_2_MIN_Z + 5) this.currentAudioZone = pz >= ZONE_1_MIN_Z + 5 ? 1 : 2;
+      }
+    }
+
+    const inTownOrGate = this.currentAudioZone === 'ashenford';
+    const zone: 1 | 2 | 3 = this.currentAudioZone === 'ashenford' ? 1 : this.currentAudioZone;
     const fireDist = env.fireDist ?? this.computeDynamicFireDist();
 
     const craterDist = Math.hypot(this.state.partyX - BOSS_CRATER_POS.x, this.state.partyZ - BOSS_CRATER_POS.z);
@@ -817,29 +890,36 @@ export class AudioManager {
 
     if (this.inBattleMode || inTownOrGate) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.22 : 0, 1.0);
+      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.38 : 0, 1.0);
     } else {
       setTarget('amb_ashenford', 0, 1.0);
-      setTarget('amb_z1_day', zone === 1 ? 0.26 * (1 - nightBlend) : 0, 1.0);
-      setTarget('amb_z1_night', zone === 1 ? 0.26 * nightBlend : 0, 1.0);
-      setTarget('amb_z2_mire', zone === 2 ? 0.28 : 0, 1.0 - 0.1 * nightBlend);
-      setTarget('amb_z3_ash', zone === 3 ? 0.3 : 0, 1.0 - 0.12 * nightBlend);
+      setTarget('amb_z1_day', zone === 1 ? 0.38 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.38 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.40 : 0, 1.0 - 0.1 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.42 : 0, 1.0 - 0.12 * nightBlend);
 
       const nightDreadTarget =
-        zone === 1 ? 0.07 : zone === 2 ? 0.16 : 0.24 + 0.08 * craterProx;
+        zone === 1 ? 0.10 : zone === 2 ? 0.22 : 0.30 + 0.10 * craterProx;
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
     const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
     setTarget('amb_campfire', linFire * linFire * 0.24, 1.0);
 
-    // Smooth crossfade (0.4s mute in town -> rate >= 7.5/s; ~1.2s ambient crossfade -> rate ~2.5/s)
+    // Smooth 3.8-4.0s linear zone swell/fade (~0.105/s across 0..0.40)
+    const maxSwellStep = (this.inBattleMode ? 0.9 : 0.105) * clampedDt;
     for (const key of ALL_AMB_LOOP_KEYS) {
       const entry = this.ambLoops.get(key)!;
-      const isWild = WILDERNESS_LOOP_KEYS.includes(key);
-      const fadeRate = key === 'amb_campfire' ? 5.5 : inTownOrGate && isWild ? 8.5 : 2.5;
-      const alpha = Math.min(1, clampedDt * fadeRate);
-      entry.currentGain += (entry.targetGain - entry.currentGain) * alpha;
+      if (key === 'amb_campfire') {
+        entry.currentGain += (entry.targetGain - entry.currentGain) * Math.min(1, clampedDt * 5.5);
+      } else {
+        const diff = entry.targetGain - entry.currentGain;
+        if (Math.abs(diff) <= maxSwellStep) {
+          entry.currentGain = entry.targetGain;
+        } else {
+          entry.currentGain += Math.sign(diff) * maxSwellStep;
+        }
+      }
       if (Math.abs(entry.targetGain - entry.currentGain) < 0.001) {
         entry.currentGain = entry.targetGain;
       }
@@ -901,7 +981,7 @@ export class AudioManager {
                   ? 'footstep_mud'
                   : 'footstep_grass';
           const rateJitter = 0.94 + Math.random() * 0.12;
-          const vol = terrain === 'mud' ? 0.035 : terrain === 'village' ? 0.025 : 0.03;
+          const vol = terrain === 'mud' ? 0.015 : terrain === 'village' ? 0.012 : 0.014;
           this.playBuffer(key, vol, rateJitter, true);
         }
       }

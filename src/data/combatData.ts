@@ -467,9 +467,9 @@ export const MONSTER_PROFILES: Record<MonsterArchetype, MonsterStatProfile> = {
     name: 'The Mire-Tusk Sovereign',
     rigId: 'boss_maw',
     ai: 'bruiser',
-    maxHp: 210,
-    atk: 18,
-    def: 6,
+    maxHp: 380,
+    atk: 25,
+    def: 9,
     move: 4,
     baseXp: 180,
     isBoss: true,
@@ -481,9 +481,9 @@ export const MONSTER_PROFILES: Record<MonsterArchetype, MonsterStatProfile> = {
     name: 'The Cinder-Bound Warlord',
     rigId: 'boss_warrok',
     ai: 'commander',
-    maxHp: 420,
-    atk: 26,
-    def: 11,
+    maxHp: 680,
+    atk: 35,
+    def: 14,
     move: 4,
     baseXp: 320,
     isBoss: true,
@@ -611,7 +611,7 @@ export function applyCrewXpToState(
   return { oldLevel, newLevel: curLevel, xpAdded: Math.round(rawXp), unlockedMilestones };
 }
 
-export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'gatekeeper';
+export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper';
 
 export interface SquadTemplateEntry {
   name: string;
@@ -646,14 +646,14 @@ export function buildEnemySquadForEncounter(
   if (gatekeeperId === 'z1') {
     return {
       title: 'The Mire-Tusk Sovereign',
-      members: ['boss_maw', 'romero', 'wolf', 'wolf'],
+      members: ['boss_maw', 'romero', 'romero', 'wolf', 'wolf'],
       isBossFight: true,
     };
   }
   if (gatekeeperId === 'z2') {
     return {
       title: 'The Cinder-Bound Warlord',
-      members: ['boss_warrok', 'warzombie', 'brady'],
+      members: ['boss_warrok', 'warzombie', 'warzombie', 'brady', 'drake'],
       isBossFight: true,
     };
   }

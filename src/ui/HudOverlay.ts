@@ -99,10 +99,10 @@ export class HudOverlay {
       <div class="hud-loading" id="hud-loading">Loading Expedition… 0%</div>
 
       <div class="hud-top-band">
-        <div class="hud-companions collapsed" id="hud-companions">
+        <div class="hud-companions bb-panel collapsed" id="hud-companions">
           <div class="companions-bar">
             <div class="party-mini-strip" id="hud-party-strip"></div>
-            <button type="button" class="drawer-header" id="btn-companions-toggle" title="Expand / Collapse Companions">
+            <button type="button" class="drawer-header bb-btn" id="btn-companions-toggle" title="Expand / Collapse Companions">
               <span class="drawer-title">Crew</span>
               <span class="drawer-arrow" id="companions-arrow">▸</span>
             </button>
@@ -110,7 +110,7 @@ export class HudOverlay {
           <div class="party-list" id="hud-party"></div>
         </div>
 
-        <div class="hud-pill hud-center-pill" id="hud-ribbon">
+        <div class="hud-pill hud-center-pill bb-panel" id="hud-ribbon">
           <span class="clock-chip">
             <span id="hud-clock-icon">${SUN_SVG}</span>
             <strong id="hud-clock-text">Day 1 · 08:30 · Morning</strong>
@@ -120,7 +120,7 @@ export class HudOverlay {
           <span class="hud-gate" id="hud-gate-dist"></span>
         </div>
 
-        <div class="hud-pill hud-stats-pill" id="hud-stats-pill">
+        <div class="hud-pill hud-stats-pill bb-panel" id="hud-stats-pill">
           <span class="hud-stat blight">Blight <strong id="hud-creep">0%</strong></span>
           <span class="hud-div"></span>
           <span class="hud-stat amber"><strong id="hud-silver">15</strong>s</span>
@@ -129,26 +129,26 @@ export class HudOverlay {
           <span class="hud-div"></span>
           <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
           <span class="hud-div"></span>
-          <span class="saved-chip hidden" id="hud-saved-chip">Saved ✓</span>
-          <button type="button" class="settings-gear-btn" id="btn-settings" title="Pause &amp; Settings [Esc]">${ICON_GEAR}</button>
+          <span class="saved-chip bb-badge hidden" id="hud-saved-chip">Saved ✓</span>
+          <button type="button" class="settings-gear-btn bb-btn" id="btn-settings" title="Pause &amp; Settings [Esc]">${ICON_GEAR}</button>
         </div>
       </div>
 
       <div class="hud-bottom-band">
-        <span class="perf-pill" id="hud-fps">60 FPS</span>
-        <div class="hud-toast" id="hud-toast"></div>
+        <span class="perf-pill bb-badge" id="hud-fps">60 FPS</span>
+        <div class="hud-toast bb-panel" id="hud-toast"></div>
         <div class="dock-cluster">
-          <div class="action-dock">
-            <button type="button" class="icon-btn accent" id="btn-inventory" title="Grid Inventory [I]">
+          <div class="action-dock bb-panel">
+            <button type="button" class="icon-btn bb-btn accent" id="btn-inventory" title="Grid Inventory [I]">
               ${ICON_PACK}<span class="key-tag">I</span>
             </button>
-            <button type="button" class="icon-btn" data-stub="Camp Roster unlocks in Gate 3.3" title="Make Camp [C]">
+            <button type="button" class="icon-btn bb-btn" data-stub="Camp Roster unlocks in Gate 3.3" title="Make Camp [C]">
               ${ICON_CAMP}<span class="key-tag">C</span>
             </button>
-            <button type="button" class="icon-btn" data-stub="World Map unlocks in Gate 3.3" title="World Map [M]">
+            <button type="button" class="icon-btn bb-btn" data-stub="World Map unlocks in Gate 3.3" title="World Map [M]">
               ${ICON_MAP}<span class="key-tag">M</span>
             </button>
-            <button type="button" class="icon-btn accent" id="btn-transport" title="Cycle Transport [T]">
+            <button type="button" class="icon-btn bb-btn accent" id="btn-transport" title="Cycle Transport [T]">
               ${ICON_TRANSPORT}<span class="key-tag">T</span>
             </button>
           </div>
@@ -156,25 +156,27 @@ export class HudOverlay {
       </div>
 
       <div class="pause-modal-backdrop hidden" id="pause-modal-backdrop" role="presentation">
-        <div class="pause-modal" id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title">
+        <div class="pause-modal bb-panel" id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title">
           <div class="pause-modal-head">
             <h2 class="pause-modal-title" id="pause-modal-title">Expedition Paused</h2>
-            <button type="button" class="pause-close-btn" id="btn-pause-close" title="Resume [Esc]">×</button>
+            <button type="button" class="pause-close-btn bb-btn" id="btn-pause-close" title="Resume [Esc]">×</button>
           </div>
 
           <div class="pause-actions-col">
-            <button type="button" class="pause-btn primary" id="btn-pause-resume">Resume Expedition</button>
-            <button type="button" class="pause-btn" id="btn-pause-save">Save Game</button>
-            <button type="button" class="pause-btn" id="btn-pause-load">Load Save</button>
-            <button type="button" class="pause-btn danger" id="btn-pause-new">New Expedition</button>
+            <button type="button" class="pause-btn bb-btn-primary primary" id="btn-pause-resume">Resume Expedition</button>
+            <button type="button" class="pause-btn bb-btn" id="btn-pause-save">Save Game</button>
+            <button type="button" class="pause-btn bb-btn" id="btn-pause-load">Load Save</button>
+            <button type="button" class="pause-btn bb-btn-danger danger" id="btn-pause-new">New Expedition</button>
             <span class="pause-save-status" id="pause-save-status"></span>
           </div>
+
+          <div class="bb-divider"></div>
 
           <div class="pause-settings-box">
             <div class="pause-audio-group">
               <div class="pause-setting-row">
                 <span class="pause-setting-lbl">Audio</span>
-                <button type="button" class="pause-toggle-btn" id="btn-pause-mute">On</button>
+                <button type="button" class="pause-toggle-btn bb-btn" id="btn-pause-mute">On</button>
               </div>
               <div class="pause-vol-row">
                 <input type="range" class="pause-vol-slider" id="input-pause-volume" min="0" max="100" step="5" value="100" aria-label="Master Volume" />
@@ -183,7 +185,7 @@ export class HudOverlay {
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-lbl">Graphic</span>
-              <button type="button" class="pause-toggle-btn" id="btn-pause-gfx">High</button>
+              <button type="button" class="pause-toggle-btn bb-btn" id="btn-pause-gfx">High</button>
             </div>
           </div>
 
@@ -195,7 +197,7 @@ export class HudOverlay {
       </div>
 
       <div class="scout-warning-backdrop hidden" id="scout-warning-backdrop" role="presentation">
-        <div class="scout-warning-modal" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
+        <div class="scout-warning-modal bb-panel" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
           <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
           <span class="sb-corner bl"></span><span class="sb-corner br"></span>
           <div class="sb-crest">
@@ -207,7 +209,7 @@ export class HudOverlay {
             <span class="sb-eyebrow">SCOUT BRIEFING · GATEKEEPER AHEAD</span>
           </div>
           <h2 class="scout-warning-title" id="scout-warning-title">The Mire-Tusk Sovereign</h2>
-          <div class="sb-divider"></div>
+          <div class="sb-divider bb-divider"></div>
           <div class="sb-threat-card" id="scout-threat-card">
             <div class="sb-threat-row">
               <span>Boss Threat</span>
@@ -219,15 +221,16 @@ export class HudOverlay {
               <strong id="scout-party-lv">Lv.1.0</strong>
             </div>
           </div>
+          <div class="sb-underlevel-warn hidden" id="scout-underlevel-warn"></div>
           <p class="scout-warning-body" id="scout-warning-body"></p>
           <div class="scout-warning-actions">
-            <button type="button" class="scout-engage-btn" id="btn-scout-engage">Engage Boss</button>
-            <button type="button" class="scout-fallback-btn" id="btn-scout-fallback">Fall Back</button>
+            <button type="button" class="scout-engage-btn bb-btn-danger" id="btn-scout-engage">Engage Boss</button>
+            <button type="button" class="scout-fallback-btn bb-btn" id="btn-scout-fallback">Fall Back</button>
           </div>
         </div>
       </div>
 
-      <div class="tile-hover-badge" id="tile-hover-badge"></div>
+      <div class="tile-hover-badge bb-panel" id="tile-hover-badge"></div>
     `;
 
     this.clockIconEl = this.root.querySelector('#hud-clock-icon')!;
@@ -424,7 +427,7 @@ export class HudOverlay {
   private syncPauseModalControls(): void {
     const muted = this.state.muted;
     this.pauseMuteBtn.textContent = muted ? 'Muted' : 'On';
-    this.pauseMuteBtn.className = muted ? 'pause-toggle-btn off' : 'pause-toggle-btn';
+    this.pauseMuteBtn.className = muted ? 'pause-toggle-btn bb-btn off' : 'pause-toggle-btn bb-btn';
 
     const volPct = Math.round(this.state.masterVolume * 100);
     if (this.pauseVolumeInput.value !== String(volPct)) {
@@ -434,7 +437,7 @@ export class HudOverlay {
 
     const isHigh = this.state.gfxQuality === 'high';
     this.pauseGfxBtn.textContent = isHigh ? 'High' : 'Low';
-    this.pauseGfxBtn.className = isHigh ? 'pause-toggle-btn' : 'pause-toggle-btn low';
+    this.pauseGfxBtn.className = isHigh ? 'pause-toggle-btn bb-btn' : 'pause-toggle-btn bb-btn low';
   }
 
   private bindEvents(): void {
@@ -523,7 +526,18 @@ export class HudOverlay {
         }
         if (cardEl) cardEl.className = `sb-threat-card ${tierCls}`;
         const nextZone = payload.zone + 1;
-        this.scoutBodyEl.textContent = `Seals the northern canyon choke into Zone ${nextZone}. Slaying this guardian unseals the road north and reduces Village Blight Creep by -12%.`;
+        this.scoutBodyEl.textContent = `Seals the northern canyon choke into Zone ${nextZone}. Slaying this guardian unseals the road north and reduces Village Blight Creep by 12%.`;
+        const warnEl = this.root.querySelector<HTMLElement>('#scout-underlevel-warn');
+        if (warnEl) {
+          const gap = payload.recommendedLevel - payload.partyAvgLevel;
+          if (gap >= 1.5) {
+            warnEl.textContent = '⚠ UNDER-LEVELED PENALTY: -35% DMG Dealt · +30% DMG Taken (Clear Blight Lairs & Patrols first)';
+            warnEl.classList.remove('hidden');
+          } else {
+            warnEl.textContent = '';
+            warnEl.classList.add('hidden');
+          }
+        }
         this.scoutBackdropEl.classList.remove('hidden');
         this.hideHoverBadge();
         this.state.setModalOpen(true);
@@ -628,7 +642,7 @@ export class HudOverlay {
   private showToast(payload: ToastPayload): void {
     const el = this.toastEl;
     el.textContent = payload.text;
-    el.className = `hud-toast visible ${payload.tone ?? 'info'}`;
+    el.className = `hud-toast bb-panel visible ${payload.tone ?? 'info'}`;
     if (this.toastTimer !== undefined) {
       window.clearTimeout(this.toastTimer);
     }
@@ -654,10 +668,10 @@ export class HudOverlay {
 
     if (!pr.reachable) {
       text = `${prefix} · ${pr.blockedReason ?? 'Blocked'}`;
-      cls = 'tile-hover-badge blocked';
+      cls = 'tile-hover-badge bb-panel blocked';
     } else if (pr.totalDistanceM < 0.8) {
       text = `${prefix} · Current Position`;
-      cls = 'tile-hover-badge info';
+      cls = 'tile-hover-badge bb-panel info';
     } else {
       const meters = Math.max(1, Math.round(pr.totalDistanceM));
       const stam = pr.estimatedStam.toFixed(1).replace(/\.0$/, '');
@@ -665,7 +679,7 @@ export class HudOverlay {
       const wheel = Math.round(pr.estimatedWheelDelta);
       const extra = wheel < 0 ? ` / ${wheel} Wheel` : '';
       text = `${prefix} · ${meters}m: ~${stam} Stam / ${sust} Sust${extra}`;
-      cls = 'tile-hover-badge';
+      cls = 'tile-hover-badge bb-panel';
     }
 
     if (badge.textContent !== text) badge.textContent = text;
@@ -687,7 +701,7 @@ export class HudOverlay {
     const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
     const label = `${fps.medianFps} FPS${dc}${tris}`;
     if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
-    this.fpsEl.className = fps.medianFps < 50 ? 'perf-pill warn' : 'perf-pill';
+    this.fpsEl.className = fps.medianFps < 50 ? 'perf-pill bb-badge warn' : 'perf-pill bb-badge';
   }
 
   public destroy(): void {

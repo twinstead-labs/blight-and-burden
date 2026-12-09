@@ -23,6 +23,7 @@ import {
   WAYSTATION_2_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
+  type BlightLairDef,
   type MonsterArchetype,
   type MonsterSpawnDef,
   type PoiDef,
@@ -118,7 +119,7 @@ type TrackBucketKind = 'boots' | 'mule' | 'cart';
 
 const TERRAIN_CHUNK_SIZE = 100;
 const MACRO_CHUNK_SIZE = 100;
-const BASE_FOG_DENSITY = 0.0038;
+const BASE_FOG_DENSITY = 0.0028;
 
 const DEFAULT_ZOOM_DIST = 44;
 const MIN_ZOOM_DIST = 25;
@@ -273,9 +274,19 @@ export class DioramaScene {
   private readonly _decalYawQuat = new THREE.Quaternion();
 
   // Floating Spore / Ember Drift Particles (1 draw call)
+  private mistTex!: THREE.CanvasTexture;
   private particlesPoints!: THREE.Points;
   private particlesMat!: THREE.PointsMaterial;
   private particleOffsets = new Float32Array(PARTICLE_COUNT * 3);
+
+  private blightedLairs: Array<{
+    def: BlightLairDef;
+    activeGroup: THREE.Group;
+    smokePoints: THREE.Points;
+    smokeOffsets: Float32Array;
+    glowMat: THREE.MeshBasicMaterial;
+    guardians: AnimatedUnit[];
+  }> = [];
 
   // Dense 0.25m arc-length ring buffer
   private breadcrumbs: ArcBreadcrumb[] = [];
@@ -449,13 +460,13 @@ export class DioramaScene {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 140;
-    const halfFrustum = 32.0; // 64m ortho frustum snapped to 0.5m
+    this.sunLight.shadow.camera.far = 210;
+    const halfFrustum = 58.0; // 116x116m ortho frustum snapped to texel grid
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
     this.sunLight.shadow.camera.bottom = -halfFrustum;
-    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.03;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
@@ -472,8 +483,8 @@ export class DioramaScene {
   }
 
   private applyGfxQuality(gfx: 'high' | 'low', initial = false): void {
-    const shadowSize = gfx === 'high' ? 1024 : 512;
-    const halfFrustum = gfx === 'high' ? 32.0 : 22.0;
+    const shadowSize = gfx === 'high' ? 2048 : 512;
+    const halfFrustum = gfx === 'high' ? 58.0 : 36.0;
 
     this.renderer.setPixelRatio(computeViewportPixelRatio(gfx));
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -702,6 +713,7 @@ export class DioramaScene {
 
           const w = map.getBiomeWeights(x, z);
           const road = map.getRoadBlend(x, z);
+          const wsDirt = map.getWaystationDirtBlend(x, z);
           const cob = map.getCobbleWeight(x, z);
           const rInfo = map.riverInfoAt(x, z);
           const isRidge = map.isChokepointRidgeAt(x, z);
@@ -722,6 +734,7 @@ export class DioramaScene {
           if (isRidge) scratch.lerp(cRidge, 0.72);
           if (w.mud > 0.02) scratch.lerp(cMud, w.mud * 0.72);
           if (w.spore > 0.02) scratch.lerp(cSpore, w.spore * 0.65);
+          if (wsDirt > 0.02) scratch.lerp(cRoad, wsDirt * 0.82);
           if (road > 0.02) scratch.lerp(cRoad, road * 0.8);
           if (rInfo.inRiver) scratch.lerp(cBed, 0.82);
           else if (rInfo.bankDist < 3.5) scratch.lerp(cBank, (1 - rInfo.bankDist / 3.5) * 0.72);
@@ -736,9 +749,9 @@ export class DioramaScene {
           colors[i * 3 + 2] = scratch.b;
 
           const slopeFactor = Math.max(0, Math.min(1, (1 - n.y) * 4.5));
-          const wGrass = Math.max(0.05, w.z1 * 0.85 + w.z2 * 0.25 - road * 0.5 - w.mud * 0.4) * (1 - slopeFactor * 0.5);
-          const wSoil = Math.max(0.02, w.z1 * 0.25 + w.z2 * 0.45);
-          const wMud = Math.max(road * 0.95, w.mud * 0.92, w.z2 * 0.35);
+          const wGrass = Math.max(0.05, w.z1 * 0.85 + w.z2 * 0.25 - road * 0.5 - wsDirt * 0.65 - w.mud * 0.4) * (1 - slopeFactor * 0.5);
+          const wSoil = Math.max(0.02, w.z1 * 0.25 + w.z2 * 0.45 + wsDirt * 0.55);
+          const wMud = Math.max(road * 0.95, wsDirt * 0.75, w.mud * 0.92, w.z2 * 0.35);
           const wAsh = w.z3 * 0.95;
 
           const sumW = Math.max(0.0001, wGrass + wSoil + wMud + wAsh);
@@ -772,6 +785,7 @@ export class DioramaScene {
       acceptFn: (x, z) => {
         if (x < 8 || x > WORLD_WIDTH - 8 || z < 8 || z > WORLD_DEPTH - 8) return { ok: false };
         if (map.getRoadBlend(x, z) > 0.30) return { ok: false };
+        if (map.getWaystationDirtBlend(x, z) > 0.22) return { ok: false };
         if (map.riverInfoAt(x, z).bankDist < 1.2) return { ok: false };
         if (map.getCobbleWeight(x, z) > 0.1) return { ok: false };
         if (isInsideAshenfordFootprint(x, z, 1.5)) return { ok: false };
@@ -918,6 +932,7 @@ export class DioramaScene {
     }
     const mistTex = new THREE.CanvasTexture(mistCanvas);
     mistTex.colorSpace = THREE.SRGBColorSpace;
+    this.mistTex = mistTex;
     this.ownedTextures.push(mistTex);
 
     this.particlesMat = new THREE.PointsMaterial({
@@ -1467,7 +1482,7 @@ export class DioramaScene {
       });
     }
 
-    // 3. Oriented Diagonal Bridges (West Bridge + Z2 Bridge) + Broken Bridge Visual Ruins
+    // 3. Oriented Diagonal Pillar Bridges (West Bridge + Z2 Bridge, +0.30m raised deck) + Broken Bridge Visual Ruins
     const bridgeWoodMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.9, metalness: 0.05 }), this.fogCtrl.uniforms);
     const bridgeTrimMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x3c2718, roughness: 0.92, metalness: 0.05 }), this.fogCtrl.uniforms);
     const bridgeStoneMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5e5c56, roughness: 0.92, metalness: 0.06 }), this.fogCtrl.uniforms);
@@ -1475,6 +1490,9 @@ export class DioramaScene {
     const plankMats: THREE.Matrix4[] = [];
     const postMats: THREE.Matrix4[] = [];
     const pierMats: THREE.Matrix4[] = [];
+    const pillarMats: THREE.Matrix4[] = [];
+    const bridgeLanternStatic = new THREE.Group();
+    const bridgeLanternGlowMat = applyFogOfWar(new THREE.MeshBasicMaterial({ color: 0xffba5c }), this.fogCtrl.uniforms);
     const parentBridgeObj = new THREE.Object3D();
     const childBridgeObj = new THREE.Object3D();
     const mComb = new THREE.Matrix4();
@@ -1486,54 +1504,54 @@ export class DioramaScene {
       parentBridgeObj.updateMatrix();
 
       const span = b.halfLength * 2;
-        const width = b.broken ? b.halfWidth * 1.65 : 7.5;
-        const plankCount = 16;
+      const width = b.broken ? b.halfWidth * 1.65 : 7.5;
+      const plankCount = 16;
 
-        for (let i = 0; i < plankCount; i++) {
-          const u = (i + 0.5) / plankCount;
-          const zOff = (u - 0.5) * span;
+      for (let i = 0; i < plankCount; i++) {
+        const u = (i + 0.5) / plankCount;
+        const zOff = (u - 0.5) * span;
 
-          if (b.broken) {
-            // Broken Bridge: keep stone abutment piers and two splintered tilted deck sections over the gap
-            if (Math.abs(zOff) < 4.2) continue;
-            const isSouth = zOff > 0;
-            const tiltX = isSouth ? -0.34 : 0.42;
-            const dipY = Math.max(0.12, 0.52 - Math.abs(zOff - (isSouth ? b.halfLength : -b.halfLength)) * 0.08);
-            childBridgeObj.position.set(isSouth ? 0.15 : -0.18, dipY, zOff);
-            childBridgeObj.rotation.set(tiltX, isSouth ? 0.08 : -0.14, isSouth ? 0.05 : -0.07);
-            childBridgeObj.scale.set(width, 0.22, span / plankCount - 0.06);
-            childBridgeObj.updateMatrix();
-            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-            plankMats.push(mComb.clone());
-            if (i === 1 || i === plankCount - 2) {
-              for (const sx of [-width * 0.45, width * 0.45]) {
-                childBridgeObj.position.set(sx, 0.0, zOff);
-                childBridgeObj.rotation.set(0, 0, 0);
-                childBridgeObj.scale.set(1.15, 2.1, 1.45);
-                childBridgeObj.updateMatrix();
-                mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-                pierMats.push(mComb.clone());
-              }
+        if (b.broken) {
+          // Broken Bridge: keep stone abutment piers and two splintered tilted deck sections over the gap
+          if (Math.abs(zOff) < 4.2) continue;
+          const isSouth = zOff > 0;
+          const tiltX = isSouth ? -0.34 : 0.42;
+          const dipY = Math.max(0.12, 0.52 - Math.abs(zOff - (isSouth ? b.halfLength : -b.halfLength)) * 0.08);
+          childBridgeObj.position.set(isSouth ? 0.15 : -0.18, dipY, zOff);
+          childBridgeObj.rotation.set(tiltX, isSouth ? 0.08 : -0.14, isSouth ? 0.05 : -0.07);
+          childBridgeObj.scale.set(width, 0.22, span / plankCount - 0.06);
+          childBridgeObj.updateMatrix();
+          mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
+          plankMats.push(mComb.clone());
+          if (i === 1 || i === plankCount - 2) {
+            for (const sx of [-width * 0.45, width * 0.45]) {
+              childBridgeObj.position.set(sx, 0.0, zOff);
+              childBridgeObj.rotation.set(0, 0, 0);
+              childBridgeObj.scale.set(1.15, 2.1, 1.45);
+              childBridgeObj.updateMatrix();
+              mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
+              pierMats.push(mComb.clone());
             }
-            continue;
           }
+          continue;
+        }
 
         const t = Math.max(0, 1 - Math.abs(zOff) / b.halfLength);
-        const deckY = 0.28 + Math.sin(t * Math.PI * 0.5) * 0.78;
+        const deckY = 0.58 + Math.sin(t * Math.PI * 0.5) * 0.78;
         const slope = Math.cos(t * Math.PI * 0.5) * (zOff >= 0 ? -0.15 : 0.15);
 
         childBridgeObj.position.set(0, deckY - 0.10, zOff);
         childBridgeObj.rotation.set(slope, 0, 0);
-        childBridgeObj.scale.set(width, 0.2, span / plankCount - 0.06);
+        childBridgeObj.scale.set(width, 0.22, span / plankCount - 0.05);
         childBridgeObj.updateMatrix();
         mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
         plankMats.push(mComb.clone());
 
         if (i % 3 === 0 || i === plankCount - 1) {
           for (const sx of [-width * 0.48, width * 0.48]) {
-            childBridgeObj.position.set(sx, deckY + 0.4, zOff);
+            childBridgeObj.position.set(sx, deckY + 0.48, zOff);
             childBridgeObj.rotation.set(0, 0, 0);
-            childBridgeObj.scale.set(0.26, 0.9, 0.26);
+            childBridgeObj.scale.set(0.32, 1.05, 0.32);
             childBridgeObj.updateMatrix();
             mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
             postMats.push(mComb.clone());
@@ -1543,30 +1561,72 @@ export class DioramaScene {
 
       if (!b.broken) {
         for (const endDir of [-1, 1]) {
-          childBridgeObj.position.set(0, 0.16, endDir * (b.halfLength + 1.1));
-          childBridgeObj.rotation.set(endDir * -0.14, 0, 0);
-          childBridgeObj.scale.set(width + 0.4, 0.18, 2.3);
+          childBridgeObj.position.set(0, 0.44, endDir * (b.halfLength + 1.15));
+          childBridgeObj.rotation.set(endDir * -0.15, 0, 0);
+          childBridgeObj.scale.set(width + 0.45, 0.2, 2.4);
           childBridgeObj.updateMatrix();
           mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
           plankMats.push(mComb.clone());
         }
-      }
 
-      if (!b.broken) {
+        // Thicker upper & lower wooden side rails + crossbeams
         for (const sx of [-width * 0.48, width * 0.48]) {
-          childBridgeObj.position.set(sx, 1.12, 0);
-          childBridgeObj.rotation.set(0, 0, 0);
-          childBridgeObj.scale.set(0.18, 0.16, span);
-          childBridgeObj.updateMatrix();
-          mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-          postMats.push(mComb.clone());
+          for (const railY of [1.44, 1.02]) {
+            childBridgeObj.position.set(sx, railY, 0);
+            childBridgeObj.rotation.set(0, 0, 0);
+            childBridgeObj.scale.set(0.26, 0.2, span);
+            childBridgeObj.updateMatrix();
+            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
+            postMats.push(mComb.clone());
+          }
+        }
+
+        // 4 Stone Corner Pillars flanking both abutments + 2 glowing bridge lanterns
+        for (const sx of [-width * 0.56, width * 0.56]) {
+          for (const sz of [-b.halfLength + 0.55, b.halfLength - 0.55]) {
+            childBridgeObj.position.set(sx, -0.35, sz);
+            childBridgeObj.rotation.set(0, 0, 0);
+            childBridgeObj.scale.set(0.24, 0.34, 0.24);
+            childBridgeObj.updateMatrix();
+            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
+            pillarMats.push(mComb.clone());
+
+            childBridgeObj.position.set(sx, 0.12, sz);
+            childBridgeObj.rotation.set(0, 0, 0);
+            childBridgeObj.scale.set(1.5, 1.55, 1.5);
+            childBridgeObj.updateMatrix();
+            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
+            pierMats.push(mComb.clone());
+          }
+        }
+
+        const cY = Math.cos(b.yaw);
+        const sY = Math.sin(b.yaw);
+        for (const [lxLocal, lzLocal] of [[-width * 0.48, -b.halfLength + 0.55], [width * 0.48, b.halfLength - 0.55]] as const) {
+          const wx = b.x + lxLocal * cY + lzLocal * sY;
+          const wz = b.z - lxLocal * sY + lzLocal * cY;
+          const ly = 0.58 + 0.52;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 0.24), bridgeTrimMat);
+          post.position.set(wx, ly + 0.5, wz);
+          bridgeLanternStatic.add(post);
+
+          const lantern = propLanternGltf.scene.clone();
+          lantern.position.set(wx, ly + 1.38, wz);
+          lantern.scale.setScalar(1.1);
+          bridgeLanternStatic.add(lantern);
+
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), bridgeLanternGlowMat);
+          orb.position.set(wx, ly + 1.56, wz);
+          this.scene.add(orb);
+          this.torchFlames.push(orb);
+          this.lightAnchors.push({ pos: new THREE.Vector3(wx, ly + 1.8, wz), color: 0xffa642, intensity: 4.0, distance: 18, requireExplored: true });
         }
       }
 
       for (const sz of [-b.halfLength + 0.4, b.halfLength - 0.4]) {
-        childBridgeObj.position.set(0, -0.22, sz);
+        childBridgeObj.position.set(0, -0.1, sz);
         childBridgeObj.rotation.set(0, 0, 0);
-        childBridgeObj.scale.set(width + 0.6, 1.4, 1.1);
+        childBridgeObj.scale.set(width + 0.7, 1.55, 1.25);
         childBridgeObj.updateMatrix();
         mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
         pierMats.push(mComb.clone());
@@ -1587,6 +1647,10 @@ export class DioramaScene {
     addInstancedBox(plankMats, bridgeWoodMat, false, true);
     addInstancedBox(postMats, bridgeTrimMat, false, false);
     addInstancedBox(pierMats, bridgeStoneMat, false, true);
+    for (const im of createInstancedAsset(ruinCastleGltf.scene, pillarMats, this.fogCtrl.uniforms, { tintHex: 0x625f58, tintStrength: 0.35, castShadow: false, receiveShadow: true })) {
+      this.scene.add(im);
+    }
+    this.scene.add(mergeStaticByMaterial(bridgeLanternStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false, frustumCulled: true }));
 
     // 4. SW Valenhold Road (Cut Off 4m off centerline) Rockslide + Signpost + Stakes + Wrecked Cart
     const capSignX = CAPITAL_SIGNPOST_POS.x - 4.0;
@@ -1620,10 +1684,10 @@ export class DioramaScene {
     this.scene.add(capGroup);
     this.cullableLandmarks.push({ obj: capGroup, x: CAPITAL_BARRICADE_POS.x, z: CAPITAL_BARRICADE_POS.z, maxDistSq: 130 * 130 });
 
-    // Natural Gatekeeper Canyon Clusters + Grounded Fallen Gear
+    // Natural Gatekeeper Canyon Clusters (trimmed to <= 450k tris) + Grounded Fallen Gear
     for (const cp of [CHOKEPOINT_1_POS, CHOKEPOINT_2_POS]) {
       const passStatic = new THREE.Group();
-      for (const [ox, oz, sc] of [[-8.8, 1.2, 3.2], [8.8, -1.0, 3.2], [-9.4, -4.0, 2.8], [9.4, 3.8, 2.8]]) {
+      for (const [ox, oz, sc] of [[-9.2, 0.8, 2.8], [9.2, -0.8, 2.8]]) {
         const bx = cp.x + ox;
         const bz = cp.z + oz;
         if (this.state.map.getDistanceToRoadM(bx, bz) < 6.5) continue;
@@ -1638,23 +1702,39 @@ export class DioramaScene {
       this.cullableLandmarks.push({ obj: passGroup, x: cp.x, z: cp.z, maxDistSq: 120 * 120 });
     }
 
-    // 5. Waystation Sanctuaries (off-road fortified camps gated by FoW explored >= 0.35), POIs, Salvage & Boss Crater
+    // 5. Waystation Sanctuaries (packed dirt interior, 1.25x palisades, 1 banner + 1 tall lantern/side, firewood & bench/cart), POIs, Salvage & Boss Crater
     for (const ws of [WAYSTATION_1_POS, WAYSTATION_2_POS]) {
       const wsGroup = new THREE.Group();
       const wsStatic = new THREE.Group();
 
-      placeStaticIn(wsStatic, siegeTentGltf.scene, ws.x - 3.0, this.state.map.getHeight(ws.x - 3.0, ws.z - 2.2), ws.z - 2.2, 0.55, 1.0);
-      placeStaticIn(wsStatic, crateGltf.scene, ws.x + 2.8, this.state.map.getHeight(ws.x + 2.8, ws.z - 1.8), ws.z - 1.8, 0.25, 1.25);
-      placeStaticIn(wsStatic, villageBarrelGltf.scene, ws.x + 3.4, this.state.map.getHeight(ws.x + 3.4, ws.z - 0.5), ws.z - 0.5, 0.0, 1.15);
-      placeStaticIn(wsStatic, propFirewoodGltf.scene, ws.x - 0.3, this.state.map.getHeight(ws.x - 0.3, ws.z + 0.3), ws.z + 0.3, 0.6, 1.05);
+      placeStaticIn(wsStatic, siegeTentGltf.scene, ws.x - 3.1, this.state.map.getHeight(ws.x - 3.1, ws.z - 2.3), ws.z - 2.3, 0.55, 1.0);
+      placeStaticIn(wsStatic, crateGltf.scene, ws.x + 2.5, this.state.map.getHeight(ws.x + 2.5, ws.z - 2.4), ws.z - 2.4, 0.25, 1.25);
+      placeStaticIn(wsStatic, villageBarrelGltf.scene, ws.x + 3.4, this.state.map.getHeight(ws.x + 3.4, ws.z - 1.5), ws.z - 1.5, 0.0, 1.15);
+      placeStaticIn(wsStatic, propFirewoodGltf.scene, ws.x + 1.15, this.state.map.getHeight(ws.x + 1.15, ws.z + 0.75), ws.z + 0.75, 0.6, 1.15);
+      // Parked supply cart + timber bench on open right interior flank
+      placeStaticIn(wsStatic, villageCartGltf.scene, ws.x + 3.6, this.state.map.getHeight(ws.x + 3.6, ws.z + 1.8), ws.z + 1.8, -0.85, 0.78);
+      const benchY = this.state.map.getHeight(ws.x + 1.4, ws.z - 1.1);
+      const benchTop = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 0.52), bridgeTrimMat);
+      benchTop.position.set(ws.x + 1.4, benchY + 0.42, ws.z - 1.1);
+      benchTop.rotation.y = 0.45;
+      wsStatic.add(benchTop);
 
       for (const sx of [-1, 1]) {
-        const lx = ws.x + sx * 3.6;
-        const lz = ws.z + 5.8;
-        placeStaticIn(wsStatic, propLanternGltf.scene, lx, this.state.map.getHeight(lx, lz), lz, 0, 1.15);
-        const bx = ws.x + sx * 4.3;
-        const bz = ws.z + 5.4;
-        placeStaticIn(wsStatic, propBannerGltf.scene, bx, this.state.map.getHeight(bx, bz), bz, sx * -0.25, 1.15);
+        const lx = ws.x + sx * 3.85;
+        const lz = ws.z + 5.95;
+        const ly = this.state.map.getHeight(lx, lz);
+        const lPost = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.25, 0.22), bridgeTrimMat);
+        lPost.position.set(lx, ly + 1.12, lz);
+        wsStatic.add(lPost);
+        placeStaticIn(wsStatic, propLanternGltf.scene, lx, ly + 2.22, lz, 0, 1.2);
+        const lOrb = new THREE.Mesh(new THREE.SphereGeometry(0.15, 6, 6), bridgeLanternGlowMat);
+        lOrb.position.set(lx, ly + 2.4, lz);
+        wsGroup.add(lOrb);
+        this.torchFlames.push(lOrb);
+
+        const bx = ws.x + sx * 4.95;
+        const bz = ws.z + 5.2;
+        placeStaticIn(wsStatic, propBannerGltf.scene, bx, this.state.map.getHeight(bx, bz), bz, sx * -0.25, 1.18);
       }
       wsGroup.add(mergeStaticByMaterial(wsStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
 
@@ -1673,7 +1753,7 @@ export class DioramaScene {
         const py = this.state.map.getHeight(px, pz);
         palDummy.position.set(px, py, pz);
         palDummy.rotation.set(0, Math.atan2(ox, oz), 0);
-        palDummy.scale.set(1.05, 1.05, 1.05);
+        palDummy.scale.set(1.05, 1.31, 1.05);
         palDummy.updateMatrix();
         if (i % 2 === 0) stakeMats.push(palDummy.matrix.clone());
         else barricadeMats.push(palDummy.matrix.clone());
@@ -2152,6 +2232,75 @@ export class DioramaScene {
     }
     this.syncDynamicPatrolMeshes(true);
 
+    // Fixed Blight Lairs (2-3 per zone): rock/root mound + pulsing violet glow + rising smoke + 2 visible guardians
+    for (const lair of this.state.map.blightLairs) {
+      const ly = this.state.map.getHeight(lair.x, lair.z);
+      const moundStatic = new THREE.Group();
+      for (const [ox, oz, sc, ry] of [[-1.6, -1.2, 1.35, 0.4], [1.7, -0.9, 1.2, -0.8], [-0.4, 1.5, 1.1, 1.6]] as const) {
+        const rx = lair.x + ox;
+        const rz = lair.z + oz;
+        placeStaticIn(moundStatic, rock3Gltf.scene, rx, this.state.map.getHeight(rx, rz) - 0.35, rz, ry, sc);
+      }
+      placeStaticIn(moundStatic, palisadeStakesGltf.scene, lair.x - 2.3, this.state.map.getHeight(lair.x - 2.3, lair.z + 0.6), lair.z + 0.6, 0.6, 0.85);
+      placeStaticIn(moundStatic, palisadeStakesGltf.scene, lair.x + 2.2, this.state.map.getHeight(lair.x + 2.2, lair.z + 0.9), lair.z + 0.9, -0.7, 0.85);
+      const moundMesh = mergeStaticByMaterial(moundStatic, this.fogCtrl.uniforms, { tintHex: 0x3b2c44, tintStrength: 0.4, castShadow: false, receiveShadow: true, frustumCulled: true });
+      this.scene.add(moundMesh);
+      this.cullableLandmarks.push({ obj: moundMesh, x: lair.x, z: lair.z, maxDistSq: 110 * 110, requireExplored: true });
+
+      const activeGroup = new THREE.Group();
+      const glowMat = applyFogOfWar(
+        new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }),
+        this.fogCtrl.uniforms
+      );
+      const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 18), glowMat);
+      glowDisc.rotation.x = -Math.PI / 2;
+      glowDisc.position.set(lair.x, ly + 0.08, lair.z);
+      activeGroup.add(glowDisc);
+
+      const smokeCount = 14;
+      const smokeOffsets = new Float32Array(smokeCount * 3);
+      const smokePos = new Float32Array(smokeCount * 3);
+      for (let i = 0; i < smokeCount; i++) {
+        const a = (i / smokeCount) * Math.PI * 2;
+        const r = 0.5 + (i % 3) * 0.9;
+        smokeOffsets[i * 3] = Math.cos(a) * r;
+        smokeOffsets[i * 3 + 1] = 0.3 + (i % 5) * 0.65;
+        smokeOffsets[i * 3 + 2] = Math.sin(a) * r;
+        smokePos[i * 3] = lair.x + smokeOffsets[i * 3];
+        smokePos[i * 3 + 1] = ly + smokeOffsets[i * 3 + 1];
+        smokePos[i * 3 + 2] = lair.z + smokeOffsets[i * 3 + 2];
+      }
+      const smokeGeo = new THREE.BufferGeometry();
+      smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+      const smokeMat = new THREE.PointsMaterial({
+        map: this.mistTex,
+        color: 0xa65be8,
+        size: 1.05,
+        transparent: true,
+        alphaTest: 0.01,
+        opacity: 0.55,
+        depthWrite: false,
+      });
+      const smokePoints = new THREE.Points(smokeGeo, smokeMat);
+      smokePoints.frustumCulled = false;
+      activeGroup.add(smokePoints);
+      this.scene.add(activeGroup);
+
+      const guardians: AnimatedUnit[] = [];
+      const leadKind = lair.members[0];
+      const flankKind = lair.members[1] ?? leadKind;
+      for (const [idx, gk] of [leadKind, flankKind].entries()) {
+        const gx = lair.x + (idx === 0 ? -1.4 : 1.5);
+        const gz = lair.z + (idx === 0 ? 2.1 : 1.6);
+        if (gk === 'wolf') {
+          guardians.push(spawnQuaterniusUnit(wolfGltf.scene, wolfGltf.animations, gx, gz, 0.42, undefined, false, 0.95, 58, 44, true));
+        } else {
+          guardians.push(spawnMixamoUnit(mobGltfMap[gk].scene, gx, gz, ['idle_1', 'idle'], 1.0, true, 58, 44, 1.0, true));
+        }
+      }
+      this.blightedLairs.push({ def: lair, activeGroup, smokePoints, smokeOffsets, glowMat, guardians });
+    }
+
     // 8 Peaceful Z1 Wildlife
     for (const w of this.state.map.wildlife) {
       const src = w.kind === 'stag' ? stagGltf : foxGltf;
@@ -2620,6 +2769,16 @@ export class DioramaScene {
       }
     }
     if (!patrolLabel) {
+      for (const bl of this.blightedLairs) {
+        if (Math.hypot(hit.x - bl.def.x, hit.z - bl.def.z) <= 5.5) {
+          patrolLabel = this.state.clearedLairIds.has(bl.def.id)
+            ? `${bl.def.name} (Cleared)`
+            : `Blight Lair · Tier ${bl.def.zone} · 1.4× XP & Bonus Salvage`;
+          break;
+        }
+      }
+    }
+    if (!patrolLabel) {
       for (const dp of this.dynamicPatrols) {
         if (!dp.unit.root.visible) continue;
         if (Math.hypot(hit.x - dp.unit.root.position.x, hit.z - dp.unit.root.position.z) <= 2.6) {
@@ -2869,6 +3028,27 @@ export class DioramaScene {
 
     for (const wf of this.waystationFlames) {
       wf.mesh.visible = this.fogCtrl.getExplored(wf.x, wf.z) >= 0.35;
+    }
+
+    for (const bl of this.blightedLairs) {
+      const cleared = this.state.clearedLairIds.has(bl.def.id);
+      const distSq = (bl.def.x - px) * (bl.def.x - px) + (bl.def.z - pz) * (bl.def.z - pz);
+      const vis = !cleared && this.fogCtrl.getExplored(bl.def.x, bl.def.z) >= 0.35 && distSq <= 105 * 105;
+      if (bl.activeGroup.visible !== vis) bl.activeGroup.visible = vis;
+      if (vis) {
+        bl.glowMat.opacity = 0.28 + Math.sin(nowMs * 0.0032) * 0.14;
+        const pos = bl.smokePoints.geometry.attributes.position as THREE.BufferAttribute;
+        const arr = pos.array as Float32Array;
+        const baseY = this.state.map.getHeight(bl.def.x, bl.def.z);
+        for (let k = 0; k < bl.smokeOffsets.length / 3; k++) {
+          bl.smokeOffsets[k * 3 + 1] += dt * 0.52;
+          if (bl.smokeOffsets[k * 3 + 1] > 3.6) bl.smokeOffsets[k * 3 + 1] = 0.25;
+          arr[k * 3] = bl.def.x + bl.smokeOffsets[k * 3] + Math.sin(nowMs * 0.0015 + k) * 0.28;
+          arr[k * 3 + 1] = baseY + bl.smokeOffsets[k * 3 + 1];
+          arr[k * 3 + 2] = bl.def.z + bl.smokeOffsets[k * 3 + 2];
+        }
+        pos.needsUpdate = true;
+      }
     }
 
     if (this.shadowDirty) {
@@ -3211,13 +3391,30 @@ export class DioramaScene {
         }
       }
     }
+    this.syncClearedBlightLairs();
+  }
+
+  private syncClearedBlightLairs(): void {
+    for (const bl of this.blightedLairs) {
+      const cleared = this.state.clearedLairIds.has(bl.def.id);
+      if (cleared) bl.activeGroup.visible = false;
+      for (const g of bl.guardians) {
+        g.root.userData.defeated = cleared;
+        if (cleared) {
+          g.root.visible = false;
+          this.setContactShadow(g.shadowIdx, 0, 0, 0, 0, false);
+          g.mixer.stopAllAction();
+        }
+      }
+    }
   }
 
   private enterCombat(opts: {
     zone: 1 | 2 | 3;
-    riskTier: 'road' | 'veteran' | 'stalker' | 'gatekeeper';
+    riskTier: 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper';
     encounterTitle: string;
     patrolId?: string;
+    lairId?: string;
     gatekeeperId?: 'z1' | 'z2';
     enemies: MonsterArchetype[];
   }): void {
@@ -3244,6 +3441,7 @@ export class DioramaScene {
       riskTier: opts.riskTier,
       encounterTitle: opts.encounterTitle,
       patrolId: opts.patrolId,
+      lairId: opts.lairId,
       gatekeeperId: opts.gatekeeperId,
       enemies: opts.enemies,
       party: this.state.party.map((m) => ({
@@ -3489,6 +3687,20 @@ export class DioramaScene {
       }
     }
 
+    for (const bl of this.blightedLairs) {
+      if (this.state.clearedLairIds.has(bl.def.id)) continue;
+      if (this.encounterCooldownMs <= 0 && !partyInFort && Math.hypot(hx - bl.def.x, hz - bl.def.z) <= 4.2) {
+        this.enterCombat({
+          zone: bl.def.zone,
+          riskTier: 'lair',
+          encounterTitle: bl.def.name,
+          lairId: bl.def.id,
+          enemies: bl.def.members,
+        });
+        return;
+      }
+    }
+
     for (const w of this.wildlife) {
       stepWalker(w.unit, w.def.homeX, w.def.homeZ, w.def.patrolRadius, w.def.speed, w, 'walk');
     }
@@ -3537,8 +3749,11 @@ export class DioramaScene {
     this._vB.set(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
     this.camera.lookAt(this._vB);
 
-    const snapX = Math.round(this.state.partyX * 2) * 0.5;
-    const snapZ = Math.round(this.state.partyZ * 2) * 0.5;
+    const shadowHalf = this.state.gfxQuality === 'high' ? 58.0 : 36.0;
+    const shadowSize = Math.max(256, this.sunLight.shadow.mapSize.x || 2048);
+    const texelM = (shadowHalf * 2) / shadowSize;
+    const snapX = Math.round(this._vB.x / texelM) * texelM;
+    const snapZ = Math.round(this._vB.z / texelM) * texelM;
     this.sunLight.target.position.set(snapX, 0, snapZ);
 
     this.fogCtrl.uniforms.uDayFactor.value = this.state.time.getDayFactor();

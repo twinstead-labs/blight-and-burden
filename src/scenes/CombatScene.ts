@@ -57,6 +57,7 @@ interface ArenaUnitVisual {
   posZ: number;
   targetX: number;
   targetZ: number;
+  pathQueue: Array<{ x: number; z: number }>;
   deadPlayed: boolean;
   hasDeathClip: boolean;
   deathAgeMs: number;
@@ -103,6 +104,11 @@ interface FloatingPopup {
   worldZ: number;
   ageMs: number;
   lifeMs: number;
+}
+
+function smoothstep01(e0: number, e1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
 }
 
 function tileToWorldX(col: number): number {
@@ -154,11 +160,13 @@ export class CombatScene {
   private bfsOutlineLine!: THREE.LineSegments;
   private pathLine!: THREE.Line;
   private hoverTileLine!: THREE.LineSegments;
-  private targetArcRed!: THREE.LineSegments;
-  private targetArcGold!: THREE.LineSegments;
+  private targetArcRed!: THREE.Mesh;
+  private targetArcGold!: THREE.Mesh;
   private targetArcGray!: THREE.LineSegments;
   private targetRingInst!: THREE.InstancedMesh;
-  private previewBadges: HTMLElement[] = [];
+  private targetRingMat!: THREE.MeshBasicMaterial;
+  private targetRingCoords: Array<{ x: number; z: number; colorHex: number }> = [];
+  private previewBadges: Array<{ el: HTMLElement; worldX: number; worldY: number; worldZ: number }> = [];
   private aoeInst!: THREE.InstancedMesh;
   private tellInst!: THREE.InstancedMesh;
   private unitTileBordersGroup = new THREE.Group();
@@ -374,9 +382,13 @@ export class CombatScene {
       if (outDist > 0.05) {
         const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
         if (arenaType === 'canyon_pass') {
-          const wallSide = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.8));
-          const slope = Math.min(15.5, wallSide * 0.52);
-          elev = slope + (wallSide > 1 ? Math.abs(wave) * 1.1 : rimFactor * 0.6);
+          // 10-14m West/East & North cliffs while keeping South camera flank (lz > +10m) open & unobstructed
+          const southOpen = 1 - smoothstep01(7.5, 13.5, lz);
+          const sideDist = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.0));
+          const sideWall = sideDist > 0 ? Math.min(14.0, Math.pow(sideDist / 10.5, 0.82) * 13.2) : 0;
+          const northDist = Math.max(0, -dM * 0.5 - 1.5 - lz);
+          const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
+          elev = Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
         } else if (arenaType === 'ash_crater') {
           elev = Math.min(9.5, outDist * 0.24) + wave * 0.65;
         } else if (arenaType === 'mire_hollow') {
@@ -440,8 +452,12 @@ export class CombatScene {
         if (outDist <= 0.05) return 0;
         const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
         if (arenaType === 'canyon_pass') {
-          const wallSide = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.8));
-          return Math.min(15.5, wallSide * 0.52) + (wallSide > 1 ? Math.abs(wave) * 1.1 : 0.4);
+          const southOpen = 1 - smoothstep01(7.5, 13.5, lz);
+          const sideDist = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.0));
+          const sideWall = sideDist > 0 ? Math.min(14.0, Math.pow(sideDist / 10.5, 0.82) * 13.2) : 0;
+          const northDist = Math.max(0, -dM * 0.5 - 1.5 - lz);
+          const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
+          return Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
         }
         if (arenaType === 'ash_crater') return Math.min(9.5, outDist * 0.24) + wave * 0.65;
         if (arenaType === 'mire_hollow') return Math.min(4.2, outDist * 0.09) + wave * 0.55;
@@ -478,9 +494,10 @@ export class CombatScene {
 
       if (arenaType === 'canyon_pass') {
         for (const side of [-1, 1]) {
-          for (let rIdx = -2; rIdx <= 5; rIdx++) {
-            const bx = this.arenaCenterX + side * (wM * 0.5 + 3.8 + (Math.abs(rIdx) % 2) * 2.2);
-            const bz = this.arenaCenterZ + rIdx * 4.2;
+          for (let rIdx = -3; rIdx <= 1; rIdx++) {
+            const bx = this.arenaCenterX + side * (wM * 0.5 + 3.6 + (Math.abs(rIdx) % 2) * 2.2);
+            const bz = this.arenaCenterZ + rIdx * 4.4;
+            if (bz - this.arenaCenterZ >= 8.0) continue;
             pushMat(rockMats, bx, samplePerimeterY(bx, bz) - 0.65, bz, 2.3 + (Math.abs(rIdx) % 2) * 0.6, rIdx * 0.8);
           }
         }
@@ -558,15 +575,17 @@ export class CombatScene {
     this.localMaterials.push(hoverMat);
 
     const arcRedGeo = new THREE.BufferGeometry();
-    const arcRedMat = new THREE.LineBasicMaterial({ color: 0xe04848, transparent: true, opacity: 0.95 });
-    this.targetArcRed = new THREE.LineSegments(arcRedGeo, arcRedMat);
+    const arcRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false });
+    this.targetArcRed = new THREE.Mesh(arcRedGeo, arcRedMat);
+    this.targetArcRed.renderOrder = 6;
     this.scene.add(this.targetArcRed);
     this.localGeometries.push(arcRedGeo);
     this.localMaterials.push(arcRedMat);
 
     const arcGoldGeo = new THREE.BufferGeometry();
-    const arcGoldMat = new THREE.LineBasicMaterial({ color: 0xf0b840, transparent: true, opacity: 0.98 });
-    this.targetArcGold = new THREE.LineSegments(arcGoldGeo, arcGoldMat);
+    const arcGoldMat = new THREE.MeshBasicMaterial({ color: 0xf5be41, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
+    this.targetArcGold = new THREE.Mesh(arcGoldGeo, arcGoldMat);
+    this.targetArcGold.renderOrder = 6;
     this.scene.add(this.targetArcGold);
     this.localGeometries.push(arcGoldGeo);
     this.localMaterials.push(arcGoldMat);
@@ -578,15 +597,18 @@ export class CombatScene {
     this.localGeometries.push(arcGrayGeo);
     this.localMaterials.push(arcGrayMat);
 
-    const ringGeo = new THREE.RingGeometry(0.74, 0.92, 24);
+    const ringGeo = new THREE.RingGeometry(0.72, 0.96, 28);
     ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xe04848, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
-    this.targetRingInst = new THREE.InstancedMesh(ringGeo, ringMat, 8);
+    this.targetRingMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false });
+    this.targetRingInst = new THREE.InstancedMesh(ringGeo, this.targetRingMat, 8);
     this.targetRingInst.count = 0;
     this.targetRingInst.frustumCulled = false;
+    const initColor = new THREE.Color(0xef4444);
+    for (let i = 0; i < 8; i++) this.targetRingInst.setColorAt(i, initColor);
+    if (this.targetRingInst.instanceColor) this.targetRingInst.instanceColor.needsUpdate = true;
     this.scene.add(this.targetRingInst);
     this.localGeometries.push(ringGeo);
-    this.localMaterials.push(ringMat);
+    this.localMaterials.push(this.targetRingMat);
 
     const quadGeo = new THREE.PlaneGeometry(COMBAT_TILE_SIZE_M * 0.88, COMBAT_TILE_SIZE_M * 0.88);
     quadGeo.rotateX(-Math.PI / 2);
@@ -701,6 +723,7 @@ export class CombatScene {
         posZ: wz,
         targetX: wx,
         targetZ: wz,
+        pathQueue: [],
         deadPlayed: false,
         hasDeathClip,
         deathAgeMs: 0,
@@ -991,6 +1014,21 @@ export class CombatScene {
   }
 
   private handleCombatLogFeedback(log: CombatLogEvent): void {
+    if (log.type === 'move' && log.unitId && log.movePath && log.movePath.length > 0) {
+      const vis = this.unitVisuals.get(log.unitId);
+      if (vis) {
+        vis.pathQueue.push(...log.movePath.map((s) => ({ x: tileToWorldX(s.col), z: tileToWorldZ(s.row) })));
+      }
+      return;
+    }
+
+    if (log.type === 'enrage' && log.unitId) {
+      const vis = this.unitVisuals.get(log.unitId);
+      if (vis) this.spawnFloatingPopup(vis.posX, 2.7, vis.posZ, 'ENRAGED! +15% ATK', 'crit');
+      EventBus.emit('combat:sfx', 'monster_roar');
+      return;
+    }
+
     if (log.type === 'skill' && log.skillId) {
       if (log.skillId.startsWith('rowan_')) EventBus.emit('combat:sfx', 'bow_shoot');
       else if (log.skillId === 'torin_bulwark') EventBus.emit('combat:sfx', 'shield_block');
@@ -1030,13 +1068,23 @@ export class CombatScene {
         const label =
           log.type === 'heal'
             ? `+${log.amount}`
-            : `-${log.amount}${log.crit ? ' CRIT!' : log.flank ? ' FLANK!' : ''}`;
+            : log.glancing
+              ? `-${log.amount} GLANCING!`
+              : `-${log.amount}${log.crit ? ' CRIT!' : log.flank ? ' FLANK!' : ''}`;
         this.spawnFloatingPopup(
           vis.posX,
           2.0,
           vis.posZ,
           label,
-          log.type === 'heal' ? 'heal' : log.crit ? 'crit' : log.flank ? 'flank' : 'dmg'
+          log.type === 'heal'
+            ? 'heal'
+            : log.glancing
+              ? 'glancing'
+              : log.crit
+                ? 'crit'
+                : log.flank
+                  ? 'flank'
+                  : 'dmg'
         );
       }
     } else if (log.type === 'death' && log.unitId) {
@@ -1187,7 +1235,7 @@ export class CombatScene {
   }
 
   private clearPreviewBadges(): void {
-    for (const el of this.previewBadges) el.remove();
+    for (const b of this.previewBadges) b.el.remove();
     this.previewBadges = [];
   }
 
@@ -1196,7 +1244,7 @@ export class CombatScene {
     el.className = `combat-preview-badge ${cls}`;
     el.textContent = text;
     this.overlayLayerEl.appendChild(el);
-    this.previewBadges.push(el);
+    this.previewBadges.push({ el, worldX: x, worldY: y, worldZ: z });
     const w = this.parentEl.clientWidth || window.innerWidth || 1280;
     const h = this.parentEl.clientHeight || window.innerHeight || 720;
     const v = new THREE.Vector3(x, y, z).project(this.camera);
@@ -1212,14 +1260,15 @@ export class CombatScene {
 
     const pathPts: number[] = [];
     const hoverPts: number[] = [];
-    const redPts: number[] = [];
-    const goldPts: number[] = [];
+    const redTris: number[] = [];
+    const goldTris: number[] = [];
     const grayPts: number[] = [];
     let aoeCount = 0;
-    let ringCount = 0;
+    this.targetRingCoords = [];
     const ringDummy = new THREE.Object3D();
+    const colScratch = new THREE.Color();
 
-    const addArc = (arr: number[], x0: number, z0: number, x1: number, z1: number, peakH = 1.15) => {
+    const addDashedArc = (arr: number[], x0: number, z0: number, x1: number, z1: number, peakH = 0.9) => {
       const segs = 10;
       for (let i = 0; i < segs; i++) {
         const t0 = i / segs;
@@ -1235,6 +1284,42 @@ export class CombatScene {
       }
     };
 
+    const appendCurvedRibbon = (
+      verts: number[],
+      x0: number,
+      z0: number,
+      x1: number,
+      z1: number,
+      peakH = 1.25,
+      halfWidth = 0.095
+    ) => {
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.max(0.01, Math.hypot(dx, dz));
+      const nx = (-dz / len) * halfWidth;
+      const nz = (dx / len) * halfWidth;
+      const segs = 12;
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs;
+        const t1 = (i + 1) / segs;
+        const ax = x0 + dx * t0;
+        const ay = 0.35 + Math.sin(t0 * Math.PI) * peakH;
+        const az = z0 + dz * t0;
+        const bx = x0 + dx * t1;
+        const by = 0.35 + Math.sin(t1 * Math.PI) * peakH;
+        const bz = z0 + dz * t1;
+
+        verts.push(
+          ax - nx, ay, az - nz,
+          ax + nx, ay, az + nz,
+          bx + nx, by, bz + nz,
+          ax - nx, ay, az - nz,
+          bx + nx, by, bz + nz,
+          bx - nx, by, bz - nz
+        );
+      }
+    };
+
     const emitPreviewFromTile = (fromCol: number, fromRow: number, skillIdx: 0 | 1 | 2) => {
       const fx = tileToWorldX(fromCol);
       const fz = tileToWorldZ(fromRow);
@@ -1242,19 +1327,25 @@ export class CombatScene {
       for (const ent of entries) {
         const tx = tileToWorldX(ent.col);
         const tz = tileToWorldZ(ent.row);
+        const targetEnemy = this.engine.getUnit(ent.enemyId);
         if (ent.status === 'flank') {
-          addArc(goldPts, fx, fz, tx, tz, 1.3);
-          this.pushHoverBadgeAtWorld(tx, 2.55, tz, 'FLANK +30%', 'flank');
+          appendCurvedRibbon(goldTris, fx, fz, tx, tz, 1.35, 0.105);
+          this.pushHoverBadgeAtWorld(tx, targetEnemy?.isBoss ? 3.55 : 2.95, tz, 'FLANK +30%', 'flank');
         } else if (ent.status === 'in_range') {
-          addArc(redPts, fx, fz, tx, tz, 1.1);
+          appendCurvedRibbon(redTris, fx, fz, tx, tz, 1.15, 0.095);
         } else {
-          addArc(grayPts, fx, fz, tx, tz, 0.9);
+          addDashedArc(grayPts, fx, fz, tx, tz, 0.9);
         }
-        if ((ent.status === 'flank' || ent.status === 'in_range') && ringCount < 8) {
-          ringDummy.position.set(tx, 0.055, tz);
+        if ((ent.status === 'flank' || ent.status === 'in_range') && this.targetRingCoords.length < 8) {
+          const hex = ent.status === 'flank' ? 0xf5be41 : 0xef4444;
+          const idx = this.targetRingCoords.length;
+          this.targetRingCoords.push({ x: tx, z: tz, colorHex: hex });
+          ringDummy.position.set(tx, 0.06, tz);
           ringDummy.scale.setScalar(1);
           ringDummy.updateMatrix();
-          this.targetRingInst.setMatrixAt(ringCount++, ringDummy.matrix);
+          this.targetRingInst.setMatrixAt(idx, ringDummy.matrix);
+          colScratch.setHex(hex);
+          this.targetRingInst.setColorAt(idx, colScratch);
         }
       }
     };
@@ -1308,18 +1399,19 @@ export class CombatScene {
     this.pathLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pathPts, 3));
     this.pathLine.geometry.computeBoundingSphere();
 
-    this.targetArcRed.geometry.setAttribute('position', new THREE.Float32BufferAttribute(redPts, 3));
+    this.targetArcRed.geometry.setAttribute('position', new THREE.Float32BufferAttribute(redTris, 3));
     this.targetArcRed.geometry.computeBoundingSphere();
 
-    this.targetArcGold.geometry.setAttribute('position', new THREE.Float32BufferAttribute(goldPts, 3));
+    this.targetArcGold.geometry.setAttribute('position', new THREE.Float32BufferAttribute(goldTris, 3));
     this.targetArcGold.geometry.computeBoundingSphere();
 
     this.targetArcGray.geometry.setAttribute('position', new THREE.Float32BufferAttribute(grayPts, 3));
     this.targetArcGray.geometry.computeBoundingSphere();
     if (grayPts.length > 0) this.targetArcGray.computeLineDistances();
 
-    this.targetRingInst.count = ringCount;
+    this.targetRingInst.count = this.targetRingCoords.length;
     this.targetRingInst.instanceMatrix.needsUpdate = true;
+    if (this.targetRingInst.instanceColor) this.targetRingInst.instanceColor.needsUpdate = true;
 
     this.aoeInst.count = aoeCount;
     this.aoeInst.instanceMatrix.needsUpdate = true;
@@ -1338,8 +1430,9 @@ export class CombatScene {
       for (const u of this.engine.units) {
         const vis = this.unitVisuals.get(u.id);
         if (!vis) continue;
-        const dx = vis.targetX - vis.posX;
-        const dz = vis.targetZ - vis.posZ;
+        const wp = vis.pathQueue[0] ?? { x: vis.targetX, z: vis.targetZ };
+        const dx = wp.x - vis.posX;
+        const dz = wp.z - vis.posZ;
         const dist = Math.hypot(dx, dz);
         let yPos = 0;
         if (dist > 0.04) {
@@ -1348,8 +1441,9 @@ export class CombatScene {
           vis.posZ += (dz / dist) * step;
           vis.root.rotation.y = Math.atan2(dx, dz);
         } else {
-          vis.posX = vis.targetX;
-          vis.posZ = vis.targetZ;
+          vis.posX = wp.x;
+          vis.posZ = wp.z;
+          if (vis.pathQueue.length > 0) vis.pathQueue.shift();
         }
 
         if (u.hp <= 0) {
@@ -1381,6 +1475,19 @@ export class CombatScene {
       }
       this.shadowInst.count = sIdx;
       this.shadowInst.instanceMatrix.needsUpdate = true;
+
+      if (this.targetRingCoords.length > 0) {
+        const pulse = 0.94 + Math.sin(performance.now() * 0.009) * 0.09;
+        this.targetRingMat.opacity = 0.72 + Math.sin(performance.now() * 0.009) * 0.24;
+        for (let i = 0; i < this.targetRingCoords.length; i++) {
+          const rc = this.targetRingCoords[i];
+          dummy.position.set(rc.x, 0.06, rc.z);
+          dummy.scale.setScalar(pulse);
+          dummy.updateMatrix();
+          this.targetRingInst.setMatrixAt(i, dummy.matrix);
+        }
+        this.targetRingInst.instanceMatrix.needsUpdate = true;
+      }
 
       // Anti-Softlock Sequential Enemy Turn Runner (550ms max fallback per step)
       const slot = this.engine.getCurrentTurnSlot();
@@ -1477,6 +1584,12 @@ export class CombatScene {
       placed[i].barEl.style.display = 'flex';
       placed[i].barEl.style.left = `${placed[i].sx}px`;
       placed[i].barEl.style.top = `${placed[i].sy}px`;
+    }
+
+    for (const pb of this.previewBadges) {
+      v.set(pb.worldX, pb.worldY, pb.worldZ).project(this.camera);
+      pb.el.style.left = `${Math.round((v.x * 0.5 + 0.5) * w)}px`;
+      pb.el.style.top = `${Math.round((-v.y * 0.5 + 0.5) * h)}px`;
     }
 
     for (let i = this.popups.length - 1; i >= 0; i--) {

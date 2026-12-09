@@ -120,7 +120,7 @@ export class CombatHud {
     this.contentEl.className = 'combat-hud-content';
     this.fpsEl = document.createElement('span');
     this.fpsEl.id = 'combat-fps';
-    this.fpsEl.className = 'combat-fps-pill';
+    this.fpsEl.className = 'combat-fps-pill bb-badge';
     this.fpsEl.textContent = '60 FPS';
     this.containerEl.appendChild(this.contentEl);
     this.containerEl.appendChild(this.fpsEl);
@@ -154,7 +154,7 @@ export class CombatHud {
         const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
         const label = `${fps.medianFps} FPS${dc}${tris}`;
         if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
-        this.fpsEl.className = fps.medianFps < 50 ? 'combat-fps-pill warn' : 'combat-fps-pill';
+        this.fpsEl.className = fps.medianFps < 50 ? 'combat-fps-pill bb-badge warn' : 'combat-fps-pill bb-badge';
       }),
       EventBus.on('combat:ended', () => {
         this.engine = null;
@@ -212,19 +212,19 @@ export class CombatHud {
 
     // 1. Top Encounter Banner
     const bannerHtml = `
-      <div class="combat-top-banner">
+      <div class="combat-top-banner bb-panel">
         <span class="cb-title">${engine.encounterTitle}</span>
         <span class="cb-div"></span>
         <span class="cb-round">Round ${engine.round}</span>
         <span class="cb-div"></span>
-        <span class="cb-turn-pill ${isEnemyTurn ? 'enemy' : 'ally'}">${isEnemyTurn ? 'Enemy Turn…' : 'Your Turn · Free-Pick'}</span>
+        <span class="cb-turn-pill bb-badge ${isEnemyTurn ? 'enemy' : 'ally'}">${isEnemyTurn ? 'Enemy Turn…' : 'Your Turn · Free-Pick'}</span>
       </div>
     `;
 
     // 2. Bottom-Left Turn Order Strip
     const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 7);
     const turnHtml = `
-      <div class="combat-turn-strip">
+      <div class="combat-turn-strip bb-panel">
         <div class="cts-hdr">Turn Order</div>
         <div class="cts-pills">
           ${upcoming
@@ -243,7 +243,7 @@ export class CombatHud {
             .filter((u) => u.team === 'ally' && !u.isTransport && u.hp > 0)
             .map((u) => {
               const isCur = activeAlly?.id === u.id;
-              return `<button type="button" class="cts-pick-btn${isCur ? ' selected' : ''}${u.actedThisRound ? ' spent' : ''}" data-pick-ally="${u.id}" ${u.actedThisRound || isEnemyTurn ? 'disabled' : ''}>${u.name.split(' ')[0]}</button>`;
+              return `<button type="button" class="cts-pick-btn bb-btn${isCur ? ' selected' : ''}${u.actedThisRound ? ' spent' : ''}" data-pick-ally="${u.id}" ${u.actedThisRound || isEnemyTurn ? 'disabled' : ''}>${u.name.split(' ')[0]}</button>`;
             })
             .join('')}
         </div>
@@ -300,18 +300,30 @@ export class CombatHud {
           engine.valorPoints < engine.maxValorPoints
       );
 
+      const bandDef = ITEM_CATALOG.field_bandage;
+      const antiDef = ITEM_CATALOG.blight_antidote;
+      const waterDef = ITEM_CATALOG.waterskin;
       const supplyPopover = this.supplyMenuOpen
         ? `
-          <div class="combat-supply-pop">
-            <button type="button" class="csp-btn" data-supply="field_bandage" ${bandCount <= 0 || supplyUsed ? 'disabled' : ''}>Bandage +28 HP (${bandCount})</button>
-            <button type="button" class="csp-btn" data-supply="blight_antidote" ${antiCount <= 0 || supplyUsed ? 'disabled' : ''}>Antidote Cure (${antiCount})</button>
-            <button type="button" class="csp-btn" data-supply="waterskin" ${waterCount <= 0 || supplyUsed ? 'disabled' : ''}>Waterskin +1Mv (${waterCount})</button>
+          <div class="combat-supply-pop bb-panel">
+            <button type="button" class="csp-btn bb-btn" data-supply="field_bandage" ${bandCount <= 0 || supplyUsed ? 'disabled' : ''}>
+              <img class="csp-ico" data-asset="${bandDef.iconPath}" src="${this.resolveAssetSrc(bandDef.iconPath)}" alt="${bandDef.name}" />
+              <span>Bandage +28 HP (${bandCount})</span>
+            </button>
+            <button type="button" class="csp-btn bb-btn" data-supply="blight_antidote" ${antiCount <= 0 || supplyUsed ? 'disabled' : ''}>
+              <img class="csp-ico" data-asset="${antiDef.iconPath}" src="${this.resolveAssetSrc(antiDef.iconPath)}" alt="${antiDef.name}" />
+              <span>Antidote Cure (${antiCount})</span>
+            </button>
+            <button type="button" class="csp-btn bb-btn" data-supply="waterskin" ${waterCount <= 0 || supplyUsed ? 'disabled' : ''}>
+              <img class="csp-ico" data-asset="${waterDef.iconPath}" src="${this.resolveAssetSrc(waterDef.iconPath)}" alt="${waterDef.name}" />
+              <span>Waterskin +1Mv (${waterCount})</span>
+            </button>
           </div>
         `
         : '';
 
       actionBarHtml = `
-        <div class="combat-bottom-bar">
+        <div class="combat-bottom-bar bb-panel">
           <div class="cbb-unit-card">
             <img class="cbb-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
             <div class="cbb-stats">
@@ -341,14 +353,14 @@ export class CombatHud {
           <div class="cbb-qm-col">
             <div class="cbb-supply-wrap">
               ${supplyPopover}
-              <button type="button" class="cbb-qm-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
+              <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
                 ${SVG_SUPPLY}<span>[Q] Supply</span>
               </button>
             </div>
-            <button type="button" class="cbb-qm-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
+            <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
               ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
             </button>
-            <button type="button" class="cbb-end-btn${canHoldVp ? ' hold-ready' : ''}" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''} title="${canHoldVp ? 'Hold without moving or attacking to gain +1 VP' : 'End current specialist turn'}">
+            <button type="button" class="cbb-end-btn bb-btn-primary${canHoldVp ? ' hold-ready' : ''}" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''} title="${canHoldVp ? 'Hold without moving or attacking to gain +1 VP' : 'End current specialist turn'}">
               ${canHoldVp ? 'Hold (+1 VP) [Space]' : 'End Turn [Space]'}
             </button>
           </div>
@@ -361,13 +373,15 @@ export class CombatHud {
     if (engine.outcome !== 'active' && engine.lastResult) {
       const r = engine.lastResult;
       const riskLabel =
-        r.riskTier === 'veteran'
-          ? 'Off-Road Veteran · 1.25× XP'
-          : r.riskTier === 'stalker'
-            ? 'Night Stalker · 1.35× XP & 2× Silver'
-            : r.gatekeeperId
-              ? 'Gatekeeper Slain · Canyon Pass Unsealed'
-              : 'Road Skirmish · 1.0× XP';
+        r.riskTier === 'lair'
+          ? 'Blight Lair Cleared · 1.4× XP & Bonus Salvage'
+          : r.riskTier === 'veteran'
+            ? 'Off-Road Veteran · 1.25× XP'
+            : r.riskTier === 'stalker'
+              ? 'Night Stalker · 1.35× XP & 2× Silver'
+              : r.gatekeeperId
+                ? `${engine.encounterTitle} Defeated`
+                : 'Road Skirmish · 1.0× XP';
 
       const unlockedSet = new Set<number>();
       const crewCards = r.crewOutcomes
@@ -387,7 +401,7 @@ export class CombatHud {
               <div class="crm-card-lv">${lvBadge}</div>
               <div class="crm-xp-bar"><div style="width:${xpBarPct}%"></div></div>
               <div class="crm-card-xp">${co.xpAdded > 0 ? `+${co.xpAdded} XP` : 'No XP'}</div>
-              <div class="crm-card-hp${co.revived ? ' revived' : ''}">${co.revived ? `Revived (${co.hp} HP · 15%)` : `HP ${co.hp}`}</div>
+              <div class="crm-card-hp${co.revived ? ' revived' : ''}">${co.revived ? `Revived · ${co.hp} HP` : `HP ${co.hp}`}</div>
             </div>
           `;
         })
@@ -429,19 +443,19 @@ export class CombatHud {
         r.outcome === 'defeat'
           ? `
             <div class="crm-actions">
-              <button type="button" class="scout-engage-btn" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
-              <button type="button" class="scout-fallback-btn" id="btn-combat-load">Load Last Save</button>
+              <button type="button" class="scout-engage-btn bb-btn-danger" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
+              <button type="button" class="scout-fallback-btn bb-btn" id="btn-combat-load">Load Last Save</button>
             </div>
           `
           : `
             <div class="crm-actions">
-              <button type="button" class="crm-continue-btn" id="btn-combat-continue">Return to Overworld</button>
+              <button type="button" class="crm-continue-btn bb-btn-primary" id="btn-combat-continue">Return to Overworld</button>
             </div>
           `;
 
       resultHtml = `
         <div class="combat-result-backdrop">
-          <div class="combat-result-modal">
+          <div class="combat-result-modal bb-panel">
             <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
             <span class="sb-corner bl"></span><span class="sb-corner br"></span>
             <h2 class="crm-title ${r.outcome}">${
@@ -453,7 +467,7 @@ export class CombatHud {
                   ? 'RETREATED SAFELY'
                   : 'EXPEDITION OVERWHELMED'
             }</h2>
-            <div class="sb-divider"></div>
+            <div class="sb-divider bb-divider"></div>
             <div class="crm-badge">${riskLabel}${r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
             ${r.gatekeeperId ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>' : ''}
             <div class="crm-crew-grid">${crewCards}</div>

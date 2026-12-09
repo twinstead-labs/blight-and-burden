@@ -305,12 +305,12 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
   });
 
   it('exercises all 4 AI archetypes, Gatekeepers Maw/Warrok (-12% Creep + pass unseal), and XP risk/anti-farm tiers', () => {
-    expect(MONSTER_PROFILES.boss_maw.maxHp).toBe(210);
-    expect(MONSTER_PROFILES.boss_maw.atk).toBe(18);
-    expect(MONSTER_PROFILES.boss_maw.def).toBe(6);
-    expect(MONSTER_PROFILES.boss_warrok.maxHp).toBe(420);
-    expect(MONSTER_PROFILES.boss_warrok.atk).toBe(26);
-    expect(MONSTER_PROFILES.boss_warrok.def).toBe(11);
+    expect(MONSTER_PROFILES.boss_maw.maxHp).toBe(380);
+    expect(MONSTER_PROFILES.boss_maw.atk).toBe(25);
+    expect(MONSTER_PROFILES.boss_maw.def).toBe(9);
+    expect(MONSTER_PROFILES.boss_warrok.maxHp).toBe(680);
+    expect(MONSTER_PROFILES.boss_warrok.atk).toBe(35);
+    expect(MONSTER_PROFILES.boss_warrok.def).toBe(14);
 
     // 4 AI archetypes run without error or softlock
     const aiEngine = new CombatEngine({
@@ -597,5 +597,156 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     state.applyCombatResult(revEngine.lastResult!);
     expect(state.party[0].hp).toBe(Math.max(1, Math.round(state.party[0].maxHp * 0.15)));
     expect(state.provisions).toBeGreaterThanOrEqual(4);
+  });
+
+  it('Gate 3.2C: enforces rescaled bosses, Thick Hide / Iron Wall / <50% Enrage, Level-Gap Suppression, faction-only BFS & Blight Lair 1.4x loot', () => {
+    // 1. Boss Maw (380/25/9, 5-enemy squad) & Boss Warrok (680/35/14, 5-enemy squad)
+    expect(MONSTER_PROFILES.boss_maw.maxHp).toBe(380);
+    expect(MONSTER_PROFILES.boss_maw.atk).toBe(25);
+    expect(MONSTER_PROFILES.boss_maw.def).toBe(9);
+    expect(MONSTER_PROFILES.boss_warrok.maxHp).toBe(680);
+    expect(MONSTER_PROFILES.boss_warrok.atk).toBe(35);
+    expect(MONSTER_PROFILES.boss_warrok.def).toBe(14);
+
+    // 2. Lv.1 attacking Rec. Lv.3 Boss Maw triggers Level-Gap Suppression (-35% DMG, GLANCING!) + Thick Hide (-20%) + Enrage (<50% HP)
+    const suppressEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'gatekeeper',
+      gatekeeperId: 'z1',
+      encounterTitle: 'The Mire-Tusk Sovereign',
+      enemies: ['boss_maw', 'romero', 'romero', 'wolf', 'wolf'],
+      party: makeParty(1, 100), // Lv.1 vs Rec. Lv.3 (gap >= 2)
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    expect(suppressEngine.units.filter((u) => u.team === 'enemy').length).toBe(5);
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) suppressEngine.obstacles[r][c] = 'none';
+    const lv1Torin = suppressEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const lv3RefEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'gatekeeper',
+      gatekeeperId: 'z1',
+      encounterTitle: 'The Mire-Tusk Sovereign',
+      enemies: ['boss_maw'],
+      party: makeParty(3, 100),
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) lv3RefEngine.obstacles[r][c] = 'none';
+    const lv3Torin = lv3RefEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const refMaw = lv3RefEngine.units.find((u) => u.monsterKind === 'boss_maw')!;
+    const supMaw = suppressEngine.units.find((u) => u.monsterKind === 'boss_maw')!;
+    lv1Torin.col = 5;
+    lv1Torin.row = 4;
+    supMaw.col = 5;
+    supMaw.row = 3;
+    lv3Torin.col = 5;
+    lv3Torin.row = 4;
+    refMaw.col = 5;
+    refMaw.row = 3;
+
+    const supBefore = supMaw.hp;
+    suppressEngine.executeSkill(lv1Torin.id, 0, supMaw.col, supMaw.row);
+    const lv1Dmg = supBefore - supMaw.hp;
+    expect(suppressEngine.logs.some((l) => l.glancing)).toBe(true);
+
+    const refBefore = refMaw.hp;
+    lv3RefEngine.executeSkill(lv3Torin.id, 0, refMaw.col, refMaw.row);
+    const lv3Dmg = refBefore - refMaw.hp;
+    expect(lv1Dmg).toBeLessThan(lv3Dmg);
+
+    // Enrage < 50% HP adds +15% ATK once
+    refMaw.hp = Math.ceil(refMaw.maxHp * 0.5) + 1;
+    const baseMawAtk = lv3RefEngine.getEffectiveAtk(refMaw);
+    const lv3Rowan = lv3RefEngine.units.find((u) => u.specialistId === 'hunter')!;
+    lv3Rowan.col = 5;
+    lv3Rowan.row = 7;
+    lv3RefEngine.endAllyTurn();
+    const es = lv3RefEngine.getCurrentTurnSlot();
+    if (es?.team === 'enemy') lv3RefEngine.executeEnemyTurn(es.enemyId);
+    lv3RefEngine.selectAlly(lv3Rowan.id);
+    lv3RefEngine.executeSkill(lv3Rowan.id, 0, refMaw.col, refMaw.row);
+    expect(refMaw.hp).toBeLessThan(refMaw.maxHp * 0.5);
+    expect(refMaw.enraged).toBe(true);
+    expect(lv3RefEngine.getEffectiveAtk(refMaw)).toBeCloseTo(baseMawAtk * 1.15, 2);
+
+    // 3. Strict Faction-Only BFS: enemy CANNOT pass through allied player tiles!
+    const wallEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'Frontline Choke',
+      enemies: ['wolf'],
+      party: [
+        { id: 'vanguard', name: 'Torin', level: 1, xp: 0, hp: 115, maxHp: 115, stamina: 100, blighted: false },
+        { id: 'hunter', name: 'Rowan', level: 1, xp: 0, hp: 75, maxHp: 75, stamina: 100, blighted: false },
+      ],
+      valorPoints: 4,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) wallEngine.obstacles[r][c] = 'none';
+    const wTorin = wallEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const wRowan = wallEngine.units.find((u) => u.specialistId === 'hunter')!;
+    const wWolf = wallEngine.units.find((u) => u.monsterKind === 'wolf')!;
+    // Seal off corner (0,0)-(1,1) with walls + Torin guarding (1,0), Rowan behind at (2,0)
+    wallEngine.obstacles[1][0] = 'rock';
+    wallEngine.obstacles[1][1] = 'rock';
+    wTorin.col = 1;
+    wTorin.row = 0;
+    wRowan.col = 3;
+    wRowan.row = 0;
+    wWolf.col = 0;
+    wWolf.row = 0;
+    const wolfReach = wallEngine.getReachableTiles(wWolf.id);
+    // Wolf is trapped behind Torin at (1,0) and rocks at (0,1)/(1,1): cannot walk THROUGH Torin to reach (2,0)
+    expect(wolfReach.some((t) => t.col >= 2 && t.row === 0)).toBe(false);
+
+    // 4. Blight Lair victory awards 1.4x XP, +20-35 Silver, and 2x War Salvage
+    const lairEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'lair',
+      lairId: 'lair_z1_west',
+      encounterTitle: 'Thorn-Hollow Wolf Den',
+      enemies: ['wolf', 'wolf'],
+      party: makeParty(1, 100),
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) lairEngine.obstacles[r][c] = 'none';
+    const lRowan = lairEngine.units.find((u) => u.specialistId === 'hunter')!;
+    const wolves = lairEngine.units.filter((u) => u.team === 'enemy');
+    wolves[0].hp = 1;
+    wolves[1].hp = 1;
+    lRowan.col = 5;
+    lRowan.row = 6;
+    wolves[0].col = 5;
+    wolves[0].row = 3;
+    wolves[1].col = 5;
+    wolves[1].row = 4;
+    lairEngine.selectAlly(lRowan.id);
+    lairEngine.executeSkill(lRowan.id, 0, wolves[0].col, wolves[0].row);
+    lairEngine.endAllyTurn();
+    const s2 = lairEngine.getCurrentTurnSlot();
+    if (s2?.team === 'enemy') lairEngine.executeEnemyTurn(s2.enemyId);
+    const lTorin = lairEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    lTorin.col = 5;
+    lTorin.row = 5;
+    lairEngine.selectAlly(lTorin.id);
+    lairEngine.executeSkill(lTorin.id, 0, wolves[1].col, wolves[1].row);
+    expect(lairEngine.outcome).toBe('victory');
+    expect(lairEngine.lastResult!.lairId).toBe('lair_z1_west');
+    expect(lairEngine.lastResult!.xpMultiplier).toBeCloseTo(1.4, 2);
+    expect(lairEngine.lastResult!.silverReward).toBe(25);
+    expect(lairEngine.lastResult!.lootItems).toContainEqual({ itemId: 'war_salvage', qty: 2 });
   });
 });

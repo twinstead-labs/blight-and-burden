@@ -154,6 +154,7 @@ export class WorldProofState {
   public readonly lootedPois = new Set<string>();
   public readonly discoveredPois = new Set<string>();
   public readonly lootedSalvageIds = new Set<string>();
+  public readonly clearedLairIds = new Set<string>();
   public telemetry: CampaignTelemetry = {
     monstersSlain: 0,
     expeditionsFound: 0,
@@ -585,6 +586,7 @@ export class WorldProofState {
       telemetry: { ...this.telemetry },
       activePatrols: spawnerData.activePatrols,
       defeatedPatrolIds: spawnerData.defeatedSlotKeys,
+      clearedLairIds: [...this.clearedLairIds],
     };
   }
 
@@ -630,6 +632,8 @@ export class WorldProofState {
     (save.lootedSalvageIds ?? []).forEach((id) => this.lootedSalvageIds.add(id));
     this.visitedWaystations.clear();
     (save.visitedWaystations ?? []).forEach((id) => this.visitedWaystations.add(id));
+    this.clearedLairIds.clear();
+    (save.clearedLairIds ?? []).forEach((id) => this.clearedLairIds.add(id));
 
     for (const poi of this.map.pois) {
       poi.discovered = this.discoveredPois.has(poi.id);
@@ -683,6 +687,9 @@ export class WorldProofState {
       }
       if (result.patrolId) {
         this.spawner.markDefeated(result.patrolId);
+      }
+      if (result.lairId) {
+        this.clearedLairIds.add(result.lairId);
       }
     }
 

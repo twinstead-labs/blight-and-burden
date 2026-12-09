@@ -111,6 +111,9 @@ export class MonsterSpawner {
     for (const c of CROSSING_EXCLUSION_CENTERS) {
       if (Math.hypot(x - c.x, z - c.z) < CROSSING_EXCLUSION_RADIUS_M) return false;
     }
+    for (const lair of this.map.blightLairs) {
+      if (Math.hypot(x - lair.x, z - lair.z) < CROSSING_EXCLUSION_RADIUS_M) return false;
+    }
 
     // Mask 4: Anti-pop-in >= 50m from caravan
     if (Math.hypot(x - playerX, z - playerZ) < PLAYER_SPAWN_EXCLUSION_M) return false;

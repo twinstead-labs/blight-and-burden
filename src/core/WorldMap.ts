@@ -121,6 +121,16 @@ export interface PoiDef {
   kind: 'watchtower' | 'convoy' | 'outpost' | 'battery';
 }
 
+export interface BlightLairDef {
+  id: string;
+  name: string;
+  zone: ZoneId;
+  x: number;
+  z: number;
+  members: MonsterArchetype[];
+  silverReward: number;
+}
+
 export interface WildlifeSpawnDef {
   id: string;
   kind: 'stag' | 'fox';
@@ -391,6 +401,7 @@ export class WorldMap {
   public readonly terrainGrid: TerrainType[] = new Array(NAV_COLS * NAV_ROWS);
   public readonly bridges: RiverBridgeDef[] = [];
   public readonly pois: PoiDef[] = [];
+  public readonly blightLairs: BlightLairDef[] = [];
   public readonly trees: TreeSpawnDef[] = [];
   public readonly vistaTrees: TreeSpawnDef[] = [];
   public readonly cliffPines: TreeSpawnDef[] = [];
@@ -418,6 +429,7 @@ export class WorldMap {
     this.buildVillageColliders();
     this.buildSalvageCaches();
     this.buildNavCells();
+    this.buildBlightLairs();
     this.buildTreesAndProps();
     this.buildEntities();
   }
@@ -562,6 +574,12 @@ export class WorldMap {
 
   public getDistanceToRoadM(x: number, z: number): number {
     return this.minDistToSmoothRoads(x, z);
+  }
+
+  public getWaystationDirtBlend(x: number, z: number): number {
+    const d1 = Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z);
+    const d2 = Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z);
+    return 1 - smoothstep(7.2, 12.0, Math.min(d1, d2));
   }
 
   public getRoadShoulderBlend(x: number, z: number): number {
@@ -769,6 +787,11 @@ export class WorldMap {
         const approachW = acrossW * alongW;
         hill = hill * (1 - approachW) + 0.26 * approachW;
       }
+      if (absAcross <= 5.5 && absAlong <= b.halfLength - 0.6) {
+        const acrossCarve = 1 - smoothstep(3.8, 5.5, absAcross);
+        const alongCarve = 1 - smoothstep(b.halfLength - 2.4, b.halfLength - 0.6, absAlong);
+        hill -= 0.45 * acrossCarve * alongCarve;
+      }
     }
 
     // Sculpted Boss Crater (535, 105): -3.5m sunken walkable basin ringed by +3.0m jagged rim with SW road breach
@@ -858,12 +881,12 @@ export class WorldMap {
         const absU = Math.abs(loc.along);
         if (absU <= b.halfLength) {
           const t = clamp(1 - absU / b.halfLength, 0, 1);
-          return 0.28 + Math.sin(t * Math.PI * 0.5) * 0.78;
+          return 0.58 + Math.sin(t * Math.PI * 0.5) * 0.78;
         }
         if (absU <= b.halfLength + 4.0) {
           const blend = smoothstep(0, 4.0, absU - b.halfLength);
           const groundH = this.getHeight(x, z);
-          return 0.28 * (1 - blend) + groundH * blend;
+          return 0.58 * (1 - blend) + groundH * blend;
         }
       }
     }
@@ -1155,6 +1178,9 @@ export class WorldMap {
     for (const p of this.pois) {
       if (Math.hypot(x - p.x, z - p.z) < 12) return true;
     }
+    for (const l of this.blightLairs) {
+      if (Math.hypot(x - l.x, z - l.z) < 10) return true;
+    }
     for (const s of this.salvageCaches) {
       if (Math.hypot(x - s.x, z - s.z) < 7) return true;
     }
@@ -1226,20 +1252,21 @@ export class WorldMap {
       }
     }
 
-    // 3. Embedded Cliff Boulders (sunk firmly into canyon slopes, never perched on hilltops) & Mountain Pines
+    // 3. Embedded Cliff Boulders (trimmed outside main passes so gate approach <= 450k tris) & Mountain Pines
     for (const [borderIdx, ridgeFn, cpX] of [
       [1, (rx: number) => this.ridge1CenterZ(rx), CHOKEPOINT_1_POS.x] as const,
       [2, (rx: number) => this.ridge2CenterZ(rx), CHOKEPOINT_2_POS.x] as const,
     ]) {
       const zId: ZoneId = borderIdx === 1 ? 1 : 2;
-      for (let x = -40; x <= WORLD_WIDTH + 40; x += 14.0) {
+      for (let x = -40; x <= WORLD_WIDTH + 40; x += 22.0) {
         if (Math.abs(x - cpX) <= CHOKEPOINT_HALF_WIDTH + 2.5) continue;
+        if (Math.abs(x - cpX) > 95) continue;
         // Place along lower/mid canyon flanks so boulders never sit ungrounded on peak crests or block the road
         const flankSide = rng() > 0.5 ? 1 : -1;
         const rz = ridgeFn(x) + flankSide * (6.5 + rng() * 7.5);
         if (this.getDistanceToRoadM(x, rz) < 6.5) continue;
         const h = this.getHeight(x, rz);
-        const sc = 2.8 + rng() * 2.4;
+        const sc = 2.6 + rng() * 2.0;
         const rKind: PropSpawnDef['kind'] = borderIdx === 1 ? (rng() < 0.5 ? 'rock1' : 'rock2') : 'rock3';
         this.cliffBoulders.push({
           x,
@@ -1250,7 +1277,7 @@ export class WorldMap {
           zone: zId,
           kind: rKind,
         });
-        if (rng() < 0.55) {
+        if (rng() < 0.38) {
           const px = x + (rng() - 0.5) * 8;
           const pz = ridgeFn(x) + (rng() > 0.5 ? 12.5 : -12.5);
           if (this.getDistanceToRoadM(px, pz) < 6.5) continue;
@@ -1370,6 +1397,70 @@ export class WorldMap {
     }
     for (const p of this.props) {
       if (p.kind.startsWith('rock')) stampBoost(p.x, p.z, 4.5, 225);
+    }
+  }
+
+  private buildBlightLairs(): void {
+    const candidates: Array<Omit<BlightLairDef, 'silverReward'>> = [
+      { id: 'lair_z1_west', name: 'Thorn-Hollow Wolf Den', zone: 1, x: 112, z: 868, members: ['wolf', 'wolf', 'zombiegirl', 'romero'] },
+      { id: 'lair_z1_mid', name: 'Moss-Crypt Deserter Nest', zone: 1, x: 340, z: 815, members: ['romero', 'romero', 'zombiegirl', 'wolf'] },
+      { id: 'lair_z1_east', name: 'Blighted Timber Den', zone: 1, x: 645, z: 815, members: ['zombiegirl', 'romero', 'wolf', 'wolf'] },
+      { id: 'lair_z2_west', name: 'Sunken Spore Brood', zone: 2, x: 225, z: 520, members: ['parasite', 'maynard', 'brady', 'parasite'] },
+      { id: 'lair_z2_east', name: 'Rot-Fen Stalker Nest', zone: 2, x: 655, z: 455, members: ['drake', 'maynard', 'brady', 'parasite'] },
+      { id: 'lair_z3_west', name: 'Charred Bone Fissure', zone: 3, x: 118, z: 175, members: ['skeletonzombie', 'skeletonzombie', 'warzombie', 'brady'] },
+      { id: 'lair_z3_east', name: 'Ash-Vent Warband Lair', zone: 3, x: 635, z: 225, members: ['warzombie', 'skeletonzombie', 'warzombie', 'drake'] },
+    ];
+
+    const exclusions = [
+      WEST_BRIDGE_POS,
+      Z2_BRIDGE_POS,
+      BROKEN_BRIDGE_POS,
+      CHOKEPOINT_1_POS,
+      CHOKEPOINT_2_POS,
+      BOSS_CRATER_POS,
+      ...this.pois,
+    ];
+
+    const isValidLairPoint = (px: number, pz: number, zone: ZoneId): boolean => {
+      if (px < 36 || px > WORLD_WIDTH - 36 || pz < 44 || pz >= 936) return false;
+      if (zoneForWorldZ(pz) !== zone) return false;
+      if (Math.hypot(px - WAYSTATION_1_POS.x, pz - WAYSTATION_1_POS.z) < 38) return false;
+      if (Math.hypot(px - WAYSTATION_2_POS.x, pz - WAYSTATION_2_POS.z) < 38) return false;
+      if (this.getDistanceToRoadM(px, pz) < 18) return false;
+      if (this.riverInfoAt(px, pz).bankDist < 4.0) return false;
+      if (this.isSolidAt(px, pz, 1.2, { z1: true, z2: true }) || this.isMountainHover(px, pz)) return false;
+      for (const e of exclusions) {
+        if (Math.hypot(px - e.x, pz - e.z) < 22) return false;
+      }
+      for (const placed of this.blightLairs) {
+        if (Math.hypot(px - placed.x, pz - placed.z) < 48) return false;
+      }
+      return true;
+    };
+
+    for (const c of candidates) {
+      let chosen: { x: number; z: number } | null = isValidLairPoint(c.x, c.z, c.zone) ? { x: c.x, z: c.z } : null;
+      if (!chosen) {
+        outer: for (let r = 4; r <= 72; r += 4) {
+          for (let a = 0; a < 16; a++) {
+            const ang = (a / 16) * Math.PI * 2;
+            const px = Math.round(c.x + Math.cos(ang) * r);
+            const pz = Math.round(c.z + Math.sin(ang) * r);
+            if (isValidLairPoint(px, pz, c.zone)) {
+              chosen = { x: px, z: pz };
+              break outer;
+            }
+          }
+        }
+      }
+      if (chosen) {
+        this.blightLairs.push({
+          ...c,
+          x: chosen.x,
+          z: chosen.z,
+          silverReward: 20 + c.zone * 5,
+        });
+      }
     }
   }
 

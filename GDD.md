@@ -107,9 +107,9 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **Southwest Story Trail — `Capital Road (Cut Off)`:** Weathered road branching SW toward `(42, 920)` ending at a rockslide + stakes barricade, wrecked cart, and roadside signpost (*"← Valenhold · 140 Leagues (Cut Off)"* near `(215, 936)`).
 - **Zone Progression & Off-Center Mountain Passes:**
   - **Zone 1 — *The Mossy Fringe* (`z: 660..980`):** Open `30–40m` firing clearance around Ashenford into dense `130–160`-tree pines/autumn broadleaf woodland; **Diagonal River 1** (`(0,720) → (190,810) → (510,920) → (700,1120)`); **Broken Bridge** (`(510, 920)`, demolished 7 years ago); **Ruined Watchtower** (`(505, 882)` peeking into `42m` daylight vision across the north bluff); **West Bridge** (`(190, 810)`, `10m`-wide intact diagonal crossing); **Overgrown Supply Convoy** (`(195, 700)`); **Waystation 1** (`(520, 750)`).
-  - **Chokepoint 1 (`(670, 660)`):** Narrow rocky mountain canyon pass in the East-Right sector (zero artificial barricades/arches); guarded by **The Mire-Tusk Sovereign** (`boss_maw.glb`, `220 HP`, `13m` auto-engage radius, drops Field Relic + `-12%` Creep).
+  - **Chokepoint 1 (`(670, 660)`):** Narrow rocky mountain canyon pass in the East-Right sector (zero artificial barricades/arches); guarded by **The Mire-Tusk Sovereign** (`boss_maw.glb`, `380 HP / 25 ATK / 9 DEF`, `13m` auto-engage radius, drops Field Relic + `-12%` Creep).
   - **Zone 2 — *The Spore Mire* (`z: 360..660`):** Muddy mire (`mud_road`), twisted trees, spore vents; **Diagonal River 2** (`(800,380) → (485,470) → (280,540) → (0,610)`); dry **Sunken Alchemy Outpost** (`(450, 555)`); **Z2 Intact Bridge** (`(485, 470)`); **Waystation 2** (`(350, 430)`).
-  - **Chokepoint 2 (`(140, 360)`):** Narrow western mountain pass; guarded by **The Cinder-Bound Warlord** (`boss_warrok.glb`, `300 HP`, `13m` auto-engage radius, drops Grand Relic + Crystal + `-12%` Creep).
+  - **Chokepoint 2 (`(140, 360)`):** Narrow western mountain pass; guarded by **The Cinder-Bound Warlord** (`boss_warrok.glb`, `680 HP / 35 ATK / 14 DEF`, `13m` auto-engage radius, drops Grand Relic + Crystal + `-12%` Creep).
   - **Zone 3 — *The Ash Scar* (`z: 30..360`):** Scorched ash (`burned_ash`), dead trees, **Shattered Siege Battery** (`(260, 200)`), and **Boss Crater** at **`(535, 105)`** beneath the Northern Frontier mountains guarded by **The Leaking Colossus** (`boss_mutant.glb`, `420 HP`, drops `2×2 Blight Core` + Grand Relic).
 - **12+ Branching POIs:** `4` Major Lore/Expedition Trails, `2` Waystations (`(520, 750)`, `(350, 430)`), `7` War Salvage Caches, and Wild Groves.
 
@@ -128,11 +128,12 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   - *Tier 1 (Z1 + Night, `45–65 XP` base):* `Wolf` (`34/10/2/6`, `14 XP`), `Zombiegirl` (`36/12/2/6`, `16 XP`), `Romero` (`52/11/4/3`, `18 XP`).
   - *Tier 2 (Z2, `90–125 XP` base):* `Parasite` (`64/15/4/4`, `24 XP`), `Maynard` (`58/17/4/6`, `26 XP`), `Brady` (`56/16/4/4`, `28 XP`), `Drake` (`105/19/7/3`, `34 XP`).
   - *Tier 3 (Z3, `150–195 XP` base):* `Skeletonzombie` (`92/22/7/5`, `42 XP`), `Warzombie` (`125/24/11/4`, `52 XP`).
-- **3 Named Bosses (Accompanied by Escorts):**
-  1. **The Mire-Tusk Sovereign** (`boss_maw.glb`, `210/18/6/4`, `Rec. Lv.3`, `180 XP`) + `Romero` + `2 Wolf` — Chokepoint 1 `(670, 660)`. Drops `Broken Field Relic` + `2 War Salvage` + `45s` + `-12%` Creep.
-  2. **The Cinder-Bound Warlord** (`boss_warrok.glb`, `420/26/11/4`, `Rec. Lv.6`, `320 XP`) + `Warzombie` + `Brady` — Chokepoint 2 `(140, 360)`. Drops `Broken Grand Relic` + `Raw Blight Crystal` + `75s` + `-12%` Creep.
+- **3 Named Bosses (Accompanied by 5-Foe Squads, Passives, Enrage & Level-Gap Suppression):**
+  1. **The Mire-Tusk Sovereign** (`boss_maw.glb`, `380/25/9/4`, `Rec. Lv.3`, `180 XP`) + `2× Romero` + `2× Wolf` (`5` foes) — Chokepoint 1 `(670, 660)`. Passives: **Thick Hide** (`-20%` incoming DMG unless `Flank` or `Marked`) & **Enrage `< 50% HP`** (`+15% ATK`). Drops `Broken Field Relic` + `2 War Salvage` + `45s` + `-12%` Creep.
+  2. **The Cinder-Bound Warlord** (`boss_warrok.glb`, `680/35/14/4`, `Rec. Lv.6`, `320 XP`) + `2× Warzombie` + `Brady` + `Drake` (`5` foes) — Chokepoint 2 `(140, 360)`. Passives: **Iron Wall** (`-20%` incoming DMG unless `Marked`) & **Enrage `< 50% HP`** (`+15% ATK`). Drops `Broken Grand Relic` + `Raw Blight Crystal` + `75s` + `-12%` Creep.
   3. **The Leaking Colossus** (`boss_mutant.glb`, `Rec. Lv.8`) — Boss Crater `(535, 105)` (unlocked in Gate 4.3).
-- **Random Monster Spawner (`MonsterSpawner`):** Hard excludes `38m` around both Waystations (`24m` Sanctuary Repel breaks pursuit cleanly), Ashenford `z >= 940`, `22m` around bridges/canyons/Boss Crater, `>= 50m` from player on spawn, and `>= 48m` between squads (`5–6` Z1, `6–7` Z2, `6–7` Z3; refills empty slots at Dawn `06:00`, `2–3` Night Stalkers at `20:00`).
+  - **Level-Gap Suppression:** Allies fighting a Gatekeeper Boss while `bossRecommendedLevel - unit.level >= 2` deal `-35% DMG` (`GLANCING!`) and take `+30% DMG`.
+- **Fixed Blight Lairs (`2–3` per Zone) & Random Spawner (`MonsterSpawner`):** `7` fixed off-road Blight Lairs (`1.4× XP`, `+20–35 Silver`, `2× War Salvage`, persisted via `clearedLairIds[]`), strictly outside `38m` Waystations, Ashenford `z < 940`, `>= 18m` off Main Dirt Road, and `22m` off bridges/canyons/POIs. Roaming squads preserve `>= 48m` spacing, Dawn `06:00` slot refills, and `20:00` Night Stalker spawns.
 
 ### 5.3 The Homeward March (Climax Rules)
 - Triggered upon loading `2×2 Blight Core` at Boss Crater: banner `THE HOMEWARD MARCH — THE BLIGHT PURSUES!`.

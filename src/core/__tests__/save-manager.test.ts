@@ -51,9 +51,11 @@ describe('SaveManager (Gate 3.1)', () => {
     stateA.silver = 42;
     stateA.cycleTransport(); // mule
     stateA.inventory.addItem('broken_relic', 1);
+    stateA.clearedLairIds.add('lair_z1_west');
     stateA.syncInventoryChanges();
 
     const payload = stateA.buildSavePayload(encodeFogGrid(new Uint8Array(400 * 560)));
+    expect(payload.clearedLairIds).toEqual(['lair_z1_west']);
     expect(saveToStorage(payload, storage)).toBe(true);
     expect(hasSavedGame(storage)).toBe(true);
 
@@ -72,6 +74,7 @@ describe('SaveManager (Gate 3.1)', () => {
     expect(stateB.transport).toBe('mule');
     expect(stateB.inventory.getItemCount('broken_relic')).toBe(1);
     expect(stateB.provisions).toBe(stateA.provisions);
+    expect(stateB.clearedLairIds.has('lair_z1_west')).toBe(true);
 
     clearStorage(storage);
     expect(hasSavedGame(storage)).toBe(false);
