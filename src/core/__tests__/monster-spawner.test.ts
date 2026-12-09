@@ -103,11 +103,13 @@ describe('Gate 3.2 — MonsterSpawner Exclusion Masks & Backward-Compatible Save
     const stateA = new WorldProofState();
     const target = stateA.spawner.activePatrols[0];
     stateA.spawner.markDefeated(target.id);
+    stateA.gatekeepersDefeated.z1 = true;
     stateA.party[0].xp = 45;
 
     const payload = stateA.buildSavePayload('');
     expect(payload.activePatrols?.length).toBe(16);
     expect(payload.defeatedPatrolIds).toContain(target.slotKey);
+    expect(payload.gatekeepersDefeated.z1).toBe(true);
     expect(saveToStorage(payload, storage)).toBe(true);
 
     const loaded = loadFromStorage(storage)!;
@@ -115,6 +117,7 @@ describe('Gate 3.2 — MonsterSpawner Exclusion Masks & Backward-Compatible Save
     stateB.applySavedState(loaded);
     expect(stateB.spawner.activePatrols.length).toBe(16);
     expect(stateB.party[0].xp).toBe(45);
+    expect(stateB.gatekeepersDefeated.z1).toBe(true);
 
     // Legacy Gate 3.1 save (missing xp, activePatrols, defeatedPatrolIds)
     const legacyRaw = JSON.parse(storage.store.get(SAVE_STORAGE_KEY)!) as Record<string, unknown>;

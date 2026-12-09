@@ -203,9 +203,17 @@ export class WorldProofState {
   }
 
   public syncInventoryChanges(): void {
-    this.provisions = this.inventory.getProvisionCount();
+    this.provisions = this.inventory.countItem('provisions');
     EventBus.emit('inventory:changed', undefined);
     EventBus.emit('state:changed', undefined);
+  }
+
+  public refillValorPointsIfLow(): boolean {
+    if (this.valorPoints < this.maxValorPoints) {
+      this.valorPoints = this.maxValorPoints;
+      return true;
+    }
+    return false;
   }
 
   public isInsideAshenford(x: number = this.partyX, z: number = this.partyZ): boolean {
@@ -348,9 +356,14 @@ export class WorldProofState {
     let autoSaveReason: string | null = null;
     if (wasInFort !== this.isInsideAshenford(newX, newZ)) {
       const entered = this.isInsideAshenford(newX, newZ);
+      const vpRestored = entered && this.refillValorPointsIfLow();
       toast = {
-        text: entered ? 'Entered Ashenford Fortress (Safe Zone).' : 'Marched north past Ashenford Gate.',
-        tone: 'info',
+        text: entered
+          ? vpRestored
+            ? 'Entered Ashenford Fortress · Valor Points restored (6/6).'
+            : 'Entered Ashenford Fortress (Safe Zone).'
+          : 'Marched north past Ashenford Gate.',
+        tone: vpRestored ? 'amber' : 'info',
       };
       autoSaveReason = entered ? 'Entered Ashenford' : 'Departed North Gate';
     }
@@ -385,13 +398,22 @@ export class WorldProofState {
 
     if (!toast && terrain === 'waystation') {
       const wsKey = newZ > 450 ? 'ws1' : 'ws2';
-      if (!this.visitedWaystations.has(wsKey)) {
+      const firstVisit = !this.visitedWaystations.has(wsKey);
+      const vpRestored = this.refillValorPointsIfLow();
+      if (firstVisit) {
         this.visitedWaystations.add(wsKey);
         for (const m of this.party) {
           m.stamina = Math.min(m.maxStamina, m.stamina + 25);
         }
-        toast = { text: 'Reached Waystation sanctuary (0% Ambush · +25 Stam).', tone: 'amber' };
+        toast = {
+          text: vpRestored
+            ? 'Reached Waystation sanctuary (0% Ambush · +25 Stam · Valor Points restored 6/6).'
+            : 'Reached Waystation sanctuary (0% Ambush · +25 Stam).',
+          tone: 'amber',
+        };
         autoSaveReason = 'Waystation Sanctuary';
+      } else if (vpRestored) {
+        toast = { text: 'Valor Points restored (6/6)', tone: 'amber' };
       }
     }
 
@@ -480,7 +502,13 @@ export class WorldProofState {
       for (const m of this.party) {
         m.stamina = Math.min(m.maxStamina, m.stamina + 35);
       }
-      EventBus.emit('toast:show', { text: 'Caught breath by the Waystation brazier (+35 Stamina).', tone: 'amber' });
+      const vpRestored = this.refillValorPointsIfLow();
+      EventBus.emit('toast:show', {
+        text: vpRestored
+          ? 'Caught breath by Waystation brazier (+35 Stamina · Valor Points restored 6/6).'
+          : 'Caught breath by the Waystation brazier (+35 Stamina).',
+        tone: 'amber',
+      });
       EventBus.emit('state:changed', undefined);
       EventBus.emit('save:request', 'Waystation Rest');
       return true;
@@ -631,7 +659,11 @@ export class WorldProofState {
       if (co.xpAdded > 0) {
         applyCrewXpToState(m, co.xpAdded);
       }
-      m.hp = Math.max(0, Math.min(m.maxHp, co.hp));
+      if (result.outcome === 'victory' && co.hp <= 0) {
+        m.hp = Math.max(1, Math.round(m.maxHp * 0.15));
+      } else {
+        m.hp = Math.max(0, Math.min(m.maxHp, co.hp));
+      }
       m.blighted = co.blighted;
     }
 

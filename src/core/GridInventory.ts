@@ -572,8 +572,12 @@ export class GridInventory {
     return sum;
   }
 
+  public countItem(itemId: string): number {
+    return this.getItemCount(itemId);
+  }
+
   public getProvisionCount(): number {
-    return this.getItemCount('provisions');
+    return this.countItem('provisions');
   }
 
   public consumeOneItem(itemId: string): boolean {

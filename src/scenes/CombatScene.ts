@@ -8,6 +8,7 @@ import {
   type CombatEngine,
   type CombatLogEvent,
   type CombatResult,
+  type StatusInstance,
 } from '../core/CombatEngine.ts';
 import { EventBus } from '../core/EventBus.ts';
 import { bindMixamoClips, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
@@ -24,10 +25,24 @@ export interface CombatAssetPool {
     rock: THREE.Object3D;
     ruin: THREE.Object3D;
   };
+  backdropScenes?: {
+    pine: THREE.Object3D;
+    deadTree: THREE.Object3D;
+    twistedTree: THREE.Object3D;
+    rock2: THREE.Object3D;
+    rock3: THREE.Object3D;
+    bush: THREE.Object3D;
+    wildflowers: THREE.Object3D;
+    mushAmethyst: THREE.Object3D;
+    mushBolete: THREE.Object3D;
+    palisadeStakes: THREE.Object3D;
+    ruin: THREE.Object3D;
+  };
   groundTextures: {
     z1: THREE.Texture;
     z2: THREE.Texture;
     z3: THREE.Texture;
+    road?: THREE.Texture;
   };
 }
 
@@ -43,10 +58,42 @@ interface ArenaUnitVisual {
   targetX: number;
   targetZ: number;
   deadPlayed: boolean;
+  hasDeathClip: boolean;
+  deathAgeMs: number;
   hitFlashTimerMs: number;
   barEl: HTMLElement;
   hpFillEl: HTMLElement;
   statusEl: HTMLElement;
+}
+
+function renderStatusBadgeHtml(st: StatusInstance): string {
+  const r = st.rounds;
+  switch (st.kind) {
+    case 'burn':
+      return `<span class="cub-st burn" title="Burn (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1c2 2.5 4 4.8 4 7.5a4 4 0 1 1-8 0c0-1.6.7-3 1.8-4.2.3 1.1.9 1.7 1.7 1.7.2-1.8.5-3.4.5-5Z"/></svg><sup>${r}</sup></span>`;
+    case 'blighted':
+      return `<span class="cub-st blight" title="Blighted (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5C5.6 5 4 7.3 4 9.5a4 4 0 0 0 8 0c0-2.2-1.6-4.5-4-8Z"/></svg><sup>${r}</sup></span>`;
+    case 'bleed':
+      return `<span class="cub-st bleed" title="Bleed (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2c2 3.4 3.5 5.4 3.5 7.5a3.5 3.5 0 1 1-7 0C4.5 7.4 6 5.4 8 2Z"/></svg><sup>${r}</sup></span>`;
+    case 'slow':
+      return `<span class="cub-st slow" title="Slow (-2 Move, ${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v10m-4-4 4 4 4-4"/></svg><sup>${r}</sup></span>`;
+    case 'marked':
+      return `<span class="cub-st mark" title="Marked (+35% DMG, ${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.5"/></svg><sup>${r}</sup></span>`;
+    case 'stunned':
+      return `<span class="cub-st stun" title="Stunned (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M9 1 3 9h4l-1 6 7-8H9l0-6Z"/></svg><sup>${r}</sup></span>`;
+    case 'taunt':
+      return `<span class="cub-st taunt" title="Taunted (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2v8m0 3v1"/></svg><sup>${r}</sup></span>`;
+    case 'bulwark':
+    case 'iron_rally':
+      return `<span class="cub-st guard" title="Guard (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 2.5 4v4c0 3.3 2.2 5.6 5.5 6.5 3.3-.9 5.5-3.2 5.5-6.5V4L8 1.5Z"/></svg><sup>${r}</sup></span>`;
+    case 'def_shred':
+      return `<span class="cub-st shred" title="DEF Shred (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l10 10M8 2l-5 2v4c0 3 2 5 5 6"/></svg><sup>${r}</sup></span>`;
+    case 'rally_buff':
+    case 'blight_immune':
+      return `<span class="cub-st buff" title="${st.kind === 'blight_immune' ? 'Blight Immune' : 'Rallied'} (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 13V3m-4 4 4-4 4 4"/></svg><sup>${r}</sup></span>`;
+    default:
+      return '';
+  }
 }
 
 interface FloatingPopup {
@@ -72,6 +119,7 @@ export class CombatScene {
   public readonly engine: CombatEngine;
   private readonly assets: CombatAssetPool;
   private readonly onComplete: (result: CombatResult, recoveryAction?: 'respawn' | 'load') => void;
+  private readonly onInventoryMutated?: () => void;
 
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
@@ -105,11 +153,18 @@ export class CombatScene {
   private overlayLayerEl: HTMLElement;
   private bfsOutlineLine!: THREE.LineSegments;
   private pathLine!: THREE.Line;
+  private hoverTileLine!: THREE.LineSegments;
+  private targetArcRed!: THREE.LineSegments;
+  private targetArcGold!: THREE.LineSegments;
+  private targetArcGray!: THREE.LineSegments;
+  private targetRingInst!: THREE.InstancedMesh;
+  private previewBadges: HTMLElement[] = [];
   private aoeInst!: THREE.InstancedMesh;
   private tellInst!: THREE.InstancedMesh;
   private unitTileBordersGroup = new THREE.Group();
   private trapMarkersGroup = new THREE.Group();
   private shadowInst!: THREE.InstancedMesh;
+  private outcomeAudioDispatched = false;
 
   private localGeometries: THREE.BufferGeometry[] = [];
   private localMaterials: THREE.Material[] = [];
@@ -124,21 +179,33 @@ export class CombatScene {
     engine: CombatEngine,
     assets: CombatAssetPool,
     gfxQuality: 'high' | 'low',
-    onComplete: (result: CombatResult, recoveryAction?: 'respawn' | 'load') => void
+    onComplete: (result: CombatResult, recoveryAction?: 'respawn' | 'load') => void,
+    onInventoryMutated?: () => void
   ) {
     this.renderer = renderer;
     this.parentEl = parentEl;
     this.engine = engine;
     this.assets = assets;
     this.onComplete = onComplete;
+    this.onInventoryMutated = onInventoryMutated;
 
     const w = parentEl.clientWidth || window.innerWidth || 1280;
     const h = parentEl.clientHeight || window.innerHeight || 720;
     this.camera = new THREE.PerspectiveCamera(36, w / h, 0.5, 160);
 
-    const bgHex = engine.zone === 1 ? 0x101820 : engine.zone === 2 ? 0x12191c : 0x181316;
-    this.scene.background = new THREE.Color('#0e1218');
-    this.scene.fog = new THREE.FogExp2(bgHex, 0.011);
+    const fogHex =
+      engine.arenaType === 'canyon_pass'
+        ? 0x1b2126
+        : engine.arenaType === 'road_ambush'
+          ? 0x202824
+          : engine.arenaType === 'forest_clearing'
+            ? 0x192520
+            : engine.arenaType === 'mire_hollow'
+              ? 0x162122
+              : 0x1b141b;
+    const fogDensity = engine.arenaType === 'mire_hollow' || engine.arenaType === 'ash_crater' ? 0.017 : 0.0135;
+    this.scene.background = new THREE.Color(fogHex);
+    this.scene.fog = new THREE.FogExp2(fogHex, fogDensity);
 
     this.overlayLayerEl = document.createElement('div');
     this.overlayLayerEl.className = 'combat-world-overlay';
@@ -151,6 +218,9 @@ export class CombatScene {
     this.rebuildTacticalIndicators();
     this.bindInputs();
     this.updateCamera(0);
+
+    EventBus.emit('combat:sfx', 'combat_start');
+    EventBus.emit('combat:battle-ambience', true);
 
     EventBus.emit('combat:start', {
       engine: this.engine,
@@ -173,11 +243,11 @@ export class CombatScene {
   }
 
   private setupLighting(gfx: 'high' | 'low'): void {
-    const hemi = new THREE.HemisphereLight(0xbcd0e8, 0x3b352c, 1.15);
+    const hemi = new THREE.HemisphereLight(0xdce8f8, 0x3b3830, 1.15);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffe8c8, 1.55);
-    sun.position.set(this.arenaCenterX + 14, 24, this.arenaCenterZ + 12);
+    const sun = new THREE.DirectionalLight(0xfff0d4, 1.75);
+    sun.position.set(this.arenaCenterX + 16, 26, this.arenaCenterZ + 14);
     sun.target.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     sun.castShadow = gfx === 'high';
     if (sun.castShadow) {
@@ -191,59 +261,238 @@ export class CombatScene {
     this.scene.add(sun);
     this.scene.add(sun.target);
 
+    const rim = new THREE.DirectionalLight(0x9bc4f2, 0.75);
+    rim.position.set(this.arenaCenterX - 18, 12, this.arenaCenterZ - 16);
+    rim.target.position.set(this.arenaCenterX, 0.5, this.arenaCenterZ);
+    this.scene.add(rim);
+    this.scene.add(rim.target);
+
     if (this.engine.isBossFight) {
-      const bossGlow = new THREE.PointLight(this.engine.gatekeeperId === 'z2' ? 0x9b4dca : 0xff9138, 3.2, 26);
-      bossGlow.position.set(this.arenaCenterX, 4.5, 3);
+      const bossGlow = new THREE.PointLight(this.engine.gatekeeperId === 'z2' ? 0x9b4dca : 0xff9138, 3.4, 28);
+      bossGlow.position.set(this.arenaCenterX, 4.5, 2.5);
       this.scene.add(bossGlow);
     }
   }
 
-  private buildArenaGroundAndObstacles(): void {
-    const groundTex =
-      this.engine.zone === 1
-        ? this.assets.groundTextures.z1
-        : this.engine.zone === 2
-          ? this.assets.groundTextures.z2
-          : this.assets.groundTextures.z3;
+  private addInstancedBackdrop(
+    srcScene: THREE.Object3D,
+    matrices: THREE.Matrix4[],
+    tintHex?: number,
+    tintStrength = 0.25
+  ): void {
+    if (matrices.length === 0) return;
+    srcScene.updateMatrixWorld(true);
+    srcScene.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh || !m.geometry) return;
+      const baseMat = Array.isArray(m.material) ? m.material[0] : m.material;
+      let mat: THREE.Material;
+      if (baseMat && (baseMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        const cloned = (baseMat as THREE.MeshStandardMaterial).clone();
+        if (tintHex !== undefined) {
+          cloned.color.lerp(new THREE.Color(tintHex), tintStrength);
+        }
+        cloned.roughness = 0.92;
+        cloned.metalness = 0.04;
+        mat = cloned;
+      } else {
+        mat = new THREE.MeshStandardMaterial({ color: tintHex ?? 0x666666, roughness: 0.9 });
+      }
+      this.localMaterials.push(mat);
+      const im = new THREE.InstancedMesh(m.geometry, mat, matrices.length);
+      im.castShadow = false;
+      im.receiveShadow = false;
+      im.frustumCulled = false;
+      for (let i = 0; i < matrices.length; i++) {
+        im.setMatrixAt(i, matrices[i]);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      this.scene.add(im);
+    });
+  }
 
-    const wM = COMBAT_COLS * COMBAT_TILE_SIZE_M;
-    const dM = COMBAT_ROWS * COMBAT_TILE_SIZE_M;
-    const floorGeo = new THREE.PlaneGeometry(wM + 4, dM + 4);
-    floorGeo.rotateX(-Math.PI / 2);
-    const uvAttr = floorGeo.attributes.uv;
-    for (let i = 0; i < uvAttr.count; i++) {
-      uvAttr.setXY(i, uvAttr.getX(i) * 4.5, uvAttr.getY(i) * 3.5);
+  private buildArenaGroundAndObstacles(): void {
+    const arenaType = this.engine.arenaType;
+    const baseTex =
+      arenaType === 'road_ambush' && this.assets.groundTextures.road
+        ? this.assets.groundTextures.road
+        : this.engine.zone === 1
+          ? this.assets.groundTextures.z1
+          : this.engine.zone === 2
+            ? this.assets.groundTextures.z2
+            : this.assets.groundTextures.z3;
+
+    const wM = COMBAT_COLS * COMBAT_TILE_SIZE_M; // 24m
+    const dM = COMBAT_ROWS * COMBAT_TILE_SIZE_M; // 18m
+
+    // 110m x 110m Context-Aware Diorama Surroundings (flat inside playable 12x9, sculpted outer rim)
+    const backdropSize = 110;
+    const segs = 44;
+    const terrainGeo = new THREE.PlaneGeometry(backdropSize, backdropSize, segs, segs);
+    terrainGeo.rotateX(-Math.PI / 2);
+    const posAttr = terrainGeo.getAttribute('position');
+    const uvAttr = terrainGeo.getAttribute('uv');
+    const colors = new Float32Array(posAttr.count * 3);
+    const cBase = new THREE.Color(
+      arenaType === 'canyon_pass'
+        ? 0x726d68
+        : arenaType === 'road_ambush'
+          ? 0x898b6c
+          : arenaType === 'forest_clearing'
+            ? 0x8aa172
+            : arenaType === 'mire_hollow'
+              ? 0x67705e
+              : 0x655b62
+    );
+    const cRim = new THREE.Color(
+      arenaType === 'canyon_pass'
+        ? 0x4b4846
+        : arenaType === 'road_ambush'
+          ? 0x65744f
+          : arenaType === 'forest_clearing'
+            ? 0x5c7249
+            : arenaType === 'mire_hollow'
+              ? 0x454f44
+              : 0x3b323d
+    );
+    const cRoad = new THREE.Color(0x9a896e);
+    const tmpCol = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const lx = posAttr.getX(i);
+      const lz = posAttr.getZ(i);
+      const wx = lx + this.arenaCenterX;
+      const wz = lz + this.arenaCenterZ;
+      uvAttr.setXY(i, (wx / backdropSize) * 16, (wz / backdropSize) * 16);
+
+      const dxPlay = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.2));
+      const dzPlay = Math.max(0, Math.abs(lz) - (dM * 0.5 + 1.2));
+      const outDist = Math.hypot(dxPlay, dzPlay);
+      const rimFactor = Math.min(1, outDist / 18);
+
+      let elev = 0;
+      if (outDist > 0.05) {
+        const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
+        if (arenaType === 'canyon_pass') {
+          const wallSide = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.8));
+          const slope = Math.min(15.5, wallSide * 0.52);
+          elev = slope + (wallSide > 1 ? Math.abs(wave) * 1.1 : rimFactor * 0.6);
+        } else if (arenaType === 'ash_crater') {
+          elev = Math.min(9.5, outDist * 0.24) + wave * 0.65;
+        } else if (arenaType === 'mire_hollow') {
+          elev = Math.min(4.2, outDist * 0.09) + wave * 0.55;
+        } else {
+          elev = Math.min(6.2, outDist * 0.14) + wave * 0.7;
+        }
+      }
+      posAttr.setY(i, elev);
+
+      tmpCol.copy(cBase).lerp(cRim, rimFactor * 0.85);
+      if (arenaType === 'canyon_pass' && Math.abs(lx) < 5.5) {
+        tmpCol.lerp(cRoad, 0.55);
+      } else if (arenaType === 'road_ambush' && Math.abs(lz - Math.sin(lx * 0.06) * 4.5) < 5.2) {
+        tmpCol.lerp(cRoad, 0.62);
+      }
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
     }
+    terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    terrainGeo.computeVertexNormals();
+
     const floorMat = new THREE.MeshStandardMaterial({
-      map: groundTex,
-      color: this.engine.zone === 1 ? 0x94a382 : this.engine.zone === 2 ? 0x7c8678 : 0x807270,
+      map: baseTex,
+      vertexColors: true,
       roughness: 0.94,
       metalness: 0.03,
     });
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    const floorMesh = new THREE.Mesh(terrainGeo, floorMat);
     floorMesh.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     floorMesh.receiveShadow = true;
     this.scene.add(floorMesh);
-    this.localGeometries.push(floorGeo);
+    this.localGeometries.push(terrainGeo);
     this.localMaterials.push(floorMat);
 
-    // Subtle 12x9 grid lines
-    const linePts: number[] = [];
-    for (let c = 0; c <= COMBAT_COLS; c++) {
-      const x = c * COMBAT_TILE_SIZE_M;
-      linePts.push(x, 0.02, 0, x, 0.02, dM);
+    // Build instanced perimeter diorama props outside the playable 12x9 interior (zero chessboard lines!)
+    if (this.assets.backdropScenes) {
+      const bd = this.assets.backdropScenes;
+      const d = new THREE.Object3D();
+      const pineMats: THREE.Matrix4[] = [];
+      const rockMats: THREE.Matrix4[] = [];
+      const bushMats: THREE.Matrix4[] = [];
+      const mushMats: THREE.Matrix4[] = [];
+      const stakeMats: THREE.Matrix4[] = [];
+
+      const pushMat = (arr: THREE.Matrix4[], x: number, y: number, z: number, sc: number, yaw: number) => {
+        d.position.set(x, y, z);
+        d.rotation.set(0, yaw, 0);
+        d.scale.setScalar(sc);
+        d.updateMatrix();
+        arr.push(d.matrix.clone());
+      };
+
+      const samplePerimeterY = (wx: number, wz: number): number => {
+        const lx = wx - this.arenaCenterX;
+        const lz = wz - this.arenaCenterZ;
+        const dxPlay = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.2));
+        const dzPlay = Math.max(0, Math.abs(lz) - (dM * 0.5 + 1.2));
+        const outDist = Math.hypot(dxPlay, dzPlay);
+        if (outDist <= 0.05) return 0;
+        const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
+        if (arenaType === 'canyon_pass') {
+          const wallSide = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.8));
+          return Math.min(15.5, wallSide * 0.52) + (wallSide > 1 ? Math.abs(wave) * 1.1 : 0.4);
+        }
+        if (arenaType === 'ash_crater') return Math.min(9.5, outDist * 0.24) + wave * 0.65;
+        if (arenaType === 'mire_hollow') return Math.min(4.2, outDist * 0.09) + wave * 0.55;
+        return Math.min(6.2, outDist * 0.14) + wave * 0.7;
+      };
+
+      for (let i = 0; i < 42; i++) {
+        const ang = (i / 42) * Math.PI * 2 + (i % 3) * 0.04;
+        const rad = 18.5 + (i % 5) * 4.6;
+        const wx = this.arenaCenterX + Math.cos(ang) * (rad * 1.15);
+        const wz = this.arenaCenterZ + Math.sin(ang) * rad;
+        if (wx > -1.5 && wx < wM + 1.5 && wz > -1.5 && wz < dM + 1.5) continue;
+        if (arenaType === 'canyon_pass' && Math.abs(wx - this.arenaCenterX) < 5.5) continue;
+        const wy = samplePerimeterY(wx, wz);
+
+        if (i % 3 === 0) {
+          pushMat(rockMats, wx, wy - 0.35, wz, 1.4 + (i % 4) * 0.4, ang * 1.7);
+        } else if (arenaType === 'mire_hollow' && i % 4 === 1) {
+          pushMat(mushMats, wx, wy - 0.04, wz, 1.15 + (i % 3) * 0.25, ang * 2.1);
+        } else if (arenaType === 'ash_crater' && i % 4 === 1) {
+          pushMat(stakeMats, wx, wy - 0.05, wz, 1.05, ang + Math.PI * 0.5);
+        } else {
+          pushMat(pineMats, wx, wy - 0.12, wz, 0.9 + (i % 3) * 0.22, ang * 1.3);
+        }
+
+        if (i % 2 === 0 && (arenaType === 'forest_clearing' || arenaType === 'road_ambush')) {
+          const bx = wx + Math.cos(ang + 0.5) * 2.4;
+          const bz = wz + Math.sin(ang + 0.5) * 2.4;
+          if (!(bx > -1 && bx < wM + 1 && bz > -1 && bz < dM + 1)) {
+            pushMat(bushMats, bx, samplePerimeterY(bx, bz) - 0.05, bz, 0.95, ang * 2.3);
+          }
+        }
+      }
+
+      if (arenaType === 'canyon_pass') {
+        for (const side of [-1, 1]) {
+          for (let rIdx = -2; rIdx <= 5; rIdx++) {
+            const bx = this.arenaCenterX + side * (wM * 0.5 + 3.8 + (Math.abs(rIdx) % 2) * 2.2);
+            const bz = this.arenaCenterZ + rIdx * 4.2;
+            pushMat(rockMats, bx, samplePerimeterY(bx, bz) - 0.65, bz, 2.3 + (Math.abs(rIdx) % 2) * 0.6, rIdx * 0.8);
+          }
+        }
+      }
+
+      const treeSrc = arenaType === 'ash_crater' ? bd.deadTree : arenaType === 'mire_hollow' ? bd.twistedTree : bd.pine;
+      this.addInstancedBackdrop(treeSrc, pineMats, arenaType === 'ash_crater' ? 0x3b353c : undefined, 0.35);
+      this.addInstancedBackdrop(bd.rock3, rockMats, arenaType === 'canyon_pass' ? 0x4b4846 : undefined, 0.3);
+      this.addInstancedBackdrop(bd.bush, bushMats);
+      this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
+      this.addInstancedBackdrop(bd.palisadeStakes, stakeMats);
     }
-    for (let r = 0; r <= COMBAT_ROWS; r++) {
-      const z = r * COMBAT_TILE_SIZE_M;
-      linePts.push(0, 0.02, z, wM, 0.02, z);
-    }
-    const gridGeo = new THREE.BufferGeometry();
-    gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
-    const gridMat = new THREE.LineBasicMaterial({ color: 0x5c646d, transparent: true, opacity: 0.34 });
-    const gridLines = new THREE.LineSegments(gridGeo, gridMat);
-    this.scene.add(gridLines);
-    this.localGeometries.push(gridGeo);
-    this.localMaterials.push(gridMat);
 
     // Nature Obstacles (Rocks, Trees, Ruins)
     for (let r = 0; r < COMBAT_ROWS; r++) {
@@ -300,6 +549,45 @@ export class CombatScene {
     this.localGeometries.push(pathGeo);
     this.localMaterials.push(pathMat);
 
+    const hoverGeo = new THREE.BufferGeometry();
+    const hoverMat = new THREE.LineBasicMaterial({ color: 0xf6d88c, transparent: true, opacity: 0.85 });
+    this.hoverTileLine = new THREE.LineSegments(hoverGeo, hoverMat);
+    this.hoverTileLine.position.y = 0.06;
+    this.scene.add(this.hoverTileLine);
+    this.localGeometries.push(hoverGeo);
+    this.localMaterials.push(hoverMat);
+
+    const arcRedGeo = new THREE.BufferGeometry();
+    const arcRedMat = new THREE.LineBasicMaterial({ color: 0xe04848, transparent: true, opacity: 0.95 });
+    this.targetArcRed = new THREE.LineSegments(arcRedGeo, arcRedMat);
+    this.scene.add(this.targetArcRed);
+    this.localGeometries.push(arcRedGeo);
+    this.localMaterials.push(arcRedMat);
+
+    const arcGoldGeo = new THREE.BufferGeometry();
+    const arcGoldMat = new THREE.LineBasicMaterial({ color: 0xf0b840, transparent: true, opacity: 0.98 });
+    this.targetArcGold = new THREE.LineSegments(arcGoldGeo, arcGoldMat);
+    this.scene.add(this.targetArcGold);
+    this.localGeometries.push(arcGoldGeo);
+    this.localMaterials.push(arcGoldMat);
+
+    const arcGrayGeo = new THREE.BufferGeometry();
+    const arcGrayMat = new THREE.LineDashedMaterial({ color: 0x7a828c, dashSize: 0.35, gapSize: 0.25, transparent: true, opacity: 0.82 });
+    this.targetArcGray = new THREE.LineSegments(arcGrayGeo, arcGrayMat);
+    this.scene.add(this.targetArcGray);
+    this.localGeometries.push(arcGrayGeo);
+    this.localMaterials.push(arcGrayMat);
+
+    const ringGeo = new THREE.RingGeometry(0.74, 0.92, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xe04848, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    this.targetRingInst = new THREE.InstancedMesh(ringGeo, ringMat, 8);
+    this.targetRingInst.count = 0;
+    this.targetRingInst.frustumCulled = false;
+    this.scene.add(this.targetRingInst);
+    this.localGeometries.push(ringGeo);
+    this.localMaterials.push(ringMat);
+
     const quadGeo = new THREE.PlaneGeometry(COMBAT_TILE_SIZE_M * 0.88, COMBAT_TILE_SIZE_M * 0.88);
     quadGeo.rotateX(-Math.PI / 2);
     const aoeMat = new THREE.MeshBasicMaterial({ color: 0xff8c33, transparent: true, opacity: 0.42, depthWrite: false });
@@ -354,6 +642,7 @@ export class CombatScene {
         const idleClip = this.assets.wolfGltf.animations.find((c) => /idle/i.test(c.name)) ?? this.assets.wolfGltf.animations[0];
         const walkClip = this.assets.wolfGltf.animations.find((c) => /run|walk|gallop/i.test(c.name));
         const atkClip = this.assets.wolfGltf.animations.find((c) => /attack|bite/i.test(c.name));
+        const deathClip = this.assets.wolfGltf.animations.find((c) => /death|die/i.test(c.name));
         if (idleClip) {
           idleAction = mixer.clipAction(idleClip);
           actions.set('idle', idleAction);
@@ -361,6 +650,7 @@ export class CombatScene {
         }
         if (walkClip) actions.set('walk', mixer.clipAction(walkClip));
         if (atkClip) actions.set('attack', mixer.clipAction(atkClip));
+        if (deathClip) actions.set('death', mixer.clipAction(deathClip));
       } else {
         const tmpl = this.assets.characterScenes[u.rigId] ?? this.assets.characterScenes['mob_romero'];
         root = SkeletonUtils.clone(tmpl);
@@ -399,6 +689,7 @@ export class CombatScene {
       `;
       this.overlayLayerEl.appendChild(barEl);
 
+      const hasDeathClip = Boolean(actions.get('mob_death') || actions.get('death') || actions.get('death_dying'));
       this.unitVisuals.set(u.id, {
         unitId: u.id,
         root,
@@ -411,6 +702,8 @@ export class CombatScene {
         targetX: wx,
         targetZ: wz,
         deadPlayed: false,
+        hasDeathClip,
+        deathAgeMs: 0,
         hitFlashTimerMs: 0,
         barEl,
         hpFillEl: barEl.querySelector('.cub-fill')!,
@@ -450,6 +743,7 @@ export class CombatScene {
     if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
     this.selectedSkillIndex = this.selectedSkillIndex === idx ? null : idx;
     this.rebuildTacticalIndicators();
+    this.rebuildHoverOverlay();
     EventBus.emit('combat:ui-sync', undefined);
   }
 
@@ -470,6 +764,7 @@ export class CombatScene {
       return;
     }
     this.selectedSkillIndex = null;
+    this.onInventoryMutated?.();
     this.syncAfterEngineMutation();
   }
 
@@ -480,12 +775,14 @@ export class CombatScene {
       EventBus.emit('toast:show', { text: res.reason ?? 'Cannot use supply', tone: 'info' });
       return;
     }
+    this.onInventoryMutated?.();
     this.syncAfterEngineMutation();
   }
 
   public finalizeResult(recoveryAction?: 'respawn' | 'load'): void {
     if (this.resultDispatched || !this.engine.lastResult) return;
     this.resultDispatched = true;
+    EventBus.emit('combat:battle-ambience', false);
     const res = this.engine.lastResult;
     EventBus.emit('combat:ended', { result: res, recoveryAction });
     this.onComplete(res, recoveryAction);
@@ -518,6 +815,13 @@ export class CombatScene {
       const next = raycastTile(e.clientX, e.clientY);
       if (next?.col !== this.hoveredTile?.col || next?.row !== this.hoveredTile?.row) {
         this.hoveredTile = next;
+        this.rebuildHoverOverlay();
+      }
+    };
+
+    const onPointerLeave = () => {
+      if (this.hoveredTile) {
+        this.hoveredTile = null;
         this.rebuildHoverOverlay();
       }
     };
@@ -611,6 +915,7 @@ export class CombatScene {
     };
 
     dom.addEventListener('pointermove', onPointerMove);
+    dom.addEventListener('pointerleave', onPointerLeave);
     dom.addEventListener('pointerdown', onPointerDown);
     dom.addEventListener('wheel', onWheel, { passive: false });
     dom.addEventListener('contextmenu', onContextMenu);
@@ -620,6 +925,7 @@ export class CombatScene {
 
     this.unsubs.push(
       () => dom.removeEventListener('pointermove', onPointerMove),
+      () => dom.removeEventListener('pointerleave', onPointerLeave),
       () => dom.removeEventListener('pointerdown', onPointerDown),
       () => dom.removeEventListener('wheel', onWheel),
       () => dom.removeEventListener('contextmenu', onContextMenu),
@@ -630,6 +936,14 @@ export class CombatScene {
   }
 
   private syncAfterEngineMutation(): void {
+    this.overlayLayerEl.style.display = this.engine.outcome === 'active' ? '' : 'none';
+    if (this.engine.outcome !== 'active' && !this.outcomeAudioDispatched) {
+      this.outcomeAudioDispatched = true;
+      EventBus.emit('combat:battle-ambience', false);
+      if (this.engine.outcome === 'victory') EventBus.emit('combat:sfx', 'victory');
+      else if (this.engine.outcome === 'defeat') EventBus.emit('combat:sfx', 'defeat');
+    }
+
     for (const u of this.engine.units) {
       const vis = this.unitVisuals.get(u.id);
       if (!vis) continue;
@@ -640,6 +954,7 @@ export class CombatScene {
 
       if (u.hp <= 0 && !vis.deadPlayed) {
         vis.deadPlayed = true;
+        vis.deathAgeMs = 0;
         vis.barEl.classList.add('dead');
         const deathPref = u.team === 'enemy' ? ['mob_death', 'death'] : ['death', 'death_dying'];
         if (vis.mixer) {
@@ -654,12 +969,15 @@ export class CombatScene {
             vis.activeAction?.crossFadeTo(dc, 0.08, false);
             dc.play();
             vis.activeAction = dc;
+          } else {
+            vis.hasDeathClip = false;
+            vis.mixer.stopAllAction();
           }
         }
       }
 
-      const badges = u.statuses.map((s) => `${s.kind}(${s.rounds})`).join(' ');
-      if (vis.statusEl.textContent !== badges) vis.statusEl.textContent = badges;
+      const badgesHtml = u.statuses.map(renderStatusBadgeHtml).join('');
+      if (vis.statusEl.innerHTML !== badgesHtml) vis.statusEl.innerHTML = badgesHtml;
     }
 
     while (this.processedLogCount < this.engine.logs.length) {
@@ -673,19 +991,41 @@ export class CombatScene {
   }
 
   private handleCombatLogFeedback(log: CombatLogEvent): void {
+    if (log.type === 'skill' && log.skillId) {
+      if (log.skillId.startsWith('rowan_')) EventBus.emit('combat:sfx', 'bow_shoot');
+      else if (log.skillId === 'torin_bulwark') EventBus.emit('combat:sfx', 'shield_block');
+      else if (
+        log.skillId === 'bram_pitch_flare' ||
+        log.skillId.startsWith('oona_') ||
+        log.skillId.includes('hexer')
+      ) {
+        EventBus.emit('combat:sfx', 'magic_cast');
+      } else {
+        EventBus.emit('combat:sfx', 'sword_hit');
+      }
+      return;
+    }
+
     if ((log.type === 'damage' || log.type === 'aoo' || log.type === 'heal') && log.targetId && log.amount) {
       const target = this.engine.getUnit(log.targetId);
+      const attacker = log.unitId ? this.engine.getUnit(log.unitId) : undefined;
       const vis = this.unitVisuals.get(log.targetId);
       if (target && vis) {
         if (log.type !== 'heal') {
           if (target.hp > 0) this.playOneShot(vis, ['hit_react_small_form_front', 'hit_react_large_form_front'], 0.35);
-          EventBus.emit('combat:sfx', log.crit ? 'crit' : 'hit');
+          if (target.team === 'ally') {
+            EventBus.emit('combat:sfx', log.mitigated ? 'shield_block' : 'hit_flesh_player_men');
+          } else if (target.isBoss || attacker?.isBoss) {
+            EventBus.emit('combat:sfx', 'hit_flesh_boss');
+          } else {
+            EventBus.emit('combat:sfx', 'hit_flesh_monster');
+          }
           if (log.crit || target.isBoss) {
             this.hitStopMs = 60;
             this.shakeAmp = log.crit ? 0.35 : 0.22;
           }
         } else {
-          EventBus.emit('combat:sfx', 'heal');
+          EventBus.emit('combat:sfx', 'heal_potion');
         }
         const label =
           log.type === 'heal'
@@ -699,12 +1039,26 @@ export class CombatScene {
           log.type === 'heal' ? 'heal' : log.crit ? 'crit' : log.flank ? 'flank' : 'dmg'
         );
       }
+    } else if (log.type === 'death' && log.unitId) {
+      const dead = this.engine.getUnit(log.unitId);
+      if (dead) {
+        EventBus.emit(
+          'combat:sfx',
+          dead.team === 'ally' ? 'player_die' : dead.isBoss ? 'monster_boss_die' : 'monster_die'
+        );
+      }
+    } else if (log.type === 'vp_hold' && log.unitId) {
+      const vis = this.unitVisuals.get(log.unitId);
+      if (vis) this.spawnFloatingPopup(vis.posX, 2.15, vis.posZ, '+1 VP (Hold)', 'heal');
+      EventBus.emit('combat:sfx', 'vp_hold');
+    } else if (log.type === 'supply') {
+      EventBus.emit('combat:sfx', 'heal_potion');
     } else if (log.type === 'bait') {
-      EventBus.emit('combat:sfx', 'bait');
+      EventBus.emit('combat:sfx', 'magic_cast');
     } else if (log.type === 'tell_set' && log.unitId) {
       const vis = this.unitVisuals.get(log.unitId);
       if (vis) this.playOneShot(vis, ['mob_roaring'], 0.5);
-      EventBus.emit('combat:sfx', 'roar');
+      EventBus.emit('combat:sfx', log.skillId?.includes('hexer') ? 'magic_cast' : 'monster_roar');
     } else if (log.type === 'tell_cancel' && log.targetId) {
       const vis = this.unitVisuals.get(log.targetId);
       if (vis) this.spawnFloatingPopup(vis.posX, 2.3, vis.posZ, 'TELL CANCELLED!', 'flank');
@@ -832,15 +1186,87 @@ export class CombatScene {
     }
   }
 
+  private clearPreviewBadges(): void {
+    for (const el of this.previewBadges) el.remove();
+    this.previewBadges = [];
+  }
+
+  private pushHoverBadgeAtWorld(x: number, y: number, z: number, text: string, cls: string): void {
+    const el = document.createElement('div');
+    el.className = `combat-preview-badge ${cls}`;
+    el.textContent = text;
+    this.overlayLayerEl.appendChild(el);
+    this.previewBadges.push(el);
+    const w = this.parentEl.clientWidth || window.innerWidth || 1280;
+    const h = this.parentEl.clientHeight || window.innerHeight || 720;
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    el.style.left = `${Math.round((v.x * 0.5 + 0.5) * w)}px`;
+    el.style.top = `${Math.round((-v.y * 0.5 + 0.5) * h)}px`;
+  }
+
   private rebuildHoverOverlay(): void {
+    this.clearPreviewBadges();
     const slot = this.engine.getCurrentTurnSlot();
     const active = slot?.team === 'ally' && this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
     const h = this.hoveredTile;
 
     const pathPts: number[] = [];
+    const hoverPts: number[] = [];
+    const redPts: number[] = [];
+    const goldPts: number[] = [];
+    const grayPts: number[] = [];
     let aoeCount = 0;
+    let ringCount = 0;
+    const ringDummy = new THREE.Object3D();
 
-    if (active && h && this.engine.outcome === 'active') {
+    const addArc = (arr: number[], x0: number, z0: number, x1: number, z1: number, peakH = 1.15) => {
+      const segs = 10;
+      for (let i = 0; i < segs; i++) {
+        const t0 = i / segs;
+        const t1 = (i + 1) / segs;
+        arr.push(
+          x0 + (x1 - x0) * t0,
+          0.35 + Math.sin(t0 * Math.PI) * peakH,
+          z0 + (z1 - z0) * t0,
+          x0 + (x1 - x0) * t1,
+          0.35 + Math.sin(t1 * Math.PI) * peakH,
+          z0 + (z1 - z0) * t1
+        );
+      }
+    };
+
+    const emitPreviewFromTile = (fromCol: number, fromRow: number, skillIdx: 0 | 1 | 2) => {
+      const fx = tileToWorldX(fromCol);
+      const fz = tileToWorldZ(fromRow);
+      const entries = this.engine.evaluateTargetPreviewFrom(active!.id, fromCol, fromRow, skillIdx);
+      for (const ent of entries) {
+        const tx = tileToWorldX(ent.col);
+        const tz = tileToWorldZ(ent.row);
+        if (ent.status === 'flank') {
+          addArc(goldPts, fx, fz, tx, tz, 1.3);
+          this.pushHoverBadgeAtWorld(tx, 2.55, tz, 'FLANK +30%', 'flank');
+        } else if (ent.status === 'in_range') {
+          addArc(redPts, fx, fz, tx, tz, 1.1);
+        } else {
+          addArc(grayPts, fx, fz, tx, tz, 0.9);
+        }
+        if ((ent.status === 'flank' || ent.status === 'in_range') && ringCount < 8) {
+          ringDummy.position.set(tx, 0.055, tz);
+          ringDummy.scale.setScalar(1);
+          ringDummy.updateMatrix();
+          this.targetRingInst.setMatrixAt(ringCount++, ringDummy.matrix);
+        }
+      }
+    };
+
+    if (active && h && this.engine.outcome === 'active' && slot?.team === 'ally') {
+      const S = COMBAT_TILE_SIZE_M;
+      const hx0 = h.col * S + 0.06;
+      const hx1 = (h.col + 1) * S - 0.06;
+      const hz0 = h.row * S + 0.06;
+      const hz1 = (h.row + 1) * S - 0.06;
+      hoverPts.push(hx0, 0, hz0, hx1, 0, hz0, hx1, 0, hz0, hx1, 0, hz1, hx1, 0, hz1, hx0, 0, hz1, hx0, 0, hz1, hx0, 0, hz0);
+
       if (this.selectedSkillIndex !== null) {
         const chk = this.engine.canUseSkillOn(active.id, this.selectedSkillIndex, h.col, h.row);
         if (chk.ok && active.specialistId) {
@@ -855,20 +1281,46 @@ export class CombatScene {
             this.aoeInst.setMatrixAt(aoeCount++, dummy.matrix);
           }
         }
+        emitPreviewFromTile(active.col, active.row, this.selectedSkillIndex);
       } else if (!active.movedThisTurn) {
-        const mp = this.engine.getMovePath(active.id, h.col, h.row);
-        if (mp && mp.path.length > 0) {
-          pathPts.push(tileToWorldX(active.col), 0, tileToWorldZ(active.row));
-          for (const step of mp.path) {
-            pathPts.push(tileToWorldX(step.col), 0, tileToWorldZ(step.row));
+        // Micro-Guardrail #2: preview arcs ONLY when hovering an unoccupied reachable tile
+        const occ = this.engine.getUnitAt(h.col, h.row);
+        if (!occ) {
+          const mp = this.engine.getMovePath(active.id, h.col, h.row);
+          if (mp && mp.path.length > 0) {
+            pathPts.push(tileToWorldX(active.col), 0, tileToWorldZ(active.row));
+            for (const step of mp.path) {
+              pathPts.push(tileToWorldX(step.col), 0, tileToWorldZ(step.row));
+            }
+            (this.pathLine.material as THREE.LineBasicMaterial).color.setHex(mp.triggersAoO ? 0xeb4b4b : 0xf0a848);
+            if (mp.triggersAoO) {
+              this.pushHoverBadgeAtWorld(tileToWorldX(h.col), 1.65, tileToWorldZ(h.row), 'AoO!', 'aoo');
+            }
+            emitPreviewFromTile(h.col, h.row, 0);
           }
-          (this.pathLine.material as THREE.LineBasicMaterial).color.setHex(mp.triggersAoO ? 0xeb4b4b : 0xf0a848);
         }
       }
     }
 
+    this.hoverTileLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(hoverPts, 3));
+    this.hoverTileLine.geometry.computeBoundingSphere();
+
     this.pathLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pathPts, 3));
     this.pathLine.geometry.computeBoundingSphere();
+
+    this.targetArcRed.geometry.setAttribute('position', new THREE.Float32BufferAttribute(redPts, 3));
+    this.targetArcRed.geometry.computeBoundingSphere();
+
+    this.targetArcGold.geometry.setAttribute('position', new THREE.Float32BufferAttribute(goldPts, 3));
+    this.targetArcGold.geometry.computeBoundingSphere();
+
+    this.targetArcGray.geometry.setAttribute('position', new THREE.Float32BufferAttribute(grayPts, 3));
+    this.targetArcGray.geometry.computeBoundingSphere();
+    if (grayPts.length > 0) this.targetArcGray.computeLineDistances();
+
+    this.targetRingInst.count = ringCount;
+    this.targetRingInst.instanceMatrix.needsUpdate = true;
+
     this.aoeInst.count = aoeCount;
     this.aoeInst.instanceMatrix.needsUpdate = true;
   }
@@ -880,7 +1332,7 @@ export class CombatScene {
     if (this.hitStopMs > 0) {
       this.hitStopMs = Math.max(0, this.hitStopMs - rawDeltaMs);
     } else {
-      // Advance unit interpolations and mixers
+      // Advance unit interpolations, wolf/fallback topple, and mixers
       let sIdx = 0;
       const dummy = new THREE.Object3D();
       for (const u of this.engine.units) {
@@ -889,17 +1341,34 @@ export class CombatScene {
         const dx = vis.targetX - vis.posX;
         const dz = vis.targetZ - vis.posZ;
         const dist = Math.hypot(dx, dz);
+        let yPos = 0;
         if (dist > 0.04) {
           const step = Math.min(dist, dt * 8.5);
           vis.posX += (dx / dist) * step;
           vis.posZ += (dz / dist) * step;
-          vis.root.position.set(vis.posX, 0, vis.posZ);
           vis.root.rotation.y = Math.atan2(dx, dz);
         } else {
           vis.posX = vis.targetX;
           vis.posZ = vis.targetZ;
-          vis.root.position.set(vis.posX, 0, vis.posZ);
         }
+
+        if (u.hp <= 0) {
+          vis.deathAgeMs += rawDeltaMs;
+          if (!vis.hasDeathClip) {
+            const toppleT = Math.min(1, vis.deathAgeMs / 450);
+            vis.root.rotation.z = toppleT * (Math.PI / 2);
+            if (vis.deathAgeMs > 1500) {
+              const sinkT = Math.min(1, (vis.deathAgeMs - 1500) / 700);
+              yPos = -sinkT * 0.85;
+              if (sinkT >= 1) vis.root.visible = false;
+            }
+          } else if (u.rigId === 'wolf' && vis.deathAgeMs > 1800) {
+            const sinkT = Math.min(1, (vis.deathAgeMs - 1800) / 700);
+            yPos = -sinkT * 0.65;
+            if (sinkT >= 1) vis.root.visible = false;
+          }
+        }
+        vis.root.position.set(vis.posX, yPos, vis.posZ);
 
         vis.mixer?.update(dt);
 
@@ -969,10 +1438,17 @@ export class CombatScene {
   }
 
   private projectUnitOverlay(rawDeltaMs: number): void {
+    if (this.engine.outcome !== 'active') {
+      if (this.overlayLayerEl.style.display !== 'none') this.overlayLayerEl.style.display = 'none';
+      return;
+    }
+    if (this.overlayLayerEl.style.display !== '') this.overlayLayerEl.style.display = '';
+
     const w = this.parentEl.clientWidth || window.innerWidth || 1280;
     const h = this.parentEl.clientHeight || window.innerHeight || 720;
     const v = new THREE.Vector3();
 
+    const placed: Array<{ barEl: HTMLElement; sx: number; sy: number }> = [];
     for (const u of this.engine.units) {
       const vis = this.unitVisuals.get(u.id);
       if (!vis) continue;
@@ -985,9 +1461,22 @@ export class CombatScene {
         vis.barEl.style.display = 'none';
         continue;
       }
-      vis.barEl.style.display = 'flex';
-      vis.barEl.style.left = `${Math.round((v.x * 0.5 + 0.5) * w)}px`;
-      vis.barEl.style.top = `${Math.round((-v.y * 0.5 + 0.5) * h)}px`;
+      const sx = Math.round((v.x * 0.5 + 0.5) * w);
+      const sy = Math.round((-v.y * 0.5 + 0.5) * h);
+      placed.push({ barEl: vis.barEl, sx, sy });
+    }
+
+    // Overlap nudge pass: push colliding horizontal labels apart vertically
+    placed.sort((a, b) => a.sy - b.sy);
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = 0; j < i; j++) {
+        if (Math.abs(placed[i].sx - placed[j].sx) < 92 && Math.abs(placed[i].sy - placed[j].sy) < 18) {
+          placed[i].sy = placed[j].sy - 20;
+        }
+      }
+      placed[i].barEl.style.display = 'flex';
+      placed[i].barEl.style.left = `${placed[i].sx}px`;
+      placed[i].barEl.style.top = `${placed[i].sy}px`;
     }
 
     for (let i = this.popups.length - 1; i >= 0; i--) {
@@ -1014,6 +1503,8 @@ export class CombatScene {
   public dispose(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    EventBus.emit('combat:battle-ambience', false);
+    this.clearPreviewBadges();
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
 

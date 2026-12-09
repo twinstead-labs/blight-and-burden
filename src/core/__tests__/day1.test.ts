@@ -168,6 +168,24 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     stateCheck.updateTime(10, true);
     expect(stateCheck.day).toBe(2);
     expect(stateCheck.blightCreep).toBeCloseTo(prevCreep + 4.5, 2);
+
+    // Canyon & cliff boulders must stay >= 6.5m clear of Main Dirt Road
+    for (const cb of map.cliffBoulders) {
+      expect(map.getDistanceToRoadM(cb.x, cb.z)).toBeGreaterThanOrEqual(6.5);
+    }
+
+    // VP refills to 6/6 upon entering Ashenford or stepping onto Waystation sanctuary
+    stateCheck.valorPoints = 2;
+    stateCheck.partyX = START_POS.x;
+    stateCheck.partyZ = START_POS.z;
+    stateCheck.advanceMovement(400, 1005, false); // enters Ashenford safe zone
+    expect(stateCheck.valorPoints).toBe(6);
+
+    stateCheck.valorPoints = 1;
+    stateCheck.partyX = WAYSTATION_1_POS.x + 8;
+    stateCheck.partyZ = WAYSTATION_1_POS.z;
+    stateCheck.advanceMovement(WAYSTATION_1_POS.x, WAYSTATION_1_POS.z, false);
+    expect(stateCheck.valorPoints).toBe(6);
   });
 
   it('runs March-Driven 8-min clock pausing when stationary or inside Ashenford', () => {

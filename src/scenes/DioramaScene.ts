@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint } from '../core/ashenfordLayout.ts';
-import { CombatEngine } from '../core/CombatEngine.ts';
+import { CombatEngine, type CombatArenaType } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPoint } from '../core/Pathfinder.ts';
@@ -68,6 +68,7 @@ interface CullableEntry {
 interface PatrolRuntime {
   def: MonsterSpawnDef;
   unit: AnimatedUnit;
+  escorts: AnimatedUnit[];
   targetX: number;
   targetZ: number;
   waitMs: number;
@@ -293,7 +294,7 @@ export class DioramaScene {
     pursuing: boolean;
   }> = [];
   private wildlife: WildlifeRuntime[] = [];
-  private combatGroundTextures?: { z1: THREE.Texture; z2: THREE.Texture; z3: THREE.Texture };
+  private combatGroundTextures?: { z1: THREE.Texture; z2: THREE.Texture; z3: THREE.Texture; road: THREE.Texture };
   private combatAssetPool: CombatAssetPool | null = null;
   private activeCombatScene: CombatScene | null = null;
   private pendingGatekeeperPatrol: PatrolRuntime | null = null;
@@ -529,7 +530,7 @@ export class DioramaScene {
     const uAlbAsh = loadTex('assets/world/textures/burned_ash_albedo.webp', true);
     const uAlbCobble = loadTex('assets/world/textures/cobblestone_floor_001_albedo.webp', true);
     const uAlbCliff = loadTex('assets/world/textures/coast_sand_rocks_02_albedo.webp', true);
-    this.combatGroundTextures = { z1: uAlbGrass, z2: uAlbSoil, z3: uAlbAsh };
+    this.combatGroundTextures = { z1: uAlbGrass, z2: uAlbSoil, z3: uAlbAsh, road: uAlbMud };
 
     const uNorCobble = loadTex('assets/world/textures/cobblestone_floor_001_nor.webp', false);
     const uNorCliff = loadTex('assets/world/textures/coast_sand_rocks_02_nor.webp', false);
@@ -1622,10 +1623,10 @@ export class DioramaScene {
     // Natural Gatekeeper Canyon Clusters + Grounded Fallen Gear
     for (const cp of [CHOKEPOINT_1_POS, CHOKEPOINT_2_POS]) {
       const passStatic = new THREE.Group();
-      const cy = this.state.map.getHeight(cp.x, cp.z);
       for (const [ox, oz, sc] of [[-8.8, 1.2, 3.2], [8.8, -1.0, 3.2], [-9.4, -4.0, 2.8], [9.4, 3.8, 2.8]]) {
         const bx = cp.x + ox;
         const bz = cp.z + oz;
+        if (this.state.map.getDistanceToRoadM(bx, bz) < 6.5) continue;
         placeStaticIn(passStatic, rock3Gltf.scene, bx, this.state.map.getHeight(bx, bz) - sc * 0.45, bz, ox, sc);
       }
       placeStaticIn(passStatic, propShieldGltf.scene, cp.x - 3.5, this.state.map.getHeight(cp.x - 3.5, cp.z + 3.4) + 0.04, cp.z + 3.4, 0.7, 1.15, 0.28);
@@ -1633,9 +1634,6 @@ export class DioramaScene {
 
       const passGroup = new THREE.Group();
       passGroup.add(mergeStaticByMaterial(passStatic, this.fogCtrl.uniforms, { tintHex: 0x454148, tintStrength: 0.25, castShadow: false, receiveShadow: true, frustumCulled: true }));
-      const ember = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: cp === CHOKEPOINT_1_POS ? 0xd96b27 : 0xa348dc }));
-      ember.position.set(cp.x - 4.2, cy + 0.55, cp.z + 2.5);
-      passGroup.add(ember);
       this.scene.add(passGroup);
       this.cullableLandmarks.push({ obj: passGroup, x: cp.x, z: cp.z, maxDistSq: 120 * 120 });
     }
@@ -2090,10 +2088,24 @@ export class DioramaScene {
         rock: rock2Gltf.scene,
         ruin: propBrick2Gltf.scene,
       },
+      backdropScenes: {
+        pine: pine2Gltf.scene,
+        deadTree: dead1Gltf.scene,
+        twistedTree: twisted1Gltf.scene,
+        rock2: rock2Gltf.scene,
+        rock3: rock3Gltf.scene,
+        bush: foliageBushGltf.scene,
+        wildflowers: foliageWildflowersGltf.scene,
+        mushAmethyst: mushAmethystGltf.scene,
+        mushBolete: mushBoleteGltf.scene,
+        palisadeStakes: palisadeStakesGltf.scene,
+        ruin: propBrick2Gltf.scene,
+      },
       groundTextures: this.combatGroundTextures ?? {
         z1: new THREE.Texture(),
         z2: new THREE.Texture(),
         z3: new THREE.Texture(),
+        road: new THREE.Texture(),
       },
     };
 
@@ -2105,24 +2117,25 @@ export class DioramaScene {
 
       if (def.kind === 'wolf') {
         const wUnit = spawnQuaterniusUnit(gltf.scene, gltf.animations, def.homeX, def.homeZ, 0.42, undefined, false, 1.0, visRad, animRad, true);
-        return { def, unit: wUnit, targetX: def.homeX, targetZ: def.homeZ, waitMs: 500 };
+        return { def, unit: wUnit, escorts: [], targetX: def.homeX, targetZ: def.homeZ, waitMs: 500 };
       }
 
       const scale = def.isBoss ? 1.25 : 1.0;
       const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, def.isBoss ? 1.45 : 1.0, true, isStalker);
+      const escorts: AnimatedUnit[] = [];
 
       for (const [eIdx, ek] of ([def.escortKind, def.secondaryEscortKind].filter(Boolean) as MonsterArchetype[]).entries()) {
         const ang = (eIdx === 0 ? -0.9 : 0.9) + Math.random() * 0.4;
         const ex = def.homeX + Math.sin(ang) * 2.2;
         const ez = def.homeZ + Math.cos(ang) * 2.2;
         if (ek === 'wolf') {
-          spawnQuaterniusUnit(wolfGltf.scene, wolfGltf.animations, ex, ez, 0.40, undefined, false, 0.95, visRad, animRad, true);
+          escorts.push(spawnQuaterniusUnit(wolfGltf.scene, wolfGltf.animations, ex, ez, 0.40, undefined, false, 0.95, visRad, animRad, true));
         } else {
-          spawnMixamoUnit(mobGltfMap[ek].scene, ex, ez, ['idle_1', 'idle'], 0.96, true, visRad, animRad, 0.95, true);
+          escorts.push(spawnMixamoUnit(mobGltfMap[ek].scene, ex, ez, ['idle_1', 'idle'], 0.96, true, visRad, animRad, 0.95, true));
         }
       }
 
-      return { def, unit, targetX: def.homeX, targetZ: def.homeZ, waitMs: isStalker ? 0 : 400 + Math.random() * 900 };
+      return { def, unit, escorts, targetX: def.homeX, targetZ: def.homeZ, waitMs: isStalker ? 0 : 400 + Math.random() * 900 };
     };
 
     this.spawnDynamicPatrolUnitFn = (rec: ActivePatrolRecord): AnimatedUnit => {
@@ -2342,6 +2355,7 @@ export class DioramaScene {
         this.state.cycleTransport();
       } else if (k === 'g') {
         this.state.toggleGatekeepersDebug();
+        this.syncDefeatedGatekeepers();
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
       } else if (k === 'f8') {
@@ -2813,6 +2827,13 @@ export class DioramaScene {
     const sightRad = this.state.getSightRadiusM();
     for (let i = 0; i < this.cullableUnits.length; i++) {
       const cu = this.cullableUnits[i];
+      if (cu.root.userData.defeated === true) {
+        if (cu.root.visible) {
+          cu.root.visible = false;
+          this.setContactShadow(cu.shadowIdx, 0, 0, 0, 0, false);
+        }
+        continue;
+      }
       const dx = cu.root.position.x - px;
       const dz = cu.root.position.z - pz;
       const distSq = dx * dx + dz * dz;
@@ -3174,6 +3195,24 @@ export class DioramaScene {
     }
   }
 
+  private syncDefeatedGatekeepers(): void {
+    for (const p of this.patrols) {
+      if (!p.def.isGatekeeper) continue;
+      const defeated =
+        (p.def.isGatekeeper === 'z1' && this.state.gatekeepersDefeated.z1) ||
+        (p.def.isGatekeeper === 'z2' && this.state.gatekeepersDefeated.z2);
+      const targets = [p.unit, ...p.escorts];
+      for (const u of targets) {
+        u.root.userData.defeated = defeated;
+        u.root.visible = !defeated;
+        this.setContactShadow(u.shadowIdx, u.root.position.x, u.root.position.y, u.root.position.z, u.shadowScale, !defeated);
+        if (defeated) {
+          u.mixer.stopAllAction();
+        }
+      }
+    }
+  }
+
   private enterCombat(opts: {
     zone: 1 | 2 | 3;
     riskTier: 'road' | 'veteran' | 'stalker' | 'gatekeeper';
@@ -3189,8 +3228,19 @@ export class DioramaScene {
     this.keysDown.clear();
     this.audio.playBattleMusic(true);
 
+    const arenaType: CombatArenaType = opts.gatekeeperId
+      ? 'canyon_pass'
+      : this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ) <= 14
+        ? 'road_ambush'
+        : opts.zone === 1
+          ? 'forest_clearing'
+          : opts.zone === 2
+            ? 'mire_hollow'
+            : 'ash_crater';
+
     const engine = new CombatEngine({
       zone: opts.zone,
+      arenaType,
       riskTier: opts.riskTier,
       encounterTitle: opts.encounterTitle,
       patrolId: opts.patrolId,
@@ -3254,6 +3304,7 @@ export class DioramaScene {
 
         this.encounterCooldownMs = 2500;
         this.syncDynamicPatrolMeshes(false);
+        this.syncDefeatedGatekeepers();
         if (result.gatekeeperId) {
           EventBus.emit('toast:show', {
             text: `Gatekeeper Defeated! Northern canyon opened & Blight Creep reduced by 12%!`,
@@ -3261,7 +3312,8 @@ export class DioramaScene {
           });
         }
         EventBus.emit('save:request', `Victory: ${opts.encounterTitle}`);
-      }
+      },
+      () => this.state.syncInventoryChanges()
     );
   }
 
@@ -3371,6 +3423,7 @@ export class DioramaScene {
             (this.state.party.reduce((s, m) => s + m.level, 0) / Math.max(1, this.state.party.length)).toFixed(1)
           );
           const recLv = MONSTER_PROFILES[p.def.kind].recommendedLevel ?? 3;
+          EventBus.emit('combat:sfx', 'monster_roar');
           EventBus.emit('combat:scout-warning', {
             gatekeeperId: p.def.isGatekeeper,
             bossName: p.def.name,
@@ -3793,6 +3846,7 @@ export class DioramaScene {
     }
     this.syncTransport();
     this.syncDynamicPatrolMeshes(true);
+    this.syncDefeatedGatekeepers();
     this.positionCameraImmediate();
     const fx = this.clampFocusX(px);
     const fz = this.clampFocusZ(pz);

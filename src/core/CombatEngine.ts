@@ -108,6 +108,15 @@ export interface TurnSlot {
   enemyId?: string;
 }
 
+export type CombatArenaType = 'canyon_pass' | 'road_ambush' | 'forest_clearing' | 'mire_hollow' | 'ash_crater';
+
+export interface TargetPreviewEntry {
+  enemyId: string;
+  col: number;
+  row: number;
+  status: 'in_range' | 'flank' | 'blocked_los';
+}
+
 export interface CombatLogEvent {
   type:
     | 'move'
@@ -123,11 +132,14 @@ export interface CombatLogEvent {
     | 'death'
     | 'supply'
     | 'bait'
+    | 'vp_hold'
     | 'victory'
     | 'defeat'
     | 'fled';
   unitId?: string;
   targetId?: string;
+  skillId?: string;
+  mitigated?: boolean;
   col?: number;
   row?: number;
   amount?: number;
@@ -138,6 +150,7 @@ export interface CombatLogEvent {
 
 export interface CombatSetupOptions {
   zone: ZoneId;
+  arenaType?: CombatArenaType;
   riskTier: EncounterRiskTier;
   encounterTitle: string;
   patrolId?: string;
@@ -188,6 +201,7 @@ export interface CombatResult {
     oldLevel: number;
     newLevel: number;
     unlockedMilestones: number[];
+    revived?: boolean;
   }>;
   enemiesSlain: number;
 }
@@ -210,6 +224,7 @@ function makeSeededRng(seed: number): () => number {
 
 export class CombatEngine {
   public readonly zone: ZoneId;
+  public readonly arenaType: CombatArenaType;
   public readonly riskTier: EncounterRiskTier;
   public readonly encounterTitle: string;
   public readonly patrolId?: string;
@@ -243,6 +258,15 @@ export class CombatEngine {
 
   constructor(opts: CombatSetupOptions) {
     this.zone = opts.zone;
+    this.arenaType =
+      opts.arenaType ??
+      (opts.gatekeeperId
+        ? 'canyon_pass'
+        : opts.zone === 1
+          ? 'forest_clearing'
+          : opts.zone === 2
+            ? 'mire_hollow'
+            : 'ash_crater');
     this.riskTier = opts.riskTier;
     this.encounterTitle = opts.encounterTitle;
     this.patrolId = opts.patrolId;
@@ -388,14 +412,25 @@ export class CombatEngine {
     const r = makeSeededRng(seed + 7919);
     const kindPool: ObstacleKind[] =
       this.zone === 1 ? ['tree', 'rock', 'tree'] : this.zone === 2 ? ['tree', 'rock', 'ruin'] : ['rock', 'ruin', 'tree'];
-    const targetCount = 9 + Math.floor(r() * 3); // 9-11 obstacles
+    const targetCount = 6 + Math.floor(r() * 3); // 6-8 well-spaced obstacles so corridors stay open
     let placed = 0;
 
-    for (let attempt = 0; attempt < 90 && placed < targetCount; attempt++) {
+    for (let attempt = 0; attempt < 110 && placed < targetCount; attempt++) {
       const col = 1 + Math.floor(r() * (COMBAT_COLS - 2));
       const row = 2 + Math.floor(r() * 5); // rows 2..6
       if (grid[row][col] !== 'none') continue;
       if (this.isBossFight && col >= 4 && col <= 7 && row <= 3) continue;
+
+      let tooClose = false;
+      for (let dr = -1; dr <= 1 && !tooClose; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (grid[row + dr]?.[col + dc] && grid[row + dr][col + dc] !== 'none') {
+            tooClose = true;
+            break;
+          }
+        }
+      }
+      if (tooClose) continue;
 
       grid[row][col] = kindPool[(placed + attempt) % kindPool.length];
       if (!this.checkArenaConnectivity(grid)) {
@@ -598,6 +633,59 @@ export class CombatEngine {
     return false;
   }
 
+  public isTilePassableForUnit(col: number, row: number, mover: CombatUnit): boolean {
+    if (col < 0 || col >= COMBAT_COLS || row < 0 || row >= COMBAT_ROWS) return false;
+    if (this.obstacles[row][col] !== 'none') return false;
+    const occ = this.getUnitAt(col, row);
+    if (!occ || occ.id === mover.id) return true;
+    return occ.team === mover.team;
+  }
+
+  public isTileStoppableForUnit(col: number, row: number, mover: CombatUnit): boolean {
+    return !this.isTileBlockedForMovement(col, row, mover.id);
+  }
+
+  public evaluateTargetPreviewFrom(
+    unitId: string,
+    fromCol: number,
+    fromRow: number,
+    skillIndex: 0 | 1 | 2 = 0
+  ): TargetPreviewEntry[] {
+    const unit = this.getUnit(unitId);
+    if (!unit || !unit.specialistId || unit.hp <= 0) return [];
+    const skill = SPECIALIST_COMBAT_KITS[unit.specialistId].skills[skillIndex];
+    if (skill.targetKind !== 'enemy' && skill.targetKind !== 'tile') return [];
+
+    const out: TargetPreviewEntry[] = [];
+    for (const enemy of this.units) {
+      if (enemy.team !== 'enemy' || enemy.hp <= 0) continue;
+      const dist = manhattan(fromCol, fromRow, enemy.col, enemy.row);
+      if (dist < skill.minRange || dist > skill.maxRange) continue;
+
+      const losOk = !skill.requiresLos || this.hasLineOfSight(fromCol, fromRow, enemy.col, enemy.row);
+      if (!losOk) {
+        out.push({ enemyId: enemy.id, col: enemy.col, row: enemy.row, status: 'blocked_los' });
+        continue;
+      }
+
+      const otherAllyEngaged = this.units.some(
+        (a) =>
+          a.hp > 0 &&
+          !a.isTransport &&
+          a.team === 'ally' &&
+          a.id !== unit.id &&
+          manhattan(a.col, a.row, enemy.col, enemy.row) === 1
+      );
+      const isFlank =
+        otherAllyEngaged ||
+        this.hasStatus(enemy, 'marked') ||
+        this.hasStatus(enemy, 'stunned') ||
+        skill.id === 'pip_shadow_flank';
+      out.push({ enemyId: enemy.id, col: enemy.col, row: enemy.row, status: isFlank ? 'flank' : 'in_range' });
+    }
+    return out;
+  }
+
   public hasLineOfSight(c0: number, r0: number, c1: number, r1: number): boolean {
     let x = c0;
     let y = r0;
@@ -658,7 +746,9 @@ export class CombatEngine {
     let head = 0;
     while (head < queue.length) {
       const cur = queue[head++];
-      if (cur.cost > 0) out.push(cur);
+      if (cur.cost > 0 && this.isTileStoppableForUnit(cur.col, cur.row, unit)) {
+        out.push(cur);
+      }
       if (cur.cost >= budget) continue;
 
       const adjFoes = this.getAdjacentEnemies(unit, cur.col, cur.row);
@@ -670,7 +760,7 @@ export class CombatEngine {
       ]) {
         const nc = cur.col + dc;
         const nr = cur.row + dr;
-        if (this.isTileBlockedForMovement(nc, nr, unit.id)) continue;
+        if (!this.isTilePassableForUnit(nc, nr, unit)) continue;
         const hazardCost = this.hazards.some((h) => h.col === nc && h.row === nr) ? 1 : 0;
         const nextCost = cur.cost + 1 + hazardCost;
         if (nextCost > budget) continue;
@@ -697,7 +787,7 @@ export class CombatEngine {
   ): { path: Array<{ col: number; row: number }>; triggersAoO: boolean } | null {
     const unit = this.getUnit(unitId);
     if (!unit || unit.hp <= 0 || unit.movedThisTurn || this.hasStatus(unit, 'stunned')) return null;
-    if (this.isTileBlockedForMovement(targetCol, targetRow, unit.id)) return null;
+    if (!this.isTileStoppableForUnit(targetCol, targetRow, unit)) return null;
 
     const budget = this.getEffectiveMove(unit);
     const startKey = unit.row * COMBAT_COLS + unit.col;
@@ -724,7 +814,7 @@ export class CombatEngine {
       ]) {
         const nc = cc + dc;
         const nr = cr + dr;
-        if (this.isTileBlockedForMovement(nc, nr, unit.id)) continue;
+        if (!this.isTilePassableForUnit(nc, nr, unit)) continue;
         const hazardExtra = this.hazards.some((h) => h.col === nc && h.row === nr) ? 1 : 0;
         const nextDist = curDist + 1 + hazardExtra;
         if (nextDist > budget) continue;
@@ -1009,6 +1099,7 @@ export class CombatEngine {
     this.logs.push({
       type: 'skill',
       unitId: unit.id,
+      skillId: skill.id,
       col: targetCol,
       row: targetRow,
       text: `${unit.name} uses ${skill.name}!`,
@@ -1257,21 +1348,33 @@ export class CombatEngine {
     return { ok: true, outcome: 'boss_stunned' };
   }
 
-  public endAllyTurn(): { roundAdvanced: boolean } {
-    if (this.outcome !== 'active') return { roundAdvanced: false };
+  public endAllyTurn(): { roundAdvanced: boolean; vpGained: number } {
+    if (this.outcome !== 'active') return { roundAdvanced: false, vpGained: 0 };
     const slot = this.getCurrentTurnSlot();
-    if (!slot || slot.team !== 'ally') return { roundAdvanced: false };
+    if (!slot || slot.team !== 'ally') return { roundAdvanced: false, vpGained: 0 };
 
     const active = this.activeAllyId ? this.getUnit(this.activeAllyId) : null;
     const fallback = this.units.find((u) => u.team === 'ally' && !u.isTransport && u.hp > 0 && !u.actedThisRound);
     const finisher = active && !active.actedThisRound ? active : fallback;
+    let vpGained = 0;
     if (finisher) {
+      if (!finisher.movedThisTurn && !finisher.actedThisTurn && this.valorPoints < this.maxValorPoints) {
+        this.valorPoints = clamp(this.valorPoints + 1, 0, this.maxValorPoints);
+        vpGained = 1;
+        this.logs.push({
+          type: 'vp_hold',
+          unitId: finisher.id,
+          amount: 1,
+          text: `${finisher.name} holds position (+1 VP).`,
+        });
+      }
       finisher.actedThisRound = true;
       finisher.movedThisTurn = true;
       finisher.actedThisTurn = true;
     }
 
-    return this.advanceTurnCursor();
+    const adv = this.advanceTurnCursor();
+    return { roundAdvanced: adv.roundAdvanced, vpGained };
   }
 
   private advanceTurnCursor(): { roundAdvanced: boolean } {
@@ -1518,7 +1621,12 @@ export class CombatEngine {
           statusEffect: 'blighted',
           statusRounds: 2,
         };
-        this.logs.push({ type: 'tell_set', unitId: enemy.id, text: `${enemy.name} primes 2×2 Spore Cloud Tell!` });
+        this.logs.push({
+          type: 'tell_set',
+          unitId: enemy.id,
+          skillId: 'hexer_spore_cloud',
+          text: `${enemy.name} primes 2×2 Spore Cloud Tell!`,
+        });
       }
       return `${enemy.name} casts Spore Cloud Tell`;
     }
@@ -1584,24 +1692,97 @@ export class CombatEngine {
     )[0];
   }
 
+  private computeGoalBfsDistances(enemy: CombatUnit, goals: Array<{ col: number; row: number }>): Int16Array {
+    const distGrid = new Int16Array(COMBAT_COLS * COMBAT_ROWS).fill(9999);
+    const q: number[] = [];
+    for (const g of goals) {
+      const idx = g.row * COMBAT_COLS + g.col;
+      if (distGrid[idx] > 0) {
+        distGrid[idx] = 0;
+        q.push(idx);
+      }
+    }
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      const cc = cur % COMBAT_COLS;
+      const cr = Math.floor(cur / COMBAT_COLS);
+      const nextD = distGrid[cur] + 1;
+      for (const [dc, dr] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nc = cc + dc;
+        const nr = cr + dr;
+        if (!this.isTilePassableForUnit(nc, nr, enemy)) continue;
+        const nk = nr * COMBAT_COLS + nc;
+        if (nextD < distGrid[nk]) {
+          distGrid[nk] = nextD;
+          q.push(nk);
+        }
+      }
+    }
+    return distGrid;
+  }
+
   private moveAiToward(enemy: CombatUnit, goalCol: number, goalRow: number, stopRange: number): number {
     if (manhattan(enemy.col, enemy.row, goalCol, goalRow) <= stopRange) return 0;
     const reachable = this.getReachableTiles(enemy.id);
     if (reachable.length === 0) return 0;
 
+    // Collect valid attack staging tiles around target first; fallback to adjacent tiles of any living ally
+    const goalTiles: Array<{ col: number; row: number }> = [];
+    for (let r = 0; r < COMBAT_ROWS; r++) {
+      for (let c = 0; c < COMBAT_COLS; c++) {
+        if (!this.isTileStoppableForUnit(c, r, enemy)) continue;
+        const d = manhattan(c, r, goalCol, goalRow);
+        if (stopRange === 1 ? d === 1 : d <= stopRange && d >= 2 && this.hasLineOfSight(c, r, goalCol, goalRow)) {
+          goalTiles.push({ col: c, row: r });
+        }
+      }
+    }
+    if (goalTiles.length === 0) {
+      for (const ally of this.units) {
+        if (ally.team !== 'ally' || ally.hp <= 0) continue;
+        for (const [dc, dr] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const nc = ally.col + dc;
+          const nr = ally.row + dr;
+          if (this.isTileStoppableForUnit(nc, nr, enemy)) {
+            goalTiles.push({ col: nc, row: nr });
+          }
+        }
+      }
+    }
+    if (goalTiles.length === 0) return 0;
+
+    const bfsDist = this.computeGoalBfsDistances(enemy, goalTiles);
+    const curBfs = bfsDist[enemy.row * COMBAT_COLS + enemy.col];
+
     let best = reachable[0];
     let bestScore = Infinity;
     for (const tile of reachable) {
-      const dist = manhattan(tile.col, tile.row, goalCol, goalRow);
-      const penalty = dist < stopRange ? 5 : 0;
-      const aooPen = tile.triggersAoO ? 2 : 0;
-      const score = dist + penalty + aooPen + tile.cost * 0.05;
+      const bDist = bfsDist[tile.row * COMBAT_COLS + tile.col];
+      const aooPen = tile.triggersAoO ? 1.5 : 0;
+      const manDist = manhattan(tile.col, tile.row, goalCol, goalRow);
+      const score = bDist * 10 + manDist * 0.25 + aooPen + tile.cost * 0.05;
       if (score < bestScore) {
         bestScore = score;
         best = tile;
       }
     }
-    if (manhattan(best.col, best.row, goalCol, goalRow) >= manhattan(enemy.col, enemy.row, goalCol, goalRow)) {
+
+    const bestBfs = bfsDist[best.row * COMBAT_COLS + best.col];
+    if (
+      bestBfs >= curBfs &&
+      manhattan(best.col, best.row, goalCol, goalRow) >= manhattan(enemy.col, enemy.row, goalCol, goalRow)
+    ) {
       return 0;
     }
     const pathLen = this.getMovePath(enemy.id, best.col, best.row)?.path.length ?? 1;
@@ -1716,6 +1897,7 @@ export class CombatEngine {
       amount: dmg,
       crit: isCrit,
       flank: isFlank,
+      mitigated: Boolean(bulwarkSt) || effDef >= 8,
       text: `${attacker.name} dealt ${dmg}${isCrit ? ' CRIT' : ''}${isFlank ? ' FLANK' : ''} DMG to ${defender.name}.`,
     });
 
@@ -1902,14 +2084,21 @@ export class CombatEngine {
       const earned = outcome === 'victory' ? (a.hp > 0 ? xpEarnedLiving : xpEarnedDowned) : 0;
       const tmp = { id: a.specialistId!, level: a.level, xp: a.xp, hp: a.hp, maxHp: a.maxHp };
       const xpRes = applyCrewXpToState(tmp, earned);
+      let finalHp = tmp.hp;
+      let revived = false;
+      if (outcome === 'victory' && finalHp <= 0) {
+        finalHp = Math.max(1, Math.round(tmp.maxHp * 0.15));
+        revived = true;
+      }
       return {
         id: a.specialistId!,
-        hp: tmp.hp,
+        hp: finalHp,
         blighted: this.hasStatus(a, 'blighted'),
         xpAdded: xpRes.xpAdded,
         oldLevel: xpRes.oldLevel,
         newLevel: xpRes.newLevel,
         unlockedMilestones: xpRes.unlockedMilestones,
+        revived,
       };
     });
 

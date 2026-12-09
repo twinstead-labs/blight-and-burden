@@ -52,6 +52,24 @@ export interface CombatController {
   finalizeResult: (recoveryAction?: 'respawn' | 'load') => void;
 }
 
+export type CombatSfxKind =
+  | 'combat_start'
+  | 'sword_hit'
+  | 'bow_shoot'
+  | 'shield_block'
+  | 'magic_cast'
+  | 'hit_flesh_monster'
+  | 'hit_flesh_boss'
+  | 'hit_flesh_player_men'
+  | 'monster_roar'
+  | 'monster_die'
+  | 'monster_boss_die'
+  | 'player_die'
+  | 'heal_potion'
+  | 'victory'
+  | 'defeat'
+  | 'vp_hold';
+
 export interface EventMap {
   'state:changed': undefined;
   'world:hover': WorldHoverPayload;
@@ -76,7 +94,8 @@ export interface EventMap {
   'combat:start': { engine: CombatEngine; controller: CombatController };
   'combat:ui-sync': undefined;
   'combat:ended': { result: CombatResult; recoveryAction?: 'respawn' | 'load' };
-  'combat:sfx': 'hit' | 'crit' | 'heal' | 'roar' | 'bait';
+  'combat:sfx': CombatSfxKind;
+  'combat:battle-ambience': boolean;
   'combat:scout-warning': {
     gatekeeperId: 'z1' | 'z2';
     bossName: string;

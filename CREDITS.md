@@ -34,6 +34,7 @@
 
 ## Third-Party Ambient Loops & One-Shots (MP3)
 - **Royalty-Free / Free Atmospheric Field & Horror Ambience (`amb_*.mp3`)**: `amb_ashenford.mp3`, `amb_campfire.mp3`, `amb_night_dread.mp3`, `amb_z1_day.mp3`, `amb_z1_night.mp3`, `amb_z1_night_wolf1.mp3`, `amb_z1_night_wolf2.mp3`, `amb_z2_mire.mp3`, `amb_z3_ash.mp3` (decoded offline via Web Audio `AudioBufferSourceNode`).
+- **Tactical Combat SFX (`sfx_*.mp3`)**: `sfx_combat_start.mp3`, `sfx_fighting_scene.mp3`, `sfx_sword_hit.mp3`, `sfx_bow_shoot.mp3`, `sfx_shield_block.mp3`, `sfx_magic_cast.mp3`, `sfx_hit_flesh_monster.mp3`, `sfx_hit_flesh_boss.mp3`, `sfx_hit_flesh_player_men.mp3`, `sfx_monster_roar.mp3`, `sfx_monster_die.mp3`, `sfx_monster_boss_die.mp3`, `sfx_player_die.mp3`, `sfx_heal_potion.mp3`, `sfx_victory.mp3`, `sfx_defeat.mp3` (decoded offline via Web Audio `AudioBufferSourceNode`).
 
 ## Engine, Compression, Procedural Libraries & Offline Fonts
 - **Three.js** (`three`, `@types/three`) — **MIT License**.

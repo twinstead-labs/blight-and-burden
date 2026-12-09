@@ -446,4 +446,156 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     expect(lowZoneCombat.lastResult?.antiFarmApplied).toBe(true);
     expect(lowZoneCombat.lastResult?.xpMultiplier).toBeCloseTo(0.5, 2);
   });
+
+  it('grants +1 VP on Tactical Hold (0 VP after move/act), routes BFS AI around obstacles & revives downed crew at 15% HP', () => {
+    const holdEngine = new CombatEngine({
+      zone: 1,
+      arenaType: 'forest_clearing',
+      riskTier: 'road',
+      encounterTitle: 'VP Hold & BFS',
+      enemies: ['wolf', 'romero'],
+      party: makeParty(1, 100),
+      valorPoints: 4,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    expect(holdEngine.arenaType).toBe('forest_clearing');
+
+    // Holding without moving or acting grants +1 VP
+    const holdRes = holdEngine.endAllyTurn();
+    expect(holdRes.vpGained).toBe(1);
+    expect(holdEngine.valorPoints).toBe(5);
+
+    // Advance enemy turn, then move an ally -> ending turn must grant 0 VP
+    const es1 = holdEngine.getCurrentTurnSlot();
+    if (es1?.team === 'enemy') holdEngine.executeEnemyTurn(es1.enemyId);
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) holdEngine.obstacles[r][c] = 'none';
+    const rowan = holdEngine.units.find((u) => u.specialistId === 'hunter')!;
+    holdEngine.selectAlly(rowan.id);
+    holdEngine.moveUnit(rowan.id, rowan.col, rowan.row - 1);
+    const afterMoveHold = holdEngine.endAllyTurn();
+    expect(afterMoveHold.vpGained).toBe(0);
+    expect(holdEngine.valorPoints).toBe(5);
+
+    // Capped at 6 VP
+    const capEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'VP Cap',
+      enemies: ['wolf'],
+      party: makeParty(1, 100),
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+    });
+    expect(capEngine.endAllyTurn().vpGained).toBe(0);
+    expect(capEngine.valorPoints).toBe(6);
+
+    // Full BFS AI navigates cleanly around horizontal rock barrier (cols 2..8 at row 4) + passes through friendly ally
+    const bfsEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'BFS Detour',
+      enemies: ['wolf', 'romero'],
+      party: [
+        { id: 'vanguard', name: 'Torin', level: 1, xp: 0, hp: 115, maxHp: 115, stamina: 100, blighted: false },
+      ],
+      valorPoints: 4,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) bfsEngine.obstacles[r][c] = 'none';
+    for (let c = 2; c <= 8; c++) bfsEngine.obstacles[4][c] = 'rock';
+    const bTorin = bfsEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const bWolf = bfsEngine.units.find((u) => u.monsterKind === 'wolf')!;
+    const bRomero = bfsEngine.units.find((u) => u.monsterKind === 'romero')!;
+    bTorin.col = 5;
+    bTorin.row = 6;
+    bWolf.col = 5;
+    bWolf.row = 2;
+    bRomero.col = 5;
+    bRomero.row = 3; // directly between wolf and rock wall -> wolf passes through romero & routes around col 1 or 9!
+    bfsEngine.turnSlots = [{ team: 'enemy', enemyId: bWolf.id }];
+    bfsEngine.turnCursor = 0;
+    const stepWolf = bfsEngine.executeEnemyTurn(bWolf.id);
+    expect(stepWolf.stepsTaken).toBeGreaterThan(0);
+    expect(bWolf.col !== 5 || bWolf.row !== 2).toBe(true);
+
+    // Target preview helper detects in_range, flank, and blocked_los accurately
+    const prevEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'Preview',
+      enemies: ['romero'],
+      party: makeParty(1, 100),
+      valorPoints: 4,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) prevEngine.obstacles[r][c] = 'none';
+    const pTorin = prevEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const pRowan = prevEngine.units.find((u) => u.specialistId === 'hunter')!;
+    const pFoe = prevEngine.units.find((u) => u.team === 'enemy')!;
+    pFoe.col = 5;
+    pFoe.row = 3;
+    pTorin.col = 4;
+    pTorin.row = 3;
+    prevEngine.obstacles[4][5] = 'tree';
+    // From (5, 7) Rowan is blocked by tree at (5,4)
+    expect(prevEngine.evaluateTargetPreviewFrom(pRowan.id, 5, 7, 0)[0]?.status).toBe('blocked_los');
+    // From (7, 3) Rowan has clear LOS and Torin adjacent -> 'flank'
+    expect(prevEngine.evaluateTargetPreviewFrom(pRowan.id, 7, 3, 0)[0]?.status).toBe('flank');
+
+    // Downed ally (0 HP) revives at 15% Max HP after victory + Bait preserves remaining Provisions stack
+    const state = new WorldProofState();
+    expect(state.inventory.countItem('provisions')).toBe(4);
+    expect(state.provisions).toBe(4);
+    const revEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'Revive & Bait Sync',
+      enemies: ['wolf'],
+      party: state.party.map((m) => ({
+        id: m.id,
+        name: m.name,
+        level: m.level,
+        xp: m.xp,
+        hp: m.hp,
+        maxHp: m.maxHp,
+        stamina: m.stamina,
+        blighted: m.blighted,
+      })),
+      valorPoints: 4,
+      transportTier: state.transport,
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      inventory: state.inventory,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) revEngine.obstacles[r][c] = 'none';
+    const rTorin = revEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const rRowan = revEngine.units.find((u) => u.specialistId === 'hunter')!;
+    const rWolf = revEngine.units.find((u) => u.team === 'enemy')!;
+    rTorin.hp = 0; // Downed mid-fight
+    rWolf.hp = 1;
+    rRowan.col = 5;
+    rRowan.row = 6;
+    rWolf.col = 5;
+    rWolf.row = 3;
+    revEngine.selectAlly(rRowan.id);
+    revEngine.executeSkill(rRowan.id, 0, rWolf.col, rWolf.row);
+    expect(revEngine.outcome).toBe('victory');
+    const torinOutcome = revEngine.lastResult!.crewOutcomes.find((c) => c.id === 'vanguard')!;
+    expect(torinOutcome.revived).toBe(true);
+    expect(torinOutcome.hp).toBe(Math.max(1, Math.round(rTorin.maxHp * 0.15)));
+    state.applyCombatResult(revEngine.lastResult!);
+    expect(state.party[0].hp).toBe(Math.max(1, Math.round(state.party[0].maxHp * 0.15)));
+    expect(state.provisions).toBeGreaterThanOrEqual(4);
+  });
 });

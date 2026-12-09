@@ -1,4 +1,4 @@
-import type { CombatEngine } from '../core/CombatEngine.ts';
+import type { CombatEngine, CombatUnit } from '../core/CombatEngine.ts';
 import { EventBus, type CombatController } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import {
@@ -7,7 +7,7 @@ import {
   SPECIALIST_COMBAT_KITS,
   type SkillIconKey,
 } from '../data/combatData.ts';
-import { getItemDef } from '../data/items.ts';
+import { getItemDef, ITEM_CATALOG } from '../data/items.ts';
 import { SPECIALISTS } from '../data/specialists.ts';
 
 function skillSvg(key: SkillIconKey): string {
@@ -57,6 +57,43 @@ const SVG_SUPPLY =
 const SVG_BAIT =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 15c0-4 3-7 7-7s5 2.5 5 5c0 3.5-3.5 6-7 6-3 0-5-1.5-5-4Z"/><path d="M16 7l3-3"/></svg>';
 
+const SVG_ENEMY_SKULL =
+  '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a4.8 4.8 0 0 0-4.8 4.8c0 1.6.8 3 2 3.8V12h5.6v-1.9c1.2-.8 2-2.2 2-3.8A4.8 4.8 0 0 0 8 1.5ZM6.2 7.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>';
+
+const SVG_SILVER_COIN =
+  '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#3a3f46" stroke="#c8d0d8" stroke-width="1.7"/><circle cx="12" cy="12" r="5.5" stroke="#9aa3ae" stroke-width="1.2"/><path d="M12 8.5v7M10 10.5h4" stroke="#e4ebf2" stroke-width="1.4" stroke-linecap="round"/></svg>';
+
+function shortTurnLabel(u: CombatUnit): string {
+  switch (u.monsterKind) {
+    case 'boss_maw':
+      return 'Maw Boss';
+    case 'boss_warrok':
+      return 'Warrok Boss';
+    case 'boss_mutant':
+      return 'Colossus';
+    case 'romero':
+      return 'Risen';
+    case 'zombiegirl':
+      return 'Thrall';
+    case 'wolf':
+      return 'Wolf';
+    case 'parasite':
+      return 'Host';
+    case 'maynard':
+      return 'Hulker';
+    case 'brady':
+      return 'Guard';
+    case 'drake':
+      return 'Stalker';
+    case 'skeletonzombie':
+      return 'Phalanx';
+    case 'warzombie':
+      return 'Brute';
+    default:
+      return u.name.split(' ')[0];
+  }
+}
+
 export class CombatHud {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
@@ -68,13 +105,13 @@ export class CombatHud {
   private controller: CombatController | null = null;
   private supplyMenuOpen = false;
   private selectedSkillIdx: 0 | 1 | 2 | null = null;
-  private readonly portraitDataUrlCache = new Map<string, string>();
+  private readonly assetDataUrlCache = new Map<string, string>();
   private unsubs: Array<() => void> = [];
 
   constructor(root: HTMLElement, state: WorldProofState) {
     this.root = root;
     this.state = state;
-    this.preloadPortraits();
+    this.preloadAssets();
 
     this.containerEl = document.createElement('div');
     this.containerEl.id = 'combat-hud';
@@ -129,15 +166,18 @@ export class CombatHud {
     );
   }
 
-  private resolvePortraitSrc(relPath: string): string {
-    return this.portraitDataUrlCache.get(relPath) ?? relPath;
+  private resolveAssetSrc(relPath: string): string {
+    return this.assetDataUrlCache.get(relPath) ?? relPath;
   }
 
-  private preloadPortraits(): void {
+  private preloadAssets(): void {
     if (typeof fetch === 'undefined' || typeof FileReader === 'undefined') return;
-    for (const sp of Object.values(SPECIALISTS)) {
-      const p = sp.portraitPath;
-      if (this.portraitDataUrlCache.has(p)) continue;
+    const paths = new Set<string>();
+    for (const sp of Object.values(SPECIALISTS)) paths.add(sp.portraitPath);
+    for (const item of Object.values(ITEM_CATALOG)) paths.add(item.iconPath);
+
+    for (const p of paths) {
+      if (this.assetDataUrlCache.has(p)) continue;
       void fetch(p)
         .then(async (resp) => {
           if (!resp.ok) return;
@@ -150,8 +190,8 @@ export class CombatHud {
             reader.readAsDataURL(blob);
           });
           if (!dataUrl) return;
-          this.portraitDataUrlCache.set(p, dataUrl);
-          this.contentEl.querySelectorAll<HTMLImageElement>(`img[data-portrait="${p}"]`).forEach((img) => {
+          this.assetDataUrlCache.set(p, dataUrl);
+          this.contentEl.querySelectorAll<HTMLImageElement>(`img[data-asset="${p}"]`).forEach((img) => {
             if (img.src !== dataUrl) img.src = dataUrl;
           });
         })
@@ -192,7 +232,7 @@ export class CombatHud {
               if (s.team === 'enemy') {
                 const eu = engine.getUnit(s.enemyId ?? '');
                 if (!eu || eu.hp <= 0) return '';
-                return `<span class="cts-pill enemy${idx === 0 ? ' active' : ''}">${eu.name.split(' ')[0]}</span>`;
+                return `<span class="cts-pill enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}">${SVG_ENEMY_SKULL}<span>${shortTurnLabel(eu)}</span></span>`;
               }
               return `<span class="cts-pill ally${idx === 0 ? ' active' : ''}">Ally</span>`;
             })
@@ -248,11 +288,17 @@ export class CombatHud {
         })
         .join('');
 
-      const bandCount = this.state.inventory.items.filter((x) => x.itemId === 'field_bandage').reduce((s, x) => s + x.qty, 0);
-      const antiCount = this.state.inventory.items.filter((x) => x.itemId === 'blight_antidote').reduce((s, x) => s + x.qty, 0);
-      const waterCount = this.state.inventory.items.filter((x) => x.itemId === 'waterskin').reduce((s, x) => s + x.qty, 0);
-      const provCount = this.state.inventory.getProvisionCount();
+      const bandCount = this.state.inventory.countItem('field_bandage');
+      const antiCount = this.state.inventory.countItem('blight_antidote');
+      const waterCount = this.state.inventory.countItem('waterskin');
+      const provCount = this.state.inventory.countItem('provisions');
       const supplyUsed = engine.supplyUsedRound === engine.round;
+      const canHoldVp = Boolean(
+        !isEnemyTurn &&
+          !activeAlly.movedThisTurn &&
+          !activeAlly.actedThisTurn &&
+          engine.valorPoints < engine.maxValorPoints
+      );
 
       const supplyPopover = this.supplyMenuOpen
         ? `
@@ -267,7 +313,7 @@ export class CombatHud {
       actionBarHtml = `
         <div class="combat-bottom-bar">
           <div class="cbb-unit-card">
-            <img class="cbb-portrait" data-portrait="${sp.portraitPath}" src="${this.resolvePortraitSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
+            <img class="cbb-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
             <div class="cbb-stats">
               <div class="cbb-name-row">
                 <strong>${activeAlly.name}</strong>
@@ -302,15 +348,15 @@ export class CombatHud {
             <button type="button" class="cbb-qm-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
               ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
             </button>
-            <button type="button" class="cbb-end-btn" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''}>
-              End Turn [␣]
+            <button type="button" class="cbb-end-btn${canHoldVp ? ' hold-ready' : ''}" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''} title="${canHoldVp ? 'Hold without moving or attacking to gain +1 VP' : 'End current specialist turn'}">
+              ${canHoldVp ? 'Hold (+1 VP) [Space]' : 'End Turn [Space]'}
             </button>
           </div>
         </div>
       `;
     }
 
-    // 4. Victory / Fled / Defeat Result Modal
+    // 4. Diegetic Victory / Fled / Defeat Result Modal (4 horizontal crew cards + deduplicated milestones + PNG loot tray)
     let resultHtml = '';
     if (engine.outcome !== 'active' && engine.lastResult) {
       const r = engine.lastResult;
@@ -320,70 +366,99 @@ export class CombatHud {
           : r.riskTier === 'stalker'
             ? 'Night Stalker · 1.35× XP & 2× Silver'
             : r.gatekeeperId
-              ? 'Gatekeeper Victory · -12% Blight Creep'
+              ? 'Gatekeeper Slain · Canyon Pass Unsealed'
               : 'Road Skirmish · 1.0× XP';
 
-      const crewSummary = r.crewOutcomes
+      const unlockedSet = new Set<number>();
+      const crewCards = r.crewOutcomes
         .map((co) => {
+          co.unlockedMilestones.forEach((lv) => unlockedSet.add(lv));
           const u = engine.units.find((x) => x.specialistId === co.id);
           const sp = SPECIALISTS[co.id];
           const req = getXpToNextLevel(co.newLevel);
           const curMember = u ? { level: co.newLevel, xp: u.xp } : { level: co.newLevel, xp: 0 };
-          const msNotes = co.unlockedMilestones
-            .map((lv) => `<div class="crm-milestone">★ Lv.${lv} ${MILESTONE_LABELS[lv]?.title ?? ''}: ${MILESTONE_LABELS[lv]?.summary ?? ''}</div>`)
-            .join('');
+          const xpBarPct =
+            req > 0 ? Math.min(100, Math.round((((curMember.xp + co.xpAdded) % Math.max(1, req)) / req) * 100)) : 100;
+          const lvBadge = co.newLevel > co.oldLevel ? `Lv.${co.oldLevel} → Lv.${co.newLevel}` : `Lv.${co.newLevel}`;
           return `
-            <div class="crm-crew-row">
-              <img data-portrait="${sp.portraitPath}" src="${this.resolvePortraitSrc(sp.portraitPath)}" alt="${sp.primaryName}" />
-              <div class="crm-crew-info">
-                <div class="crm-crew-top">
-                  <strong>${sp.primaryName}</strong>
-                  <span>Lv.${co.newLevel}${co.xpAdded > 0 ? ` (+${co.xpAdded} XP)` : ''}</span>
-                  <span>HP ${co.hp}</span>
-                </div>
-                <div class="crm-xp-bar"><div style="width:${req > 0 ? Math.min(100, Math.round(((curMember.xp + co.xpAdded) % Math.max(1, req)) / req * 100)) : 100}%"></div></div>
-                ${msNotes}
-              </div>
+            <div class="crm-crew-card${co.newLevel > co.oldLevel ? ' leveled' : ''}">
+              <img class="crm-card-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${sp.primaryName}" />
+              <div class="crm-card-name">${sp.primaryName}</div>
+              <div class="crm-card-lv">${lvBadge}</div>
+              <div class="crm-xp-bar"><div style="width:${xpBarPct}%"></div></div>
+              <div class="crm-card-xp">${co.xpAdded > 0 ? `+${co.xpAdded} XP` : 'No XP'}</div>
+              <div class="crm-card-hp${co.revived ? ' revived' : ''}">${co.revived ? `Revived (${co.hp} HP · 15%)` : `HP ${co.hp}`}</div>
             </div>
           `;
         })
         .join('');
 
-      const lootList =
-        r.lootItems.length > 0
-          ? r.lootItems
-              .map((it) => `${it.qty}× ${getItemDef(it.itemId)?.name ?? it.itemId}`)
-              .join(' · ')
-          : 'None';
+      const uniqueMilestones = [...unlockedSet].sort((a, b) => a - b);
+      const milestoneStripHtml =
+        uniqueMilestones.length > 0
+          ? `<div class="crm-milestone-strip">${uniqueMilestones
+              .map((lv) => `<div class="crm-milestone-line">★ <strong>Lv.${lv} ${MILESTONE_LABELS[lv]?.title ?? ''}:</strong> ${MILESTONE_LABELS[lv]?.summary ?? ''}</div>`)
+              .join('')}</div>`
+          : '';
+
+      const lootTilesHtml =
+        r.outcome === 'victory'
+          ? `
+            <div class="crm-loot-tray">
+              <div class="crm-loot-tile">
+                <div class="crm-loot-ico">${SVG_SILVER_COIN}</div>
+                <div class="crm-loot-meta"><strong>+${r.silverReward}s</strong><span>Silver</span></div>
+              </div>
+              ${r.lootItems
+                .map((it) => {
+                  const def = getItemDef(it.itemId);
+                  const icoPath = def?.iconPath ?? ITEM_CATALOG.war_salvage.iconPath;
+                  return `
+                    <div class="crm-loot-tile">
+                      <img class="crm-loot-ico-img" data-asset="${icoPath}" src="${this.resolveAssetSrc(icoPath)}" alt="${def?.name ?? it.itemId}" />
+                      <div class="crm-loot-meta"><strong>${it.qty}×</strong><span>${def?.name ?? it.itemId}</span></div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+          : '';
 
       const buttonsHtml =
         r.outcome === 'defeat'
           ? `
             <div class="crm-actions">
-              <button type="button" class="pause-btn primary" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
-              <button type="button" class="pause-btn" id="btn-combat-load">Load Last Save</button>
+              <button type="button" class="scout-engage-btn" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
+              <button type="button" class="scout-fallback-btn" id="btn-combat-load">Load Last Save</button>
             </div>
           `
           : `
             <div class="crm-actions">
-              <button type="button" class="pause-btn primary" id="btn-combat-continue">Return to Overworld</button>
+              <button type="button" class="crm-continue-btn" id="btn-combat-continue">Return to Overworld</button>
             </div>
           `;
 
       resultHtml = `
         <div class="combat-result-backdrop">
           <div class="combat-result-modal">
+            <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
+            <span class="sb-corner bl"></span><span class="sb-corner br"></span>
             <h2 class="crm-title ${r.outcome}">${
-              r.outcome === 'victory' ? 'Victory!' : r.outcome === 'fled' ? 'Retreated Safely' : 'Expedition Overwhelmed'
+              r.outcome === 'victory'
+                ? r.gatekeeperId
+                  ? 'GATEKEEPER SLAIN'
+                  : 'VICTORY'
+                : r.outcome === 'fled'
+                  ? 'RETREATED SAFELY'
+                  : 'EXPEDITION OVERWHELMED'
             }</h2>
+            <div class="sb-divider"></div>
             <div class="crm-badge">${riskLabel}${r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
             ${r.gatekeeperId ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>' : ''}
-            <div class="crm-crew-list">${crewSummary}</div>
-            ${
-              r.outcome === 'victory'
-                ? `<div class="crm-loot">Silver: <strong>+${r.silverReward}s</strong> · Loot: <strong>${lootList}</strong></div>`
-                : ''
-            }
+            <div class="crm-crew-grid">${crewCards}</div>
+            ${milestoneStripHtml}
+            ${lootTilesHtml}
             ${buttonsHtml}
           </div>
         </div>

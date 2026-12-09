@@ -1234,9 +1234,10 @@ export class WorldMap {
       const zId: ZoneId = borderIdx === 1 ? 1 : 2;
       for (let x = -40; x <= WORLD_WIDTH + 40; x += 14.0) {
         if (Math.abs(x - cpX) <= CHOKEPOINT_HALF_WIDTH + 2.5) continue;
-        // Place along lower/mid canyon flanks so boulders never sit ungrounded on peak crests
+        // Place along lower/mid canyon flanks so boulders never sit ungrounded on peak crests or block the road
         const flankSide = rng() > 0.5 ? 1 : -1;
         const rz = ridgeFn(x) + flankSide * (6.5 + rng() * 7.5);
+        if (this.getDistanceToRoadM(x, rz) < 6.5) continue;
         const h = this.getHeight(x, rz);
         const sc = 2.8 + rng() * 2.4;
         const rKind: PropSpawnDef['kind'] = borderIdx === 1 ? (rng() < 0.5 ? 'rock1' : 'rock2') : 'rock3';
@@ -1252,6 +1253,7 @@ export class WorldMap {
         if (rng() < 0.55) {
           const px = x + (rng() - 0.5) * 8;
           const pz = ridgeFn(x) + (rng() > 0.5 ? 12.5 : -12.5);
+          if (this.getDistanceToRoadM(px, pz) < 6.5) continue;
           this.cliffPines.push({
             x: px,
             y: this.getHeight(px, pz) - 0.15,
@@ -1320,7 +1322,7 @@ export class WorldMap {
           continue;
         }
 
-        if (this.isNearClearingOrRoad(px, pz)) continue;
+        if (this.isNearClearingOrRoad(px, pz) || this.getDistanceToRoadM(px, pz) < 6.5) continue;
         if (rng() > 0.58) continue;
         const pKind: PropSpawnDef['kind'] =
           zId === 3

@@ -196,11 +196,33 @@ export class HudOverlay {
 
       <div class="scout-warning-backdrop hidden" id="scout-warning-backdrop" role="presentation">
         <div class="scout-warning-modal" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
-          <h2 class="scout-warning-title" id="scout-warning-title">Gatekeeper Sighted</h2>
+          <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
+          <span class="sb-corner bl"></span><span class="sb-corner br"></span>
+          <div class="sb-crest">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
+              <path d="M5 19 19 5M5 5l14 14" stroke-opacity="0.65"/>
+              <path d="M12 3a6 6 0 0 0-6 6c0 2.1 1.1 3.7 2.2 4.6V16h7.6v-2.4C16.9 12.7 18 11.1 18 9a6 6 0 0 0-6-6Z" fill="#1e1518"/>
+              <circle cx="9.8" cy="9.2" r="1" fill="currentColor"/><circle cx="14.2" cy="9.2" r="1" fill="currentColor"/>
+            </svg>
+            <span class="sb-eyebrow">SCOUT BRIEFING · GATEKEEPER AHEAD</span>
+          </div>
+          <h2 class="scout-warning-title" id="scout-warning-title">The Mire-Tusk Sovereign</h2>
+          <div class="sb-divider"></div>
+          <div class="sb-threat-card" id="scout-threat-card">
+            <div class="sb-threat-row">
+              <span>Boss Threat</span>
+              <strong id="scout-boss-lv">Lv.3</strong>
+            </div>
+            <div class="sb-threat-track"><div class="sb-threat-fill" id="scout-threat-fill"></div></div>
+            <div class="sb-threat-row sub">
+              <span>Party Avg Level</span>
+              <strong id="scout-party-lv">Lv.1.0</strong>
+            </div>
+          </div>
           <p class="scout-warning-body" id="scout-warning-body"></p>
           <div class="scout-warning-actions">
-            <button type="button" class="pause-btn primary" id="btn-scout-engage">Engage Boss</button>
-            <button type="button" class="pause-btn" id="btn-scout-fallback">Fall Back</button>
+            <button type="button" class="scout-engage-btn" id="btn-scout-engage">Engage Boss</button>
+            <button type="button" class="scout-fallback-btn" id="btn-scout-fallback">Fall Back</button>
           </div>
         </div>
       </div>
@@ -481,8 +503,27 @@ export class HudOverlay {
       }),
       EventBus.on('combat:scout-warning', (payload) => {
         this.pendingScoutGatekeeper = payload.gatekeeperId;
-        this.scoutTitleEl.textContent = `Gatekeeper Ahead: ${payload.bossName}`;
-        this.scoutBodyEl.textContent = `Scout report: ${payload.bossName} seals the Zone ${payload.zone} pass. Recommended Crew Level: Lv.${payload.recommendedLevel} (Current Avg: Lv.${payload.partyAvgLevel.toFixed(1)}). Defeating this Gatekeeper reduces Village Blight Creep by 12% and unseals the road north.`;
+        this.scoutTitleEl.textContent = payload.bossName.toUpperCase();
+        const bossLvEl = this.root.querySelector('#scout-boss-lv');
+        const partyLvEl = this.root.querySelector('#scout-party-lv');
+        const fillEl = this.root.querySelector<HTMLElement>('#scout-threat-fill');
+        const cardEl = this.root.querySelector<HTMLElement>('#scout-threat-card');
+        if (bossLvEl) bossLvEl.textContent = `Recommended Lv.${payload.recommendedLevel}`;
+        if (partyLvEl) partyLvEl.textContent = `Lv.${payload.partyAvgLevel.toFixed(1)}`;
+        const ratio = Math.min(100, Math.max(12, Math.round((payload.partyAvgLevel / Math.max(1, payload.recommendedLevel)) * 100)));
+        const tierCls =
+          payload.partyAvgLevel + 0.9 < payload.recommendedLevel
+            ? 'danger'
+            : payload.partyAvgLevel < payload.recommendedLevel
+              ? 'caution'
+              : 'ready';
+        if (fillEl) {
+          fillEl.style.width = `${ratio}%`;
+          fillEl.className = `sb-threat-fill ${tierCls}`;
+        }
+        if (cardEl) cardEl.className = `sb-threat-card ${tierCls}`;
+        const nextZone = payload.zone + 1;
+        this.scoutBodyEl.textContent = `Seals the northern canyon choke into Zone ${nextZone}. Slaying this guardian unseals the road north and reduces Village Blight Creep by -12%.`;
         this.scoutBackdropEl.classList.remove('hidden');
         this.hideHoverBadge();
         this.state.setModalOpen(true);
