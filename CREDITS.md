@@ -32,6 +32,9 @@
 - **Free Fantasy Music Pack** by **TomMusic** (`https://tommusic.itch.io/`, `https://www.gamedevmarket.net/member/TomMusic/`) — `5 A Safe Space LOOP` (`bgm_village.ogg`).
 - **Fantasy RPG Music Vol. 2** by **AlkaKrab** (`alkakrab04@gmail.com`) — Royalty-Free Commercial Game Music License Agreement (`Light Ambient 1` → `bgm_explore_z1.ogg`, `Night Ambient 2` → `bgm_mire_z2.ogg`, `Night Ambient 5 (Loop)` → `bgm_ash_z3.ogg`, `Action 3` → `bgm_battle.ogg`).
 
+## Third-Party Ambient Loops & One-Shots (MP3)
+- **Royalty-Free / Free Atmospheric Field & Horror Ambience (`amb_*.mp3`)**: `amb_ashenford.mp3`, `amb_campfire.mp3`, `amb_night_dread.mp3`, `amb_z1_day.mp3`, `amb_z1_night.mp3`, `amb_z1_night_wolf1.mp3`, `amb_z1_night_wolf2.mp3`, `amb_z2_mire.mp3`, `amb_z3_ash.mp3` (decoded offline via Web Audio `AudioBufferSourceNode`).
+
 ## Engine, Compression, Procedural Libraries & Offline Fonts
 - **Three.js** (`three`, `@types/three`) — **MIT License**.
 - **`meshoptimizer`** — **MIT License** (bundled offline `MeshoptDecoder` & simplification).

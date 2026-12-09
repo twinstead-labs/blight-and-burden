@@ -261,7 +261,13 @@ export class InventoryDrawer {
         const items = inv.items.filter((i) => i.containerId === cid);
         return `
           <div class="inv-pouch-card">
-            <div class="inv-pouch-title">${m.name.split(' ')[0]} <span>2×2</span></div>
+            <div class="inv-pouch-title">
+              <div class="inv-pouch-crew">
+                <img class="inv-crew-portrait" src="${m.portraitPath}" alt="${m.name}" />
+                <span class="inv-crew-name">${m.name.split(' ')[0]}</span>
+              </div>
+              <span class="inv-pouch-dim">2×2</span>
+            </div>
             ${this.renderGridHtml(cid, 2, 2, items)}
           </div>
         `;

@@ -31,11 +31,11 @@ export const CAPITAL_SIGNPOST_POS = { x: 215, z: 936 } as const;
 export const CAPITAL_BARRICADE_POS = { x: 148, z: 928 } as const;
 export const BROKEN_BRIDGE_POS = { x: 510, z: 920 } as const;
 export const WEST_BRIDGE_POS = { x: 190, z: 810 } as const;
-export const WAYSTATION_1_POS = { x: 520, z: 750 } as const;
+export const WAYSTATION_1_POS = { x: 514, z: 732 } as const;
 export const CHOKEPOINT_1_POS = { x: 670, z: 660 } as const;
 
 export const Z2_BRIDGE_POS = { x: 485, z: 470 } as const;
-export const WAYSTATION_2_POS = { x: 350, z: 430 } as const;
+export const WAYSTATION_2_POS = { x: 354, z: 413 } as const;
 export const CHOKEPOINT_2_POS = { x: 140, z: 360 } as const;
 
 export const BOSS_CRATER_POS = { x: 535, z: 105 } as const;
@@ -312,7 +312,7 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [CAPITAL_BARRICADE_POS.x, CAPITAL_BARRICADE_POS.z],
     [42, 920],
   ],
-  // Z1 Highway: Crossroads -> West Bridge (flush south/center/north pin) -> Waystation 1 -> Chokepoint 1
+  // Z1 Highway: Crossroads -> West Bridge (flush south/center/north pin) -> Roadside Pocket -> Chokepoint 1
   [
     [395, 945],
     [310, 915],
@@ -323,10 +323,16 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [165, 760],
     [265, 755],
     [405, 770],
-    [WAYSTATION_1_POS.x, WAYSTATION_1_POS.z],
+    [522, 748],
     [615, 712],
     [665, 678],
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
+  ],
+  // Short entrance driveway spur -> Waystation 1 (18m off road centerline, South entrance)
+  [
+    [522, 748],
+    [WAYSTATION_1_POS.x, WAYSTATION_1_POS.z + 6],
+    [WAYSTATION_1_POS.x, WAYSTATION_1_POS.z],
   ],
   // Z1 Spur -> Overgrown Supply Convoy
   [
@@ -336,11 +342,11 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
   ],
   // Z1 Spur -> Ruined Watchtower (approached from North Bank of River 1)
   [
-    [WAYSTATION_1_POS.x, WAYSTATION_1_POS.z],
+    [522, 748],
     [522, 822],
     [505, 882],
   ],
-  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (flush pin) -> Waystation 2 -> Chokepoint 2
+  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (flush pin) -> Roadside Pocket -> Chokepoint 2
   [
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
     [630, 588],
@@ -349,10 +355,16 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [Z2_BRIDGE_POS.x, Z2_BRIDGE_POS.z],
     [482.0, 460.5],
     [415, 442],
-    [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z],
+    [348, 430],
     [235, 412],
     [145, 378],
     [CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z],
+  ],
+  // Short entrance driveway spur -> Waystation 2 (18m off road centerline, South entrance)
+  [
+    [348, 430],
+    [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z + 6],
+    [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z],
   ],
   // Z2 Spur -> Dry Sunken Alchemy Outpost (450, 555)
   [
@@ -394,6 +406,7 @@ export class WorldMap {
   private readonly noiseH: (x: number, z: number) => number;
   private readonly noiseB: (x: number, z: number) => number;
   private readonly noiseC: (x: number, z: number) => number;
+  private readonly grassBoostGrid = new Uint8Array(100 * 140);
 
   constructor(seed = 20261206) {
     this.noiseH = createNoise2D(createMulberry32(seed));
@@ -741,6 +754,19 @@ export class WorldMap {
       hill = (WATER_LEVEL + 0.28) * (1 - shoreT) + hill * shoreT;
     }
 
+    for (const b of this.bridges) {
+      if (b.broken) continue;
+      const loc = this.toBridgeLocal(x, z, b);
+      const absAcross = Math.abs(loc.across);
+      const absAlong = Math.abs(loc.along);
+      if (absAcross <= 7.5 && absAlong >= b.halfLength - 1.5 && absAlong <= b.halfLength + 6.5) {
+        const acrossW = 1 - smoothstep(4.2, 7.5, absAcross);
+        const alongW = 1 - smoothstep(b.halfLength + 1.5, b.halfLength + 6.5, absAlong);
+        const approachW = acrossW * alongW;
+        hill = hill * (1 - approachW) + 0.26 * approachW;
+      }
+    }
+
     // Sculpted Boss Crater (535, 105): -3.5m sunken walkable basin ringed by +3.0m jagged rim with SW road breach
     const bcDx = x - BOSS_CRATER_POS.x;
     const bcDz = z - BOSS_CRATER_POS.z;
@@ -801,17 +827,64 @@ export class WorldMap {
     return this.isChokepointRidgeAt(x, z) || this.getSlopeDeg(x, z) > 24 || this.getHeight(x, z) > 7.5;
   }
 
-  public getWalkHeight(x: number, z: number): number {
-    const b = this.bridgeAt(x, z);
-    if (b) {
+  public isWaystationPalisadeAt(x: number, z: number): boolean {
+    for (const ws of [WAYSTATION_1_POS, WAYSTATION_2_POS]) {
+      const dx = x - ws.x;
+      const dz = z - ws.z;
+      const r = Math.hypot(dx, dz);
+      if (r >= 6.6 && r <= 8.2) {
+        // Leave a 7.2m wide walkable South entrance facing the main road
+        if (dz > 2.2 && Math.abs(dx) <= 3.6) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  public getWalkableHeight(x: number, z: number): number {
+    for (const b of this.bridges) {
       const loc = this.toBridgeLocal(x, z, b);
       if (b.broken) {
-        return 0.35;
+        if (Math.abs(loc.across) <= b.halfWidth && loc.along >= 4.0 && loc.along <= b.halfLength) {
+          return 0.35;
+        }
+        continue;
       }
-      const t = clamp(1 - Math.abs(loc.along) / b.halfLength, 0, 1);
-      return 0.28 + Math.sin(t * Math.PI * 0.5) * 0.78;
+      if (Math.abs(loc.across) <= 4.2) {
+        const absU = Math.abs(loc.along);
+        if (absU <= b.halfLength) {
+          const t = clamp(1 - absU / b.halfLength, 0, 1);
+          return 0.28 + Math.sin(t * Math.PI * 0.5) * 0.78;
+        }
+        if (absU <= b.halfLength + 4.0) {
+          const blend = smoothstep(0, 4.0, absU - b.halfLength);
+          const groundH = this.getHeight(x, z);
+          return 0.28 * (1 - blend) + groundH * blend;
+        }
+      }
     }
     return this.getHeight(x, z);
+  }
+
+  public getWalkHeight(x: number, z: number): number {
+    return this.getWalkableHeight(x, z);
+  }
+
+  public getGrassClumpInfo(x: number, z: number): { density: number; scaleMult: number } {
+    const clumpN = this.noiseC(x * 0.045, z * 0.045) * 0.5 + 0.5;
+    const roadShoulder = this.getRoadShoulderBlend(x, z);
+    const roadCenter = this.getRoadBlend(x, z);
+    const vergeBoost = roadShoulder > 0.22 && roadCenter <= 0.30 ? 0.55 : 0;
+
+    const gx = clamp(Math.floor(x / 8), 0, 99);
+    const gz = clamp(Math.floor(z / 8), 0, 139);
+    const propBoost = (this.grassBoostGrid[gz * 100 + gx] / 255) * 0.65;
+    const boost = Math.min(1, vergeBoost + propBoost);
+
+    return {
+      density: clamp(0.22 + clumpN * 0.52 + boost * 0.58, 0.15, 1.0),
+      scaleMult: 0.72 + clumpN * 0.24 + boost * 0.38,
+    };
   }
 
   private buildPois(): void {
@@ -1047,7 +1120,7 @@ export class WorldMap {
         if (cx < 0 || cx >= NAV_COLS || cz < 0 || cz >= NAV_ROWS) continue;
         const wx = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
         const wz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
-        if (isInsideAshenfordFootprint(wx, wz, 0.25)) {
+        if (isInsideAshenfordFootprint(wx, wz, 0.25) || this.isWaystationPalisadeAt(wx, wz)) {
           this.solidGrid[cz * NAV_COLS + cx] = 1;
         }
       }
@@ -1266,6 +1339,32 @@ export class WorldMap {
         });
       }
     }
+
+    // 6. Populate 8m Grass Boost Grid around tree bases (<=8m) & boulders (<=4m)
+    const stampBoost = (wx: number, wz: number, radM: number, val: number) => {
+      const gx0 = Math.max(0, Math.floor((wx - radM) / 8));
+      const gx1 = Math.min(99, Math.floor((wx + radM) / 8));
+      const gz0 = Math.max(0, Math.floor((wz - radM) / 8));
+      const gz1 = Math.min(139, Math.floor((wz + radM) / 8));
+      for (let gz = gz0; gz <= gz1; gz++) {
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const cx = gx * 8 + 4;
+          const cz = gz * 8 + 4;
+          const d = Math.hypot(cx - wx, cz - wz);
+          if (d <= radM) {
+            const v = Math.round(val * (1 - (d / radM) * 0.45));
+            const idx = gz * 100 + gx;
+            if (v > this.grassBoostGrid[idx]) this.grassBoostGrid[idx] = v;
+          }
+        }
+      }
+    };
+    for (const t of this.trees) {
+      stampBoost(t.x, t.z, 7.5, 255);
+    }
+    for (const p of this.props) {
+      if (p.kind.startsWith('rock')) stampBoost(p.x, p.z, 4.5, 225);
+    }
   }
 
   private snapToWalkable(rawX: number, rawZ: number): { x: number; z: number } {
@@ -1399,6 +1498,7 @@ export class WorldMap {
       if (this.isBarricadeBlocking(px, pz, gatekeepers)) return true;
 
       if (isInsideAshenfordFootprint(px, pz, 0.25)) return true;
+      if (this.isWaystationPalisadeAt(px, pz)) return true;
 
       if (
         pz >= ASHENFORD_BOUNDS.minZ - 1.2 &&

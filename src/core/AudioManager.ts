@@ -1,10 +1,26 @@
 import type { TerrainType } from '../data/terrain.ts';
 import { EventBus } from './EventBus.ts';
-import { ZONE_1_MIN_Z, ZONE_2_MIN_Z } from './WorldMap.ts';
+import {
+  BOSS_CRATER_POS,
+  WAYSTATION_1_POS,
+  WAYSTATION_2_POS,
+  WELL_POS,
+  ZONE_1_MIN_Z,
+  ZONE_2_MIN_Z,
+} from './WorldMap.ts';
 import type { WorldProofState } from './WorldProofState.ts';
 
 export type BgmKey = 'bgm_village' | 'bgm_explore_z1' | 'bgm_mire_z2' | 'bgm_ash_z3' | 'bgm_battle';
 export type SfxKey = 'footstep_grass' | 'footstep_dirt' | 'footstep_wood' | 'footstep_mud' | 'ui_click';
+export type AmbLoopKey =
+  | 'amb_z1_day'
+  | 'amb_z1_night'
+  | 'amb_z2_mire'
+  | 'amb_z3_ash'
+  | 'amb_night_dread'
+  | 'amb_ashenford'
+  | 'amb_campfire';
+export type WolfShotKey = 'amb_z1_night_wolf1' | 'amb_z1_night_wolf2';
 
 const ALL_BGM_KEYS: readonly BgmKey[] = [
   'bgm_village',
@@ -14,17 +30,48 @@ const ALL_BGM_KEYS: readonly BgmKey[] = [
   'bgm_battle',
 ];
 
+const ALL_AMB_LOOP_KEYS: readonly AmbLoopKey[] = [
+  'amb_z1_day',
+  'amb_z1_night',
+  'amb_z2_mire',
+  'amb_z3_ash',
+  'amb_night_dread',
+  'amb_ashenford',
+  'amb_campfire',
+];
+
+const WILDERNESS_LOOP_KEYS: readonly AmbLoopKey[] = [
+  'amb_z1_day',
+  'amb_z1_night',
+  'amb_z2_mire',
+  'amb_z3_ash',
+  'amb_night_dread',
+];
+
 export interface AudioEnvParams {
   isNight?: boolean;
   inAshenford?: boolean;
   riverDist?: number;
   fireDist?: number;
   zone?: 1 | 2 | 3;
+  timeHours?: number;
 }
 
 export interface AudioManagerDeps {
   createContext?: () => AudioContext | null;
   createAudio?: (src: string) => HTMLAudioElement;
+  fetchAudio?: (url: string) => Promise<ArrayBuffer | null>;
+}
+
+interface AmbLoopRuntime {
+  buffer: AudioBuffer | null;
+  source: AudioBufferSourceNode | null;
+  gain: GainNode | null;
+  started: boolean;
+  targetGain: number;
+  currentGain: number;
+  targetRate: number;
+  currentRate: number;
 }
 
 export class AudioManager {
@@ -32,7 +79,9 @@ export class AudioManager {
   private readonly deps: AudioManagerDeps;
   private ctx: AudioContext | null = null;
   private sfxBuffers = new Map<SfxKey, AudioBuffer>();
-  private loadingSfx = false;
+  private wolfBuffers = new Map<WolfShotKey, AudioBuffer>();
+  private ambLoops = new Map<AmbLoopKey, AmbLoopRuntime>();
+  private loadingBuffers = false;
   private unlocked = false;
   private destroyed = false;
 
@@ -52,16 +101,6 @@ export class AudioManager {
   private readonly boundElements = new WeakSet<HTMLAudioElement>();
   private boundBgmCount = 0;
 
-  // Procedural Ambient Nodes (0 KB Zone-Distinct Web Audio)
-  private ambientStarted = false;
-  private dayWindGain: GainNode | null = null;
-  private nightWindGain: GainNode | null = null;
-  private zone2MireGain: GainNode | null = null;
-  private zone3RumbleGain: GainNode | null = null;
-  private riverGain: GainNode | null = null;
-  private fireGain: GainNode | null = null;
-  private ambientSources: Array<{ stop: () => void }> = [];
-
   // Cadence & Dread Modulation State
   private strideTimerS = 0.25;
   private inBattleMode = false;
@@ -70,8 +109,7 @@ export class AudioManager {
   private lastFilterHz = 20000;
   private lastAmbientScalar = 1;
   private heartbeatTimerS = 0.2;
-  private owlTimerS = 8.5;
-  private dripTimerS = 3.2;
+  private wolfTimerS = 22 + Math.random() * 23;
   private unsubs: Array<() => void> = [];
 
   private readonly onGesture = (): void => {
@@ -100,6 +138,19 @@ export class AudioManager {
     this.state = state;
     this.deps = deps;
 
+    for (const key of ALL_AMB_LOOP_KEYS) {
+      this.ambLoops.set(key, {
+        buffer: null,
+        source: null,
+        gain: null,
+        started: false,
+        targetGain: 0,
+        currentGain: 0,
+        targetRate: 1.0,
+        currentRate: 1.0,
+      });
+    }
+
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', this.onGesture, { passive: true });
       window.addEventListener('keydown', this.onGesture, { passive: true });
@@ -124,12 +175,17 @@ export class AudioManager {
       this.ctx
         .resume()
         .then(() => {
-          if (!this.destroyed && !this.state.muted) {
-            this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+          if (!this.destroyed) {
+            this.startAllReadyAmbienceLoops();
+            if (!this.state.muted) {
+              this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+            }
           }
         })
         .catch(() => {});
     }
+
+    this.startAllReadyAmbienceLoops();
 
     if (firstUnlock || !this.activeBgmKey) {
       this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
@@ -165,6 +221,18 @@ export class AudioManager {
     return this.ctx ? this.ctx.state : 'uninitialized';
   }
 
+  public getAmbienceGain(key: AmbLoopKey): number {
+    return this.ambLoops.get(key)?.currentGain ?? 0;
+  }
+
+  public getAmbienceRate(key: AmbLoopKey): number {
+    return this.ambLoops.get(key)?.currentRate ?? 1.0;
+  }
+
+  public isAmbienceLoopStarted(key: AmbLoopKey): boolean {
+    return Boolean(this.ambLoops.get(key)?.started);
+  }
+
   private createAudioContext(): AudioContext | null {
     if (this.deps.createContext) return this.deps.createContext();
     if (typeof AudioContext !== 'undefined') return new AudioContext();
@@ -177,19 +245,30 @@ export class AudioManager {
     return null;
   }
 
+  private async fetchArrayBuffer(url: string): Promise<ArrayBuffer | null> {
+    if (this.deps.fetchAudio) return this.deps.fetchAudio(url);
+    if (typeof fetch === 'undefined') return null;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      return await resp.arrayBuffer();
+    } catch {
+      return null;
+    }
+  }
+
   private ensureAudioContext(): void {
     if (!this.ctx) {
       this.ctx = this.createAudioContext();
       if (this.ctx) {
         this.initSharedDreadGraph(this.ctx);
         this.initSingleBindBgmElements(this.ctx);
-        this.startProceduralAmbient(this.ctx);
       }
     }
 
-    if (!this.loadingSfx && this.ctx && typeof fetch !== 'undefined') {
-      this.loadingSfx = true;
-      void this.preloadSfxBuffers();
+    if (!this.loadingBuffers && this.ctx && (typeof fetch !== 'undefined' || Boolean(this.deps.fetchAudio))) {
+      this.loadingBuffers = true;
+      void this.preloadAllAudioBuffers();
     }
   }
 
@@ -255,106 +334,81 @@ export class AudioManager {
     }
   }
 
-  private startProceduralAmbient(ctx: AudioContext): void {
-    if (this.ambientStarted || !this.ambientBusGain) return;
-    if (typeof ctx.createBuffer !== 'function' || typeof ctx.createBufferSource !== 'function') return;
-    this.ambientStarted = true;
+  /**
+   * Idempotent starter for a single looping .mp3 ambience track.
+   * Only fires when unlocked === true AND buffer is decoded, guarded by entry.started
+   * so .start() is NEVER invoked twice (preventing InvalidStateError).
+   */
+  private tryStartAmbienceLoop(key: AmbLoopKey): void {
+    if (!this.unlocked || this.destroyed || !this.ctx || !this.ambientBusGain) return;
+    const entry = this.ambLoops.get(key);
+    if (!entry || !entry.buffer || entry.started) return;
+    if (typeof this.ctx.createBufferSource !== 'function') return;
 
-    const sampleRate = ctx.sampleRate || 44100;
-    const len = sampleRate * 3;
-    const noiseBuf = ctx.createBuffer(1, len, sampleRate);
-    const data = noiseBuf.getChannelData(0);
-
-    // Smooth pink noise buffer (0 KB)
-    let b0 = 0;
-    let b1 = 0;
-    let b2 = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.997 * b0 + white * 0.029;
-      b1 = 0.985 * b1 + white * 0.032;
-      b2 = 0.950 * b2 + white * 0.048;
-      data[i] = (b0 + b1 + b2 + white * 0.02) * 0.35;
+    // Lock guard before invoking AudioBufferSourceNode.start()
+    entry.started = true;
+    const src = this.ctx.createBufferSource();
+    src.buffer = entry.buffer;
+    src.loop = true;
+    if (src.playbackRate) {
+      src.playbackRate.value = entry.currentRate;
     }
 
-    const makeNoiseLayer = (
-      type: BiquadFilterType,
-      freq: number,
-      q: number,
-      initGain: number
-    ): GainNode => {
-      const src = ctx.createBufferSource();
-      src.buffer = noiseBuf;
-      src.loop = true;
-      const filter = ctx.createBiquadFilter();
-      filter.type = type;
-      filter.frequency.value = freq;
-      filter.Q.value = q;
-      const gain = ctx.createGain();
-      gain.gain.value = initGain;
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ambientBusGain!);
-      src.start();
-      this.ambientSources.push(src);
-      return gain;
-    };
+    const gain = this.ctx.createGain();
+    gain.gain.value = entry.currentGain;
+    src.connect(gain);
+    gain.connect(this.ambientBusGain);
 
-    // 1. Z1 Leafy Wind (fades cleanly to 0 in Ashenford)
-    this.dayWindGain = makeNoiseLayer('bandpass', 410, 0.75, 0.0);
-    // 2. Z1 Night Breeze (subtle calm air, zero loud electronic whine)
-    this.nightWindGain = makeNoiseLayer('bandpass', 240, 1.0, 0.0);
-    // 3. Z2 Hollow Wet Mire Drone
-    this.zone2MireGain = makeNoiseLayer('bandpass', 165, 1.8, 0.0);
-    // 4. Z3 Subterranean Rumble (45-85 Hz) + Dry Ash Draft
-    this.zone3RumbleGain = makeNoiseLayer('lowpass', 85, 0.9, 0.0);
-    if (typeof ctx.createOscillator === 'function') {
-      const ashSub = ctx.createOscillator();
-      ashSub.type = 'sine';
-      ashSub.frequency.value = 58;
-      const ashSubGain = ctx.createGain();
-      ashSubGain.gain.value = 0.22;
-      ashSub.connect(ashSubGain);
-      ashSubGain.connect(this.zone3RumbleGain);
-      ashSub.start();
-      this.ambientSources.push(ashSub);
-    }
-    const ashDraft = ctx.createBufferSource();
-    ashDraft.buffer = noiseBuf;
-    ashDraft.loop = true;
-    const ashFilter = ctx.createBiquadFilter();
-    ashFilter.type = 'bandpass';
-    ashFilter.frequency.value = 520;
-    ashFilter.Q.value = 0.9;
-    const ashDraftGain = ctx.createGain();
-    ashDraftGain.gain.value = 0.28;
-    ashDraft.connect(ashFilter);
-    ashFilter.connect(ashDraftGain);
-    ashDraftGain.connect(this.zone3RumbleGain);
-    ashDraft.start();
-    this.ambientSources.push(ashDraft);
-
-    // 5. River babble
-    this.riverGain = makeNoiseLayer('bandpass', 950, 1.4, 0.0);
-    // 6. Hearth / forge crackle
-    this.fireGain = makeNoiseLayer('highpass', 1650, 0.8, 0.0);
+    src.start();
+    entry.source = src;
+    entry.gain = gain;
   }
 
-  private async preloadSfxBuffers(): Promise<void> {
-    const keys: SfxKey[] = ['footstep_grass', 'footstep_dirt', 'footstep_wood', 'footstep_mud', 'ui_click'];
-    await Promise.all(
-      keys.map(async (k) => {
-        try {
-          const resp = await fetch(`./assets/audio/${k}.ogg`);
-          if (!resp.ok || !this.ctx || this.destroyed) return;
-          const buf = await resp.arrayBuffer();
-          const decoded = await this.ctx.decodeAudioData(buf);
-          if (!this.destroyed) this.sfxBuffers.set(k, decoded);
-        } catch {
-          // Safe fallback if decode unavailable
-        }
-      })
-    );
+  private startAllReadyAmbienceLoops(): void {
+    for (const key of ALL_AMB_LOOP_KEYS) {
+      this.tryStartAmbienceLoop(key);
+    }
+  }
+
+  private async preloadAllAudioBuffers(): Promise<void> {
+    const sfxKeys: SfxKey[] = ['footstep_grass', 'footstep_dirt', 'footstep_wood', 'footstep_mud', 'ui_click'];
+    const wolfKeys: WolfShotKey[] = ['amb_z1_night_wolf1', 'amb_z1_night_wolf2'];
+
+    const decodeSafe = async (url: string): Promise<AudioBuffer | null> => {
+      try {
+        const raw = await this.fetchArrayBuffer(url);
+        if (!raw || !this.ctx || this.destroyed) return null;
+        return await this.ctx.decodeAudioData(raw);
+      } catch {
+        return null;
+      }
+    };
+
+    const sfxJobs = sfxKeys.map(async (k) => {
+      const decoded = await decodeSafe(`./assets/audio/${k}.ogg`);
+      if (decoded && !this.destroyed) {
+        this.sfxBuffers.set(k, decoded);
+      }
+    });
+
+    const ambJobs = ALL_AMB_LOOP_KEYS.map(async (k) => {
+      const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
+      if (!decoded || this.destroyed) return;
+      const entry = this.ambLoops.get(k);
+      if (entry) {
+        entry.buffer = decoded;
+        this.tryStartAmbienceLoop(k);
+      }
+    });
+
+    const wolfJobs = wolfKeys.map(async (k) => {
+      const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
+      if (decoded && !this.destroyed) {
+        this.wolfBuffers.set(k, decoded);
+      }
+    });
+
+    await Promise.all([...sfxJobs, ...ambJobs, ...wolfJobs]);
   }
 
   private applyMuteState(muted: boolean): void {
@@ -469,66 +523,64 @@ export class AudioManager {
     pulseAt(0.19, strength * 0.65);
   }
 
-  private triggerDistantOwl(): void {
-    if (!this.ctx || !this.ambientBusGain || this.ctx.state !== 'running' || this.state.muted) return;
-    if (typeof this.ctx.createOscillator !== 'function') return;
+  public triggerWolfHowl(panOverride?: number): boolean {
+    if (!this.unlocked || !this.ctx || this.ctx.state !== 'running' || this.state.muted) return false;
+    const keys: WolfShotKey[] = [];
+    if (this.wolfBuffers.has('amb_z1_night_wolf1')) keys.push('amb_z1_night_wolf1');
+    if (this.wolfBuffers.has('amb_z1_night_wolf2')) keys.push('amb_z1_night_wolf2');
+    if (keys.length === 0) return false;
 
-    const noteAt = (offsetS: number, freqHz: number, durS: number) => {
-      if (!this.ctx || !this.ambientBusGain) return;
-      const g = this.ctx.createGain();
-      if (typeof g.gain?.setValueAtTime !== 'function' || typeof g.gain?.exponentialRampToValueAtTime !== 'function') return;
-      const t0 = this.ctx.currentTime + offsetS;
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freqHz, t0);
-      osc.frequency.exponentialRampToValueAtTime(freqHz * 0.84, t0 + durS);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.018, t0 + 0.08);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + durS);
-      osc.connect(g);
-      g.connect(this.ambientBusGain);
-      osc.start(t0);
-      osc.stop(t0 + durS + 0.03);
-    };
+    const pick = keys[Math.floor(Math.random() * keys.length)];
+    const buf = this.wolfBuffers.get(pick);
+    if (!buf) return false;
 
-    noteAt(0, 385, 0.24);
-    noteAt(0.32, 340, 0.44);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = false;
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0.14 + Math.random() * 0.10;
+    const dest: AudioNode = this.dreadFilter ?? this.ctx.destination;
+
+    src.connect(gain);
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = panOverride ?? -0.65 + Math.random() * 1.3;
+      gain.connect(panner);
+      panner.connect(dest);
+    } else {
+      gain.connect(dest);
+    }
+
+    src.start();
+    return true;
   }
 
-  private triggerMireDrip(): void {
-    if (!this.ctx || !this.ambientBusGain || this.ctx.state !== 'running' || this.state.muted) return;
-    if (typeof this.ctx.createOscillator !== 'function') return;
-    const g = this.ctx.createGain();
-    if (typeof g.gain?.setValueAtTime !== 'function' || typeof g.gain?.exponentialRampToValueAtTime !== 'function') return;
-
-    const t0 = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sine';
-    const baseHz = 560 + Math.random() * 240;
-    osc.frequency.setValueAtTime(baseHz, t0);
-    osc.frequency.exponentialRampToValueAtTime(baseHz * 1.55, t0 + 0.075);
-
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(0.016, t0 + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.09);
-
-    osc.connect(g);
-    g.connect(this.ambientBusGain);
-    osc.start(t0);
-    osc.stop(t0 + 0.11);
+  private computeDynamicFireDist(): number {
+    const px = this.state.partyX;
+    const pz = this.state.partyZ;
+    const hearthX = WELL_POS.x;
+    const hearthZ = WELL_POS.z - 8.5;
+    return Math.min(
+      Math.hypot(px - hearthX, pz - hearthZ),
+      Math.hypot(px - WAYSTATION_1_POS.x, pz - WAYSTATION_1_POS.z),
+      Math.hypot(px - WAYSTATION_2_POS.x, pz - WAYSTATION_2_POS.z)
+    );
   }
 
   public update(dt: number, movedM: number, terrain: TerrainType, env: AudioEnvParams = {}): void {
     if (this.destroyed) return;
     const clampedDt = Math.max(0, Math.min(0.1, dt));
 
-    // Smoothly interpolate Dread State -> lowpass muffle, ambient silence, heartbeat
+    // Smoothly interpolate Dread State -> lowpass muffle, ambient attenuation, heartbeat
     const rate = this.targetDread === 0 ? 8.0 : 4.0;
     const dreadStep = Math.min(1, clampedDt * rate);
     this.currentDread += (this.targetDread - this.currentDread) * dreadStep;
     if (this.currentDread < 0.005 && this.targetDread === 0) this.currentDread = 0;
 
-    this.lastFilterHz = 20000 * Math.pow(650 / 20000, this.currentDread);
+    // Explicit guard: when dreadLevel === 0, lowpass stays wide open (>= 18000 Hz)
+    this.lastFilterHz =
+      this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
     this.lastAmbientScalar = Math.max(0.06, 1 - this.currentDread * 0.92);
 
     if (this.dreadFilter) {
@@ -538,44 +590,72 @@ export class AudioManager {
       this.ambientBusGain.gain.value = this.lastAmbientScalar;
     }
 
-    // Update procedural zone-distinct ambient layers; mute wilderness ambience inside Ashenford (<=0.4s at z>=978)
-    const isNight = Boolean(env.isNight);
+    const hourRaw = env.timeHours ?? this.state.time.timeHours;
+    const hour = ((hourRaw % 24) + 24) % 24;
+    let nightBlend = 0;
+    if (hour >= 20 || hour < 6) {
+      nightBlend = 1;
+    } else if (hour >= 18 && hour < 20) {
+      nightBlend = (hour - 18) / 2;
+    } else if (env.isNight) {
+      nightBlend = 1;
+    }
+
     const inTownOrGate = Boolean(env.inAshenford) || this.state.partyZ >= 978;
     const zone: 1 | 2 | 3 =
       env.zone ?? (this.state.partyZ >= ZONE_1_MIN_Z ? 1 : this.state.partyZ >= ZONE_2_MIN_Z ? 2 : 3);
-    const riverDist = env.riverDist ?? 99;
-    const fireDist = env.fireDist ?? 99;
-    const fadeRate = inTownOrGate ? 10.0 : 2.8;
+    const fireDist = env.fireDist ?? this.computeDynamicFireDist();
 
-    if (this.dayWindGain) {
-      const targetDay = inTownOrGate ? 0 : zone === 1 ? (isNight ? 0.025 : 0.11) : 0.02;
-      this.dayWindGain.gain.value += (targetDay - this.dayWindGain.gain.value) * Math.min(1, clampedDt * fadeRate);
-    }
-    if (this.nightWindGain) {
-      const targetNight = inTownOrGate || !isNight || zone !== 1 ? 0 : 0.075;
-      this.nightWindGain.gain.value += (targetNight - this.nightWindGain.gain.value) * Math.min(1, clampedDt * fadeRate);
-    }
-    if (this.zone2MireGain) {
-      const targetMire = inTownOrGate || zone !== 2 ? 0 : 0.11;
-      this.zone2MireGain.gain.value += (targetMire - this.zone2MireGain.gain.value) * Math.min(1, clampedDt * fadeRate);
-    }
-    if (this.zone3RumbleGain) {
-      const targetAsh = inTownOrGate || zone !== 3 ? 0 : 0.13;
-      this.zone3RumbleGain.gain.value += (targetAsh - this.zone3RumbleGain.gain.value) * Math.min(1, clampedDt * fadeRate);
-    }
-    if (this.riverGain) {
-      const riverFactor = Math.max(0, 1 - riverDist / 28);
-      const targetRiver = inTownOrGate ? 0 : riverFactor * 0.22;
-      this.riverGain.gain.value += (targetRiver - this.riverGain.gain.value) * Math.min(1, clampedDt * 6.0);
-    }
-    if (this.fireGain) {
-      const linFire = Math.max(0, 1 - fireDist / 11);
-      const fireFactor = linFire * linFire;
-      const crackleJitter = fireFactor > 0 ? 0.75 + Math.random() * 0.5 : 0;
-      const targetFire = fireFactor * 0.12 * crackleJitter;
-      this.fireGain.gain.value += (targetFire - this.fireGain.gain.value) * Math.min(1, clampedDt * 8.0);
+    const craterDist = Math.hypot(this.state.partyX - BOSS_CRATER_POS.x, this.state.partyZ - BOSS_CRATER_POS.z);
+    const craterProx = Math.max(0, Math.min(1, 1 - craterDist / 160));
+
+    // Set target gains & playbackRates for each real .mp3 loop
+    const setTarget = (key: AmbLoopKey, gain: number, playbackRate = 1.0) => {
+      const entry = this.ambLoops.get(key);
+      if (!entry) return;
+      entry.targetGain = gain;
+      entry.targetRate = playbackRate;
+    };
+
+    if (inTownOrGate) {
+      for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
+      setTarget('amb_ashenford', 0.22, 1.0);
+    } else {
+      setTarget('amb_ashenford', 0, 1.0);
+      setTarget('amb_z1_day', zone === 1 ? 0.26 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.26 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.28 : 0, 1.0 - 0.1 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.3 : 0, 1.0 - 0.12 * nightBlend);
+
+      const nightDreadTarget =
+        zone === 1 ? 0.07 : zone === 2 ? 0.16 : 0.24 + 0.08 * craterProx;
+      setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
+    const linFire = fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
+    setTarget('amb_campfire', linFire * linFire * 0.24, 1.0);
+
+    // Smooth crossfade (0.4s mute in town -> rate >= 7.5/s; ~1.2s ambient crossfade -> rate ~2.5/s)
+    for (const key of ALL_AMB_LOOP_KEYS) {
+      const entry = this.ambLoops.get(key)!;
+      const isWild = WILDERNESS_LOOP_KEYS.includes(key);
+      const fadeRate = key === 'amb_campfire' ? 5.5 : inTownOrGate && isWild ? 8.5 : 2.5;
+      const alpha = Math.min(1, clampedDt * fadeRate);
+      entry.currentGain += (entry.targetGain - entry.currentGain) * alpha;
+      if (Math.abs(entry.targetGain - entry.currentGain) < 0.001) {
+        entry.currentGain = entry.targetGain;
+      }
+      entry.currentRate += (entry.targetRate - entry.currentRate) * Math.min(1, clampedDt * 2.5);
+
+      if (entry.gain) {
+        entry.gain.gain.value = entry.currentGain;
+      }
+      if (entry.source && entry.source.playbackRate) {
+        entry.source.playbackRate.value = entry.currentRate;
+      }
+    }
+
+    // Heartbeat pulse when Dread active OR random Z1 Night Wolf one-shots (22-45s)
     if (this.unlocked && !this.state.muted && !inTownOrGate) {
       if (this.currentDread > 0.12) {
         this.heartbeatTimerS -= clampedDt;
@@ -583,17 +663,11 @@ export class AudioManager {
           this.heartbeatTimerS = 0.85 - this.currentDread * 0.22;
           this.triggerHeartbeatPulse();
         }
-      } else if (zone === 1 && isNight) {
-        this.owlTimerS -= clampedDt;
-        if (this.owlTimerS <= 0) {
-          this.owlTimerS = 9.0 + Math.random() * 11.0;
-          this.triggerDistantOwl();
-        }
-      } else if (zone === 2) {
-        this.dripTimerS -= clampedDt;
-        if (this.dripTimerS <= 0) {
-          this.dripTimerS = 2.6 + Math.random() * 4.2;
-          this.triggerMireDrip();
+      } else if (!this.inBattleMode && zone === 1 && (hour >= 20 || hour < 6 || Boolean(env.isNight))) {
+        this.wolfTimerS -= clampedDt;
+        if (this.wolfTimerS <= 0) {
+          this.wolfTimerS = 22 + Math.random() * 23;
+          this.triggerWolfHowl();
         }
       }
     }
@@ -619,18 +693,18 @@ export class AudioManager {
       this.strideTimerS -= clampedDt;
       if (this.strideTimerS <= 0) {
         this.strideTimerS = 0.42;
-        if (this.unlocked && !this.state.muted && (typeof document === 'undefined' || !document.hidden)) {
-          const sfxKey: SfxKey =
-            terrain === 'mud' || terrain === 'spore'
-              ? 'footstep_mud'
-              : terrain === 'bridge' || terrain === 'village' || terrain === 'gate'
-                ? 'footstep_wood'
-                : terrain === 'road' || terrain === 'poi'
-                  ? 'footstep_dirt'
+        if (this.unlocked && !this.state.muted) {
+          const key: SfxKey =
+            terrain === 'bridge' || terrain === 'village' || terrain === 'gate'
+              ? 'footstep_wood'
+              : terrain === 'road' || terrain === 'crater'
+                ? 'footstep_dirt'
+                : terrain === 'mud' || terrain === 'spore'
+                  ? 'footstep_mud'
                   : 'footstep_grass';
-          const pitch = 0.88 + Math.random() * 0.24;
-          const vol = 0.025 + Math.random() * 0.01;
-          this.playBuffer(sfxKey, vol, pitch, true);
+          const rateJitter = 0.94 + Math.random() * 0.12;
+          const vol = terrain === 'mud' ? 0.035 : terrain === 'village' ? 0.025 : 0.03;
+          this.playBuffer(key, vol, rateJitter, true);
         }
       }
     } else {
@@ -640,6 +714,9 @@ export class AudioManager {
 
   public destroy(): void {
     this.destroyed = true;
+    this.unsubs.forEach((fn) => fn());
+    this.unsubs = [];
+
     if (typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.onGesture);
       window.removeEventListener('keydown', this.onGesture);
@@ -647,25 +724,29 @@ export class AudioManager {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibility);
     }
-    this.unsubs.forEach((fn) => fn());
-    this.unsubs = [];
-    for (const s of this.ambientSources) {
+
+    for (const entry of this.ambLoops.values()) {
       try {
-        s.stop();
+        entry.source?.stop();
       } catch {
-        // Ignore already-stopped source
+        // Ignore already-stopped nodes
+      }
+      entry.source = null;
+      entry.gain = null;
+      entry.started = false;
+    }
+
+    for (const el of this.bgmEls.values()) {
+      try {
+        el.pause();
+      } catch {
+        // Ignore cleanup errors
       }
     }
-    this.ambientSources = [];
-    for (const el of this.bgmEls.values()) {
-      el.pause();
-      el.src = '';
-    }
     this.bgmEls.clear();
-    this.bgmGains.clear();
-    if (this.ctx) {
+
+    if (this.ctx && typeof this.ctx.close === 'function') {
       this.ctx.close().catch(() => {});
-      this.ctx = null;
     }
   }
 }

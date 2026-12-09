@@ -20,6 +20,8 @@ import {
   ASHENFORD_BOUNDS,
   GATE_POS,
   START_POS,
+  WAYSTATION_1_POS,
+  WAYSTATION_2_POS,
   WorldMap,
   zoneForWorldZ,
   type GatekeeperFlags,
@@ -408,7 +410,9 @@ export class WorldProofState {
       }
     }
 
-    const nearWs = Math.hypot(x - 520, z - 750) <= 9.5 || Math.hypot(x - 350, z - 430) <= 9.5;
+    const nearWs =
+      Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) <= 9.5 ||
+      Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) <= 9.5;
     if (nearWs) {
       for (const m of this.party) {
         m.stamina = Math.min(m.maxStamina, m.stamina + 35);

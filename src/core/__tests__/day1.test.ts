@@ -16,9 +16,11 @@ import {
   SKIRT_SIZE,
   START_POS,
   WATER_LEVEL,
+  WAYSTATION_1_POS,
   WEST_BRIDGE_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
+  WorldMap,
   Z2_BRIDGE_POS,
 } from '../WorldMap.ts';
 import { WorldProofState } from '../WorldProofState.ts';
@@ -181,9 +183,16 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     const state = new WorldProofState();
     let createMediaCalls = 0;
 
-    const makeGain = () => ({ gain: { value: 0 }, connect: vi.fn() });
+    const makeGain = () => ({ gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() }, connect: vi.fn() });
     const makeFilter = () => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() });
-    const makeSource = () => ({ buffer: null, loop: false, connect: vi.fn(), start: vi.fn(), stop: vi.fn() });
+    const makeSource = () => ({
+      buffer: null,
+      loop: false,
+      playbackRate: { value: 1 },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    });
 
     const mockCtx = {
       state: 'running',
@@ -195,6 +204,8 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       close: vi.fn().mockResolvedValue(undefined),
       createGain: vi.fn(makeGain),
       createBiquadFilter: vi.fn(makeFilter),
+      createStereoPanner: vi.fn(() => ({ pan: { value: 0 }, connect: vi.fn() })),
+      decodeAudioData: vi.fn(async () => ({ duration: 2 } as unknown as AudioBuffer)),
       createBuffer: vi.fn(() => ({ getChannelData: () => new Float32Array(44100) })),
       createBufferSource: vi.fn(makeSource),
       createOscillator: vi.fn(() => ({
@@ -238,6 +249,165 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     audio.update(0.1, 0.5, 'road', { isNight: false, inAshenford: false, riverDist: 99, fireDist: 99 });
     expect(audio.getActiveBgmKey()).toBe('bgm_explore_z1');
     expect(createMediaCalls).toBe(5);
+    audio.destroy();
+  });
+
+  it('computes smooth +/-4m bridge approach ramps and flush deck top in WorldMap.getWalkableHeight', () => {
+    const map = new WorldMap();
+    const wb = map.bridges.find((b) => b.id === 'west_bridge')!;
+    const z2b = map.bridges.find((b) => b.id === 'z2_bridge')!;
+
+    for (const b of [wb, z2b]) {
+      const centerY = map.getWalkableHeight(b.x, b.z);
+      expect(centerY).toBeCloseTo(1.06, 2);
+
+      // Walk along local bridge axis (yaw rotates +Z forward vector: (sin(yaw), cos(yaw)))
+      const fwdX = Math.sin(b.yaw);
+      const fwdZ = Math.cos(b.yaw);
+      const endY = map.getWalkableHeight(b.x + fwdX * b.halfLength, b.z + fwdZ * b.halfLength);
+      const midRampDist = b.halfLength + 2.0;
+      const midRampY = map.getWalkableHeight(b.x + fwdX * midRampDist, b.z + fwdZ * midRampDist);
+      const midRampGroundY = map.getHeight(b.x + fwdX * midRampDist, b.z + fwdZ * midRampDist);
+      const farDist = b.halfLength + 4.5;
+      const farX = b.x + fwdX * farDist;
+      const farZ = b.z + fwdZ * farDist;
+      expect(endY).toBeCloseTo(0.28, 2);
+      expect(midRampY).toBeGreaterThanOrEqual(Math.min(0.28, midRampGroundY) - 0.01);
+      expect(midRampY).toBeLessThanOrEqual(Math.max(0.28, midRampGroundY) + 0.01);
+      expect(Math.abs(midRampY - midRampGroundY)).toBeLessThanOrEqual(0.45);
+      expect(map.getWalkableHeight(farX, farZ)).toBeCloseTo(map.getHeight(farX, farZ), 4);
+    }
+
+    // Broken bridge should NOT lift the player onto a non-existent center span
+    const bb = map.bridges.find((b) => b.broken)!;
+    expect(map.getWalkableHeight(bb.x, bb.z)).toBeCloseTo(map.getHeight(bb.x, bb.z), 4);
+  });
+
+  it('idempotently starts .mp3 ambience loops once, mixes Day/Dusk/Night, campfire <13m & wolf one-shots', async () => {
+    const state = new WorldProofState();
+    const sources: Array<{ buffer: AudioBuffer | null; loop: boolean; startCount: number; playbackRate: { value: number } }> = [];
+    const panNodes: Array<{ pan: { value: number } }> = [];
+
+    const mockCtx = {
+      state: 'running',
+      sampleRate: 44100,
+      currentTime: 0,
+      destination: {},
+      resume: vi.fn().mockResolvedValue(undefined),
+      suspend: vi.fn().mockResolvedValue(undefined),
+      close: vi.fn().mockResolvedValue(undefined),
+      createGain: vi.fn(() => ({
+        gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+      })),
+      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() })),
+      createStereoPanner: vi.fn(() => {
+        const p = { pan: { value: 0 }, connect: vi.fn() };
+        panNodes.push(p);
+        return p;
+      }),
+      decodeAudioData: vi.fn(async () => ({ duration: 4 } as unknown as AudioBuffer)),
+      createBuffer: vi.fn(() => ({ getChannelData: () => new Float32Array(44100) })),
+      createBufferSource: vi.fn(() => {
+        const s = {
+          buffer: null as AudioBuffer | null,
+          loop: false,
+          playbackRate: { value: 1 },
+          connect: vi.fn(),
+          startCount: 0,
+          start: vi.fn(() => {
+            s.startCount++;
+          }),
+          stop: vi.fn(),
+        };
+        sources.push(s);
+        return s;
+      }),
+      createMediaElementSource: vi.fn(() => ({ connect: vi.fn() })),
+    };
+
+    const audio = new AudioManager(state, {
+      createContext: () => mockCtx as unknown as AudioContext,
+      createAudio: (src) =>
+        ({
+          src,
+          loop: false,
+          preload: 'auto',
+          volume: 1,
+          muted: false,
+          paused: true,
+          play: vi.fn().mockResolvedValue(undefined),
+          pause: vi.fn(),
+        }) as unknown as HTMLAudioElement,
+      fetchAudio: async () => new ArrayBuffer(16),
+    });
+
+    // Trigger unlock & allow async fetch + decodeAudioData microtasks to complete
+    audio.unlockFromUserGesture();
+    await new Promise((r) => setTimeout(r, 10));
+    // Re-unlock multiple times: must never start any loop twice
+    audio.unlockFromUserGesture();
+    audio.unlockFromUserGesture();
+
+    expect(audio.isAmbienceLoopStarted('amb_z1_day')).toBe(true);
+    expect(audio.isAmbienceLoopStarted('amb_campfire')).toBe(true);
+    expect(sources.every((s) => s.startCount <= 1)).toBe(true);
+    const loopSourcesAtStart = sources.length;
+    expect(loopSourcesAtStart).toBe(7);
+
+    // Zero dread must keep dreadFilter wide open (>= 18000 Hz)
+    state.partyX = START_POS.x;
+    state.partyZ = START_POS.z;
+    for (let i = 0; i < 30; i++) {
+      audio.update(0.1, 0, 'road', { isNight: false, timeHours: 10, inAshenford: false, riverDist: 99, fireDist: 99 });
+    }
+    expect(audio.getDreadFilterFrequency()).toBeGreaterThanOrEqual(18000);
+    expect(audio.getAmbienceGain('amb_z1_day')).toBeCloseTo(0.26, 1);
+    expect(audio.getAmbienceGain('amb_night_dread')).toBeLessThan(0.02);
+
+    // Night in Zone 2 drops amb_z2_mire playbackRate to 0.90 and raises amb_night_dread (~0.16)
+    state.partyZ = 450;
+    for (let i = 0; i < 40; i++) {
+      audio.update(0.1, 0, 'mud', { isNight: true, timeHours: 22.5, inAshenford: false, riverDist: 99, fireDist: 99 });
+    }
+    expect(audio.getAmbienceRate('amb_z2_mire')).toBeCloseTo(0.90, 2);
+    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.12);
+
+    // Night in Zone 3 near Boss Crater drops amb_z3_ash rate to 0.88 and escalates dread up to 0.32
+    state.partyX = BOSS_CRATER_POS.x;
+    state.partyZ = BOSS_CRATER_POS.z + 5;
+    for (let i = 0; i < 40; i++) {
+      audio.update(0.1, 0, 'crater', { isNight: true, timeHours: 23, inAshenford: false, riverDist: 99, fireDist: 99 });
+    }
+    expect(audio.getAmbienceRate('amb_z3_ash')).toBeCloseTo(0.88, 2);
+    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.28);
+
+    // Campfire audible within < 13m of WAYSTATION_1_POS
+    state.partyX = WAYSTATION_1_POS.x + 2;
+    state.partyZ = WAYSTATION_1_POS.z + 2;
+    for (let i = 0; i < 40; i++) {
+      audio.update(0.1, 0, 'forest', { isNight: false, timeHours: 14, inAshenford: false, riverDist: 99 });
+    }
+    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.14);
+
+    // Inside Ashenford (z >= 978) mutes all wilderness loops and fades in amb_ashenford
+    state.partyX = 400;
+    state.partyZ = 1014;
+    for (let i = 0; i < 30; i++) {
+      audio.update(0.1, 0, 'village', { isNight: false, timeHours: 14, inAshenford: true, riverDist: 99 });
+    }
+    expect(audio.getAmbienceGain('amb_z1_day')).toBe(0);
+    expect(audio.getAmbienceGain('amb_z1_night')).toBe(0);
+    expect(audio.getAmbienceGain('amb_ashenford')).toBeGreaterThan(0.15);
+
+    // Wolf howl triggers a non-looping StereoPannerNode one-shot
+    const fired = audio.triggerWolfHowl(0.45);
+    expect(fired).toBe(true);
+    expect(sources.length).toBe(loopSourcesAtStart + 1);
+    const wolfSrc = sources[sources.length - 1];
+    expect(wolfSrc.loop).toBe(false);
+    expect(panNodes[panNodes.length - 1]?.pan.value).toBeCloseTo(0.45, 2);
+
     audio.destroy();
   });
 });

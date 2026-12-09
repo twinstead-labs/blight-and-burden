@@ -8,6 +8,7 @@ import {
   GATE_POS,
   START_POS,
   WAYSTATION_1_POS,
+  WAYSTATION_2_POS,
   WEST_BRIDGE_POS,
   WorldMap,
   Z2_BRIDGE_POS,
@@ -92,7 +93,7 @@ describe('Gate 3.0D 800x1120m Canon Blueprint Pathfinder & Pinch-Free Diagonal B
     const z2Res = findWorldPath(
       map,
       { x: 540, z: 520 },
-      { x: 350, z: 430 },
+      WAYSTATION_2_POS,
       'cart',
       ['vanguard'],
       { z1: true, z2: false }
@@ -103,6 +104,10 @@ describe('Gate 3.0D 800x1120m Canon Blueprint Pathfinder & Pinch-Free Diagonal B
       ...pts2.map((p) => Math.hypot(p.x - Z2_BRIDGE_POS.x, p.z - Z2_BRIDGE_POS.z))
     );
     expect(minDistZ2Bridge).toBeLessThanOrEqual(16);
+
+    // Off-road Waystation 1 & 2 palisade sanctuaries remain cleanly reachable via their South openings
+    expect(map.isSolidAt(WAYSTATION_1_POS.x, WAYSTATION_1_POS.z, 0.4, { z1: false, z2: false })).toBe(false);
+    expect(map.isSolidAt(WAYSTATION_2_POS.x, WAYSTATION_2_POS.z, 0.4, { z1: true, z2: false })).toBe(false);
   });
 
   it('confirms Sunken Alchemy Outpost (450, 555) is dry walkable ground & reachable from Z2 road', () => {

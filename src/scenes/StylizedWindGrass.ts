@@ -65,7 +65,7 @@ function buildClumpGeometry(height: number, blades: number, rootHex: string, tip
 
 export interface StylizedWindGrassOptions {
   heightFn: (x: number, z: number) => number;
-  acceptFn: (x: number, z: number) => { ok: boolean; tintHex?: number };
+  acceptFn: (x: number, z: number) => { ok: boolean; tintHex?: number; scaleMult?: number };
   fogUniforms: FogUniforms;
   radius?: number;
   cellSize?: number;
@@ -85,7 +85,7 @@ interface GrassLayerRuntime {
  */
 export class StylizedWindGrass extends THREE.Group {
   private readonly heightFn: (x: number, z: number) => number;
-  private readonly acceptFn: (x: number, z: number) => { ok: boolean; tintHex?: number };
+  private readonly acceptFn: (x: number, z: number) => { ok: boolean; tintHex?: number; scaleMult?: number };
   private readonly radius: number;
   private readonly cellSize: number;
 
@@ -118,8 +118,8 @@ export class StylizedWindGrass extends THREE.Group {
     this.uOuterRadius.value = this.radius;
 
     const specs = [
-      { height: 0.56, blades: 4, root: '#384522', tip: '#8db04e', perCell: 12 },
-      { height: 0.90, blades: 3, root: '#384522', tip: '#a6ba58', perCell: 4 },
+      { height: 0.56, blades: 4, root: '#384522', tip: '#8db04e', perCell: 26 },
+      { height: 0.90, blades: 3, root: '#384522', tip: '#a6ba58', perCell: 8 },
     ];
 
     specs.forEach((spec, k) => {
@@ -225,7 +225,7 @@ export class StylizedWindGrass extends THREE.Group {
             const wy = this.heightFn(wx, wz);
             this._pos.set(wx, wy - 0.05, wz);
             this._quat.setFromAxisAngle(this._up, f3 * Math.PI * 2);
-            const sc = 0.78 + f3 * 0.44;
+            const sc = (0.78 + f3 * 0.44) * (verdict.scaleMult ?? 1.0);
             this._scale.set(sc, sc * (0.86 + f2 * 0.28), sc);
             this._mat.compose(this._pos, this._quat, this._scale);
             layer.mesh.setMatrixAt(writeIdx, this._mat);
