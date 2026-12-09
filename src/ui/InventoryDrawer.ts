@@ -306,6 +306,9 @@ export class InventoryDrawer {
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
       EventBus.on('inventory:toggle', () => this.toggle()),
+      EventBus.on('combat:start', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
       EventBus.on('inventory:changed', () => {
         if (this.isOpen) this.render();
       }),

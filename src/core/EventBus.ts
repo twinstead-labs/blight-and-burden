@@ -1,5 +1,7 @@
 import type { TerrainType } from '../data/terrain.ts';
+import type { CombatEngine, CombatResult } from './CombatEngine.ts';
 import type { WorldPathResult } from './Pathfinder.ts';
+import type { ZoneId } from './WorldMap.ts';
 
 export interface WorldHoverPayload {
   worldX: number;
@@ -41,6 +43,15 @@ export interface ToastPayload {
   tone?: 'info' | 'amber' | 'blight';
 }
 
+export interface CombatController {
+  selectSkill: (idx: 0 | 1 | 2 | null) => void;
+  selectAlly: (unitId: string) => void;
+  triggerEndTurn: () => void;
+  triggerDropBait: () => void;
+  triggerUseSupply: (itemId: 'field_bandage' | 'blight_antidote' | 'waterskin', targetAllyId?: string) => void;
+  finalizeResult: (recoveryAction?: 'respawn' | 'load') => void;
+}
+
 export interface EventMap {
   'state:changed': undefined;
   'world:hover': WorldHoverPayload;
@@ -62,6 +73,18 @@ export interface EventMap {
   'save:load': undefined;
   'save:new': undefined;
   'save:indicator': string;
+  'combat:start': { engine: CombatEngine; controller: CombatController };
+  'combat:ui-sync': undefined;
+  'combat:ended': { result: CombatResult; recoveryAction?: 'respawn' | 'load' };
+  'combat:sfx': 'hit' | 'crit' | 'heal' | 'roar' | 'bait';
+  'combat:scout-warning': {
+    gatekeeperId: 'z1' | 'z2';
+    bossName: string;
+    recommendedLevel: number;
+    partyAvgLevel: number;
+    zone: ZoneId;
+  };
+  'combat:scout-decision': { engage: boolean; gatekeeperId: 'z1' | 'z2' };
 }
 
 type Listener<T> = (payload: T) => void;

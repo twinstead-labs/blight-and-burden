@@ -1,5 +1,6 @@
 import { EventBus, type FacilityBadgeScreenItem, type FpsPayload, type LoadingProgressPayload, type ToastPayload, type WorldHoverPayload } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
+import { getXpToNextLevel } from '../data/combatData.ts';
 
 const SUN_SVG =
   '<svg class="clock-ico sun" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
@@ -20,7 +21,7 @@ const ICON_TRANSPORT =
   '<svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 12.5h11l1.8-4.5H5.2L3 12.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="6.2" cy="15.2" r="1.8" stroke="currentColor" stroke-width="1.4"/><circle cx="13.2" cy="15.2" r="1.8" stroke="currentColor" stroke-width="1.4"/></svg>';
 
 const ICON_GEAR =
-  '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="2.7" stroke="currentColor" stroke-width="1.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="10" r="5.3" stroke="currentColor" stroke-width="1.1" stroke-dasharray="2.4 2.2"/></svg>';
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
 
 export class HudOverlay {
   private readonly root: HTMLElement;
@@ -36,6 +37,8 @@ export class HudOverlay {
   private vpEl!: HTMLElement;
   private fpsEl!: HTMLElement;
   private loadingEl!: HTMLElement;
+  private topBandEl!: HTMLElement;
+  private bottomBandEl!: HTMLElement;
   private facilityLayerEl!: HTMLElement;
   private facilityBadgeEls = new Map<string, HTMLElement>();
 
@@ -56,6 +59,11 @@ export class HudOverlay {
   private pauseVolumeInput!: HTMLInputElement;
   private pauseVolumeValEl!: HTMLElement;
   private pauseGfxBtn!: HTMLButtonElement;
+  private scoutBackdropEl!: HTMLElement;
+  private scoutTitleEl!: HTMLElement;
+  private scoutBodyEl!: HTMLElement;
+  private pendingScoutGatekeeper: 'z1' | 'z2' | null = null;
+  private inCombat = false;
   private saveNewArmed = false;
   private savedChipTimer?: number;
   private toastEl!: HTMLElement;
@@ -67,6 +75,7 @@ export class HudOverlay {
     hp: HTMLElement;
     sust: HTMLElement;
     stam: HTMLElement;
+    xp: HTMLElement;
     miniHp: HTMLElement;
     miniStam: HTMLElement;
     lvl: HTMLElement;
@@ -155,32 +164,44 @@ export class HudOverlay {
 
           <div class="pause-actions-col">
             <button type="button" class="pause-btn primary" id="btn-pause-resume">Resume Expedition</button>
-            <div class="pause-save-row">
-              <button type="button" class="pause-btn" id="btn-pause-save">Save Game</button>
-              <span class="pause-save-status" id="pause-save-status"></span>
-            </div>
+            <button type="button" class="pause-btn" id="btn-pause-save">Save Game</button>
             <button type="button" class="pause-btn" id="btn-pause-load">Load Save</button>
             <button type="button" class="pause-btn danger" id="btn-pause-new">New Expedition</button>
+            <span class="pause-save-status" id="pause-save-status"></span>
           </div>
 
           <div class="pause-settings-box">
-            <div class="pause-setting-row">
-              <span class="pause-setting-lbl">Audio</span>
-              <div class="pause-setting-ctrl">
+            <div class="pause-audio-group">
+              <div class="pause-setting-row">
+                <span class="pause-setting-lbl">Audio</span>
                 <button type="button" class="pause-toggle-btn" id="btn-pause-mute">On</button>
+              </div>
+              <div class="pause-vol-row">
                 <input type="range" class="pause-vol-slider" id="input-pause-volume" min="0" max="100" step="5" value="100" aria-label="Master Volume" />
                 <span class="pause-vol-val" id="pause-volume-val">100%</span>
               </div>
             </div>
             <div class="pause-setting-row">
               <span class="pause-setting-lbl">Graphic</span>
-              <div class="pause-setting-ctrl">
-                <button type="button" class="pause-toggle-btn" id="btn-pause-gfx">High</button>
-              </div>
+              <button type="button" class="pause-toggle-btn" id="btn-pause-gfx">High</button>
             </div>
           </div>
 
-          <div class="pause-controls-footer">Q/E or RMB: Orbit · Z: Reset Camera · I/C/M/T: Menus · Esc: Pause</div>
+          <div class="pause-controls-footer">
+            <div>Q/E or RMB: Orbit · Z: Reset Camera</div>
+            <div>I/C/M/T: Menus · Esc: Pause</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scout-warning-backdrop hidden" id="scout-warning-backdrop" role="presentation">
+        <div class="scout-warning-modal" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
+          <h2 class="scout-warning-title" id="scout-warning-title">Gatekeeper Sighted</h2>
+          <p class="scout-warning-body" id="scout-warning-body"></p>
+          <div class="scout-warning-actions">
+            <button type="button" class="pause-btn primary" id="btn-scout-engage">Engage Boss</button>
+            <button type="button" class="pause-btn" id="btn-scout-fallback">Fall Back</button>
+          </div>
         </div>
       </div>
 
@@ -197,6 +218,8 @@ export class HudOverlay {
     this.vpEl = this.root.querySelector('#hud-vp')!;
     this.fpsEl = this.root.querySelector('#hud-fps')!;
     this.loadingEl = this.root.querySelector('#hud-loading')!;
+    this.topBandEl = this.root.querySelector('.hud-top-band')!;
+    this.bottomBandEl = this.root.querySelector('.hud-bottom-band')!;
     this.facilityLayerEl = this.root.querySelector('#facility-badges-layer')!;
 
     this.drawerEl = this.root.querySelector('#hud-companions')!;
@@ -214,6 +237,9 @@ export class HudOverlay {
     this.pauseVolumeInput = this.root.querySelector('#input-pause-volume')!;
     this.pauseVolumeValEl = this.root.querySelector('#pause-volume-val')!;
     this.pauseGfxBtn = this.root.querySelector('#btn-pause-gfx')!;
+    this.scoutBackdropEl = this.root.querySelector('#scout-warning-backdrop')!;
+    this.scoutTitleEl = this.root.querySelector('#scout-warning-title')!;
+    this.scoutBodyEl = this.root.querySelector('#scout-warning-body')!;
     this.toastEl = this.root.querySelector('#hud-toast')!;
     this.hoverBadgeEl = this.root.querySelector('#tile-hover-badge')!;
 
@@ -245,6 +271,7 @@ export class HudOverlay {
           <div class="bar-row"><span class="bar-lbl">HP</span><div class="bar-track"><div class="bar-fill hp"></div></div></div>
           <div class="bar-row"><span class="bar-lbl">SU</span><div class="bar-track"><div class="bar-fill sust"></div></div></div>
           <div class="bar-row"><span class="bar-lbl">ST</span><div class="bar-track"><div class="bar-fill stam"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">XP</span><div class="bar-track"><div class="bar-fill xp"></div></div></div>
         </div>
       `;
       this.partyListEl.appendChild(row);
@@ -252,6 +279,7 @@ export class HudOverlay {
         hp: row.querySelector('.bar-fill.hp')!,
         sust: row.querySelector('.bar-fill.sust')!,
         stam: row.querySelector('.bar-fill.stam')!,
+        xp: row.querySelector('.bar-fill.xp')!,
         miniHp: mini.querySelector('.mini-fill.hp')!,
         miniStam: mini.querySelector('.mini-fill.stam')!,
         lvl: row.querySelector('.crew-lvl')!,
@@ -337,6 +365,26 @@ export class HudOverlay {
         if (msg) this.showToast({ text: msg, tone: 'info' });
       });
     });
+
+    for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'contextmenu']) {
+      this.scoutBackdropEl.addEventListener(ev, (e) => e.stopPropagation());
+    }
+
+    this.root.querySelector('#btn-scout-engage')?.addEventListener('click', () => {
+      const gk = this.pendingScoutGatekeeper;
+      this.pendingScoutGatekeeper = null;
+      this.scoutBackdropEl.classList.add('hidden');
+      this.state.setModalOpen(false);
+      if (gk) EventBus.emit('combat:scout-decision', { engage: true, gatekeeperId: gk });
+    });
+
+    this.root.querySelector('#btn-scout-fallback')?.addEventListener('click', () => {
+      const gk = this.pendingScoutGatekeeper;
+      this.pendingScoutGatekeeper = null;
+      this.scoutBackdropEl.classList.add('hidden');
+      this.state.setModalOpen(false);
+      if (gk) EventBus.emit('combat:scout-decision', { engage: false, gatekeeperId: gk });
+    });
   }
 
   private setPauseModalOpen(open: boolean): void {
@@ -369,6 +417,7 @@ export class HudOverlay {
 
   private bindEvents(): void {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (this.inCombat) return;
       const k = e.key.toLowerCase();
       if (k === 'escape') {
         e.preventDefault();
@@ -413,7 +462,31 @@ export class HudOverlay {
       EventBus.on('perf:fps', (fps) => this.updateFps(fps)),
       EventBus.on('loading:progress', (p) => this.updateLoading(p)),
       EventBus.on('village:badges', (badges) => this.updateFacilityBadges(badges)),
-      EventBus.on('toast:show', (toast) => this.showToast(toast))
+      EventBus.on('toast:show', (toast) => this.showToast(toast)),
+      EventBus.on('combat:start', () => {
+        this.inCombat = true;
+        if (this.state.isModalOpen) this.setPauseModalOpen(false);
+        this.scoutBackdropEl.classList.add('hidden');
+        this.hideHoverBadge();
+        this.topBandEl.classList.add('hidden');
+        this.bottomBandEl.classList.add('hidden');
+        this.facilityLayerEl.classList.add('hidden');
+      }),
+      EventBus.on('combat:ended', () => {
+        this.inCombat = false;
+        this.topBandEl.classList.remove('hidden');
+        this.bottomBandEl.classList.remove('hidden');
+        this.facilityLayerEl.classList.remove('hidden');
+        this.sync();
+      }),
+      EventBus.on('combat:scout-warning', (payload) => {
+        this.pendingScoutGatekeeper = payload.gatekeeperId;
+        this.scoutTitleEl.textContent = `Gatekeeper Ahead: ${payload.bossName}`;
+        this.scoutBodyEl.textContent = `Scout report: ${payload.bossName} seals the Zone ${payload.zone} pass. Recommended Crew Level: Lv.${payload.recommendedLevel} (Current Avg: Lv.${payload.partyAvgLevel.toFixed(1)}). Defeating this Gatekeeper reduces Village Blight Creep by 12% and unseals the road north.`;
+        this.scoutBackdropEl.classList.remove('hidden');
+        this.hideHoverBadge();
+        this.state.setModalOpen(true);
+      })
     );
   }
 
@@ -501,6 +574,9 @@ export class HudOverlay {
       els.hp.style.width = hpPct;
       els.sust.style.width = `${Math.round((m.sustenance / m.maxSustenance) * 100)}%`;
       els.stam.style.width = stamPct;
+      const reqXp = getXpToNextLevel(m.level);
+      const xpPct = reqXp > 0 ? Math.min(100, Math.round((m.xp / reqXp) * 100)) : 100;
+      els.xp.style.width = `${xpPct}%`;
       els.miniHp.style.width = hpPct;
       els.miniStam.style.width = stamPct;
       const lvlText = `Lv.${m.level}`;

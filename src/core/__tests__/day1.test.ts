@@ -152,11 +152,22 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(map.getHeight(wb.x, wb.z)).toBeLessThan(WATER_LEVEL);
     expect(map.getWalkHeight(wb.x, wb.z)).toBeGreaterThan(0.2);
 
-    // POIs & Entities
+    // POIs & Bosses / Spawner
     expect(map.pois.length).toBe(4);
-    expect(map.patrols.length).toBe(27);
-    expect(map.nightStalkers.length).toBe(3);
+    expect(map.patrols.length).toBe(3); // Gatekeeper 1, Gatekeeper 2, Boss Crater
     expect(map.wildlife.length).toBe(8);
+
+    const stateCheck = new WorldProofState();
+    expect(stateCheck.spawner.activePatrols.length).toBe(17); // 5 Z1 + 6 Z2 + 6 Z3
+
+    // Daily rollover adds +4.5% Blight Creep
+    stateCheck.partyX = START_POS.x;
+    stateCheck.partyZ = START_POS.z;
+    stateCheck.time.timeHours = 23.95;
+    const prevCreep = stateCheck.blightCreep;
+    stateCheck.updateTime(10, true);
+    expect(stateCheck.day).toBe(2);
+    expect(stateCheck.blightCreep).toBeCloseTo(prevCreep + 4.5, 2);
   });
 
   it('runs March-Driven 8-min clock pausing when stationary or inside Ashenford', () => {

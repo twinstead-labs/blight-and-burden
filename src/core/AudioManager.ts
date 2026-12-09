@@ -164,7 +164,8 @@ export class AudioManager {
       EventBus.on('audio:mute-changed', (muted) => this.applyMuteState(muted)),
       EventBus.on('audio:volume-changed', (vol) => this.applyMasterVolume(vol)),
       EventBus.on('game:paused', (paused) => this.setPaused(paused)),
-      EventBus.on('toast:show', () => this.playUiClick())
+      EventBus.on('toast:show', () => this.playUiClick()),
+      EventBus.on('combat:sfx', (kind) => this.playCombatSfx(kind))
     );
   }
 
@@ -516,6 +517,37 @@ export class AudioManager {
     this.playBuffer('ui_click', 0.24, 1.0, false);
   }
 
+  public playCombatSfx(kind: 'hit' | 'crit' | 'heal' | 'roar' | 'bait'): void {
+    if (this.destroyed || !this.unlocked || this.state.muted || this.paused) return;
+    if (!this.ctx || this.ctx.state !== 'running' || typeof this.ctx.createOscillator !== 'function') return;
+    const t0 = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    if (kind === 'heal') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(420, t0);
+      osc.frequency.exponentialRampToValueAtTime(640, t0 + 0.18);
+      gain.gain.setValueAtTime(0.08, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+    } else if (kind === 'crit' || kind === 'roar') {
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(kind === 'roar' ? 110 : 185, t0);
+      osc.frequency.exponentialRampToValueAtTime(52, t0 + 0.22);
+      gain.gain.setValueAtTime(0.12, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
+    } else {
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(kind === 'bait' ? 280 : 160, t0);
+      osc.frequency.exponentialRampToValueAtTime(75, t0 + 0.12);
+      gain.gain.setValueAtTime(0.08, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.13);
+    }
+    osc.connect(gain);
+    gain.connect(this.sfxBusGain ?? this.ctx.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.25);
+  }
+
   private playBuffer(key: SfxKey, volume: number, rate: number, softLowpass: boolean): void {
     const buf = this.sfxBuffers.get(key);
     if (!buf || !this.ctx || this.ctx.state !== 'running') return;
@@ -659,9 +691,9 @@ export class AudioManager {
       entry.targetRate = playbackRate;
     };
 
-    if (inTownOrGate) {
+    if (this.inBattleMode || inTownOrGate) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', 0.22, 1.0);
+      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.22 : 0, 1.0);
     } else {
       setTarget('amb_ashenford', 0, 1.0);
       setTarget('amb_z1_day', zone === 1 ? 0.26 * (1 - nightBlend) : 0, 1.0);
@@ -674,7 +706,7 @@ export class AudioManager {
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
-    const linFire = fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
+    const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
     setTarget('amb_campfire', linFire * linFire * 0.24, 1.0);
 
     // Smooth crossfade (0.4s mute in town -> rate >= 7.5/s; ~1.2s ambient crossfade -> rate ~2.5/s)

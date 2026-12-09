@@ -1,6 +1,7 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import type { TransportTier } from '../data/terrain.ts';
 import type { SerializedGridInventory } from './GridInventory.ts';
+import type { ActivePatrolRecord } from './MonsterSpawner.ts';
 import type { GatekeeperFlags } from './WorldMap.ts';
 
 export const SAVE_STORAGE_KEY = 'blight_burden_save_v1';
@@ -10,6 +11,7 @@ export interface SavedCrewMember {
   id: SpecialistId;
   name: string;
   level: number;
+  xp?: number;
   hp: number;
   maxHp: number;
   stamina: number;
@@ -50,6 +52,8 @@ export interface SavePayloadV1 {
   visitedWaystations: string[];
   gatekeepersDefeated: GatekeeperFlags;
   telemetry: CampaignTelemetry;
+  activePatrols?: ActivePatrolRecord[];
+  defeatedPatrolIds?: string[];
 }
 
 export interface StorageLike {

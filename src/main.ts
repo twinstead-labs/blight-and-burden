@@ -8,6 +8,7 @@ import { EventBus } from './core/EventBus.ts';
 import { clearStorage, hasSavedGame, loadFromStorage, saveToStorage } from './core/SaveManager.ts';
 import { WorldProofState } from './core/WorldProofState.ts';
 import { createDioramaGame } from './game.ts';
+import { CombatHud } from './ui/CombatHud.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InventoryDrawer } from './ui/InventoryDrawer.ts';
 
@@ -22,6 +23,7 @@ const state = new WorldProofState();
 const scene = createDioramaGame(gameRoot, state);
 new HudOverlay(hudRoot, state);
 new InventoryDrawer(hudRoot, state);
+new CombatHud(hudRoot, state);
 
 const saved = loadFromStorage();
 if (saved) {

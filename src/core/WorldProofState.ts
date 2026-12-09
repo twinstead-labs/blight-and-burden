@@ -12,8 +12,11 @@ import {
   type TerrainType,
   type TransportTier,
 } from '../data/terrain.ts';
+import { applyCrewXpToState, getCrewCombatStats } from '../data/combatData.ts';
+import type { CombatResult } from './CombatEngine.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import { GridInventory } from './GridInventory.ts';
+import { MonsterSpawner } from './MonsterSpawner.ts';
 import type { CampaignTelemetry, SavePayloadV1 } from './SaveManager.ts';
 import { TimeSystem } from './TimeSystem.ts';
 import {
@@ -38,6 +41,7 @@ export interface CrewMember {
   portraitPath: string;
   spriteKey: string;
   level: number;
+  xp: number;
   hp: number;
   maxHp: number;
   sustenance: number;
@@ -124,6 +128,7 @@ function writePersistedMasterVolume(vol: number): void {
 
 export class WorldProofState {
   public readonly map: WorldMap;
+  public readonly spawner: MonsterSpawner;
   public readonly time = new TimeSystem();
   public partyX: number = START_POS.x;
   public partyZ: number = START_POS.z;
@@ -156,7 +161,7 @@ export class WorldProofState {
     dilemmasResolved: 0,
   };
 
-  private stamDebt = 0;
+  private stamDebtPerMember: number[] = [0, 0, 0, 0];
   private sustDebt = 0;
   private wheelDebt = 0;
   private sporeDistAccum = 0;
@@ -165,6 +170,7 @@ export class WorldProofState {
   constructor(seed = 20261206) {
     this.party = STARTER_PARTY_IDS.map((id) => {
       const bp = SPECIALISTS[id];
+      const baseCombatHp = getCrewCombatStats(id, 1).maxHp;
       return {
         id,
         name: bp.primaryName,
@@ -173,8 +179,9 @@ export class WorldProofState {
         portraitPath: bp.portraitPath,
         spriteKey: bp.spriteKey,
         level: 1,
-        hp: bp.baseStats.hp,
-        maxHp: bp.baseStats.hp,
+        xp: 0,
+        hp: baseCombatHp,
+        maxHp: baseCombatHp,
         sustenance: 100,
         maxSustenance: 100,
         stamina: 100,
@@ -187,6 +194,8 @@ export class WorldProofState {
     this.inventory.populateStarterLoadout();
     this.provisions = this.inventory.getProvisionCount();
     this.map = new WorldMap(seed);
+    this.spawner = new MonsterSpawner(this.map, seed + 17);
+    this.spawner.spawnInitialPatrols(this.partyX, this.partyZ);
   }
 
   public isOverencumbered(): boolean {
@@ -244,14 +253,32 @@ export class WorldProofState {
     const paused = !partyIsMoving || this.isModalOpen || this.isInsideAshenford();
     const res = this.time.update(dt, paused);
     this.day = this.time.day;
+    if (res.dayChanged) {
+      this.blightCreep = Math.min(100, Number((this.blightCreep + 4.5).toFixed(1)));
+      EventBus.emit('toast:show', {
+        text: `Dawn of Day ${this.day} — Blight Creep rises (+4.5% → ${this.blightCreep}%).`,
+        tone: 'blight',
+      });
+    }
+    if (res.crossedDawn) {
+      this.spawner.refillAtDawn(this.partyX, this.partyZ);
+    }
+    if (res.crossedNight) {
+      this.spawner.spawnNightStalkers(this.partyX, this.partyZ);
+    }
     if (res.dayChanged || res.phaseChanged || res.minuteChanged) {
       EventBus.emit('state:changed', undefined);
     }
   }
 
   public cycleTimeDebug(): void {
-    this.time.cycleDebugPhase();
+    const phase = this.time.cycleDebugPhase();
     this.day = this.time.day;
+    if (this.time.isNight()) {
+      this.spawner.spawnNightStalkers(this.partyX, this.partyZ);
+    } else if (phase === 'morning') {
+      this.spawner.refillAtDawn(this.partyX, this.partyZ);
+    }
     const label = `${this.time.getFormattedTime()} · ${this.time.getPhaseLabel()}`;
     EventBus.emit('toast:show', {
       text: `[Dev] Time jumped to Day ${this.day} · ${label}`,
@@ -280,16 +307,21 @@ export class WorldProofState {
     if (!this.isInsideAshenford(newX, newZ) && terrain !== 'gate' && terrain !== 'waystation') {
       const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
       const stamSprintFactor = (isSprinting ? SPRINT_STAM_MULT : 1.0) * (this.isOverencumbered() ? 1.25 : 1.0);
-      this.stamDebt += ((rate.stamPer20M * stamSprintFactor) * dist) / COST_UNIT_M;
+      const baseStamDelta = ((rate.stamPer20M * stamSprintFactor) * dist) / COST_UNIT_M;
       this.sustDebt += (rate.sustPer20M * dist) / COST_UNIT_M;
       if (rate.wheelPer20M < 0) {
         this.wheelDebt += (Math.abs(rate.wheelPer20M) * dist) / COST_UNIT_M;
       }
 
-      if (this.stamDebt >= 1) {
-        const drop = Math.floor(this.stamDebt);
-        this.stamDebt -= drop;
-        for (const m of this.party) m.stamina = Math.max(0, m.stamina - drop);
+      for (let idx = 0; idx < this.party.length; idx++) {
+        const m = this.party[idx];
+        const personalMult = getCrewCombatStats(m.id, m.level).personalStamMult;
+        this.stamDebtPerMember[idx] = (this.stamDebtPerMember[idx] ?? 0) + baseStamDelta * personalMult;
+        if (this.stamDebtPerMember[idx] >= 1) {
+          const drop = Math.floor(this.stamDebtPerMember[idx]);
+          this.stamDebtPerMember[idx] -= drop;
+          m.stamina = Math.max(0, m.stamina - drop);
+        }
       }
       if (this.sustDebt >= 1) {
         const drop = Math.floor(this.sustDebt);
@@ -428,9 +460,14 @@ export class WorldProofState {
           lootDesc = '+20s, 2× War Salvage, Cartwright Kit';
         }
 
+        const poiXp = poi.zone === 3 ? 40 : poi.zone === 2 ? 32 : 25;
+        for (const m of this.party) {
+          applyCrewXpToState(m, m.hp > 0 ? poiXp : Math.round(poiXp * 0.5));
+        }
+
         const ovNote = totalOverflow > 0 ? ' (Overflow!)' : '';
         this.syncInventoryChanges();
-        EventBus.emit('toast:show', { text: `Scavenged ${poi.name}: ${lootDesc}${ovNote}`, tone: 'amber' });
+        EventBus.emit('toast:show', { text: `Scavenged ${poi.name}: ${lootDesc}, +${poiXp} XP${ovNote}`, tone: 'amber' });
         EventBus.emit('save:request', `Looted ${poi.name}`);
         return true;
       }
@@ -481,6 +518,7 @@ export class WorldProofState {
   }
 
   public buildSavePayload(fogRevealed: string): SavePayloadV1 {
+    const spawnerData = this.spawner.serialize();
     return {
       version: 1,
       savedAt: new Date().toISOString(),
@@ -501,6 +539,7 @@ export class WorldProofState {
         id: m.id,
         name: m.name,
         level: m.level,
+        xp: m.xp,
         hp: m.hp,
         maxHp: m.maxHp,
         stamina: m.stamina,
@@ -516,6 +555,8 @@ export class WorldProofState {
       visitedWaystations: [...this.visitedWaystations],
       gatekeepersDefeated: { ...this.gatekeepersDefeated },
       telemetry: { ...this.telemetry },
+      activePatrols: spawnerData.activePatrols,
+      defeatedPatrolIds: spawnerData.defeatedSlotKeys,
     };
   }
 
@@ -538,9 +579,11 @@ export class WorldProofState {
     for (let i = 0; i < this.party.length && i < save.party.length; i++) {
       const dst = this.party[i];
       const src = save.party[i];
-      dst.level = src.level;
-      dst.hp = src.hp;
-      dst.maxHp = src.maxHp;
+      dst.level = Math.max(1, src.level ?? 1);
+      dst.xp = Math.max(0, src.xp ?? 0);
+      const expectedMaxHp = getCrewCombatStats(dst.id, dst.level).maxHp;
+      dst.maxHp = Math.max(expectedMaxHp, src.maxHp ?? expectedMaxHp);
+      dst.hp = Math.min(dst.maxHp, src.hp);
       dst.stamina = src.stamina;
       dst.maxStamina = src.maxStamina;
       dst.sustenance = src.sustenance;
@@ -568,10 +611,61 @@ export class WorldProofState {
       cache.looted = this.lootedSalvageIds.has(cache.id);
     }
 
-    this.stamDebt = 0;
+    this.spawner.restoreFromSave(save.activePatrols, save.defeatedPatrolIds, this.partyX, this.partyZ);
+
+    this.stamDebtPerMember = this.party.map(() => 0);
     this.sustDebt = 0;
     this.wheelDebt = 0;
     this.lastHudBroadcastDist = this.totalDistanceM;
+    this.syncInventoryChanges();
+  }
+
+  public applyCombatResult(result: CombatResult): void {
+    this.valorPoints = Math.max(0, Math.min(this.maxValorPoints, result.vpRemaining));
+    this.wheelIntegrity = Math.max(0, Math.min(100, this.wheelIntegrity + result.wheelDelta));
+    this.muleCalmness = Math.max(0, Math.min(100, this.muleCalmness + result.calmDelta));
+
+    for (const co of result.crewOutcomes) {
+      const m = this.party.find((p) => p.id === co.id);
+      if (!m) continue;
+      if (co.xpAdded > 0) {
+        applyCrewXpToState(m, co.xpAdded);
+      }
+      m.hp = Math.max(0, Math.min(m.maxHp, co.hp));
+      m.blighted = co.blighted;
+    }
+
+    if (result.outcome === 'victory') {
+      this.silver += result.silverReward;
+      this.telemetry.monstersSlain += result.enemiesSlain;
+      for (const loot of result.lootItems) {
+        this.inventory.addItem(loot.itemId, loot.qty);
+      }
+      if (result.gatekeeperId === 'z1') {
+        this.gatekeepersDefeated.z1 = true;
+      } else if (result.gatekeeperId === 'z2') {
+        this.gatekeepersDefeated.z2 = true;
+      }
+      if (result.creepDelta !== 0) {
+        this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + result.creepDelta).toFixed(1))));
+      }
+      if (result.patrolId) {
+        this.spawner.markDefeated(result.patrolId);
+      }
+    }
+
+    this.syncInventoryChanges();
+  }
+
+  public recoverPartyAtAshenfordGate(): void {
+    this.partyX = START_POS.x;
+    this.partyZ = START_POS.z;
+    for (const m of this.party) {
+      m.hp = Math.max(1, Math.round(m.maxHp * 0.4));
+      m.stamina = m.maxStamina;
+      m.blighted = false;
+    }
+    this.valorPoints = this.maxValorPoints;
     this.syncInventoryChanges();
   }
 

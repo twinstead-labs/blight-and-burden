@@ -560,6 +560,10 @@ export class WorldMap {
     return Math.sqrt(bestSq);
   }
 
+  public getDistanceToRoadM(x: number, z: number): number {
+    return this.minDistToSmoothRoads(x, z);
+  }
+
   public getRoadShoulderBlend(x: number, z: number): number {
     if (x < 4 || x > WORLD_WIDTH - 4 || z < 4 || z > WORLD_DEPTH - 4) return 0;
     const d = this.minDistToSmoothRoads(x, z);
@@ -1384,43 +1388,16 @@ export class WorldMap {
   }
 
   private buildEntities(): void {
+    // Fixed Bosses / Gatekeepers only; non-boss squads & Night Stalkers are managed by MonsterSpawner
     const raw: Array<Omit<MonsterSpawnDef, 'zone'>> = [
-      // Zone 1: 8 Tier 1 Mixed Packs
-      { id: 'pat_z1_1', name: 'Risen Deserter Squad', displayLabel: 'Risen Deserter Squad · Tier 1', tier: 1, kind: 'romero', escortKind: 'zombiegirl', isBoss: false, homeX: 465, homeZ: 938, patrolRadius: 7, speed: 2.2 },
-      { id: 'pat_z1_2', name: 'Blighted Thrall Pack', displayLabel: 'Blighted Thrall Pack · Tier 1', tier: 1, kind: 'zombiegirl', escortKind: 'romero', isBoss: false, homeX: 255, homeZ: 884, patrolRadius: 8, speed: 2.2 },
-      { id: 'pat_z1_3', name: 'Spore-Wolf Pack', displayLabel: 'Spore-Wolf Pack · Tier 1', tier: 1, kind: 'wolf', isBoss: false, homeX: 168, homeZ: 748, patrolRadius: 8, speed: 2.8 },
-      { id: 'pat_z1_4', name: 'Spore-Wolf Pack', displayLabel: 'Spore-Wolf Pack · Tier 1', tier: 1, kind: 'wolf', isBoss: false, homeX: 345, homeZ: 765, patrolRadius: 9, speed: 2.8 },
-      { id: 'pat_z1_5', name: 'Risen Deserter Squad', displayLabel: 'Risen Deserter Squad · Tier 1', tier: 1, kind: 'romero', escortKind: 'wolf', isBoss: false, homeX: 590, homeZ: 726, patrolRadius: 8, speed: 2.2 },
-      { id: 'pat_z1_6', name: 'Mire-Edge Stalkers', displayLabel: 'Mire-Edge Stalkers · Tier 1', tier: 1, kind: 'zombiegirl', escortKind: 'wolf', isBoss: false, homeX: 642, homeZ: 688, patrolRadius: 8, speed: 2.4 },
-      { id: 'poi_z1_guard_a', name: 'Watchtower Deserters', displayLabel: 'Watchtower Deserters · Elite Tier 1', tier: 1, kind: 'romero', isBoss: false, homeX: 515, homeZ: 868, patrolRadius: 5, speed: 2.2 },
-      { id: 'poi_z1_guard_b', name: 'Convoy Ravagers', displayLabel: 'Convoy Ravagers · Elite Tier 1', tier: 1, kind: 'wolf', isBoss: false, homeX: 210, homeZ: 696, patrolRadius: 5, speed: 2.8 },
-
-      // Chokepoint 1 Gatekeeper (670, 660) — Boss Maw + Romero + Wolf
-      { id: 'gk_z1_sovereign', name: 'The Mire-Tusk Sovereign', displayLabel: 'The Mire-Tusk Sovereign · Z1 Gatekeeper', tier: 1, isGatekeeper: 'z1', kind: 'boss_maw', escortKind: 'romero', secondaryEscortKind: 'wolf', isBoss: true, homeX: CHOKEPOINT_1_POS.x, homeZ: CHOKEPOINT_1_POS.z, patrolRadius: 1.4, speed: 1.4 },
-
-      // Zone 2: 8 Tier 2 Mixed Packs
-      { id: 'pat_z2_1', name: 'Mire Stalker Pack', displayLabel: 'Mire Stalker Pack · Tier 2', tier: 2, kind: 'drake', isBoss: false, homeX: 595, homeZ: 560, patrolRadius: 8, speed: 2.5 },
-      { id: 'pat_z2_2', name: 'Spore-Host Swarm', displayLabel: 'Spore-Host Swarm · Tier 2', tier: 2, kind: 'parasite', isBoss: false, homeX: 516, homeZ: 510, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z2_3', name: 'Bog Hulker Pack', displayLabel: 'Bog Hulker Pack · Tier 2', tier: 2, kind: 'maynard', isBoss: false, homeX: 396, homeZ: 444, patrolRadius: 8, speed: 2.1 },
-      { id: 'pat_z2_4', name: 'Rot-Mail Guard', displayLabel: 'Rot-Mail Guard · Tier 2', tier: 2, kind: 'brady', isBoss: false, homeX: 280, homeZ: 420, patrolRadius: 8, speed: 2.2 },
-      { id: 'pat_z2_5', name: 'Mire Stalker Pack', displayLabel: 'Mire Stalker Pack · Tier 2', tier: 2, kind: 'drake', isBoss: false, homeX: 192, homeZ: 396, patrolRadius: 8, speed: 2.5 },
-      { id: 'pat_z2_6', name: 'Spore-Host Swarm', displayLabel: 'Spore-Host Swarm · Tier 2', tier: 2, kind: 'parasite', isBoss: false, homeX: 590, homeZ: 425, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z2_7', name: 'Bog Hulker Pack', displayLabel: 'Bog Hulker Pack · Tier 2', tier: 2, kind: 'maynard', isBoss: false, homeX: 295, homeZ: 472, patrolRadius: 7, speed: 2.1 },
-      { id: 'poi_z2_guard', name: 'Outpost Alchem-Guard', displayLabel: 'Outpost Alchem-Guard · Elite Tier 2', tier: 2, kind: 'brady', isBoss: false, homeX: 462, homeZ: 560, patrolRadius: 5, speed: 2.2 },
+      // Chokepoint 1 Gatekeeper (670, 660) — Boss Maw + Romero + 2 Wolf
+      { id: 'gk_z1_sovereign', name: 'The Mire-Tusk Sovereign', displayLabel: 'The Mire-Tusk Sovereign · Z1 Gatekeeper (Rec. Lv.3)', tier: 1, isGatekeeper: 'z1', kind: 'boss_maw', escortKind: 'romero', secondaryEscortKind: 'wolf', isBoss: true, homeX: CHOKEPOINT_1_POS.x, homeZ: CHOKEPOINT_1_POS.z, patrolRadius: 1.4, speed: 1.4 },
 
       // Chokepoint 2 Gatekeeper (140, 360) — Warrok + Warzombie + Brady
-      { id: 'gk_z2_warlord', name: 'The Cinder-Bound Warlord', displayLabel: 'The Cinder-Bound Warlord · Z2 Gatekeeper', tier: 2, isGatekeeper: 'z2', kind: 'boss_warrok', escortKind: 'warzombie', secondaryEscortKind: 'brady', isBoss: true, homeX: CHOKEPOINT_2_POS.x, homeZ: CHOKEPOINT_2_POS.z, patrolRadius: 1.4, speed: 1.5 },
+      { id: 'gk_z2_warlord', name: 'The Cinder-Bound Warlord', displayLabel: 'The Cinder-Bound Warlord · Z2 Gatekeeper (Rec. Lv.6)', tier: 2, isGatekeeper: 'z2', kind: 'boss_warrok', escortKind: 'warzombie', secondaryEscortKind: 'brady', isBoss: true, homeX: CHOKEPOINT_2_POS.x, homeZ: CHOKEPOINT_2_POS.z, patrolRadius: 1.4, speed: 1.5 },
 
-      // Zone 3: 8 Tier 3 Mixed Packs + Final Boss
-      { id: 'pat_z3_1', name: 'Bone Phalanx Squad', displayLabel: 'Bone Phalanx Squad · Tier 3', tier: 3, kind: 'skeletonzombie', isBoss: false, homeX: 175, homeZ: 298, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z3_2', name: 'Ash-Engine Brute', displayLabel: 'Ash-Engine Brute · Tier 3', tier: 3, kind: 'warzombie', isBoss: false, homeX: 222, homeZ: 242, patrolRadius: 8, speed: 2.4 },
-      { id: 'pat_z3_3', name: 'Rot-Mail Cohort', displayLabel: 'Rot-Mail Cohort · Tier 3', tier: 3, kind: 'brady', isBoss: false, homeX: 330, homeZ: 174, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z3_4', name: 'Bone Phalanx Squad', displayLabel: 'Bone Phalanx Squad · Tier 3', tier: 3, kind: 'skeletonzombie', isBoss: false, homeX: 440, homeZ: 140, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z3_5', name: 'Ash-Engine Brute', displayLabel: 'Ash-Engine Brute · Tier 3', tier: 3, kind: 'warzombie', isBoss: false, homeX: 390, homeZ: 246, patrolRadius: 8, speed: 2.4 },
-      { id: 'pat_z3_6', name: 'Bone Phalanx Squad', displayLabel: 'Bone Phalanx Squad · Tier 3', tier: 3, kind: 'skeletonzombie', isBoss: false, homeX: 485, homeZ: 175, patrolRadius: 8, speed: 2.3 },
-      { id: 'pat_z3_7', name: 'Crater Honor Guard', displayLabel: 'Crater Honor Guard · Tier 3', tier: 3, kind: 'warzombie', isBoss: false, homeX: 480, homeZ: 118, patrolRadius: 7, speed: 2.4 },
-      { id: 'poi_z3_guard', name: 'Battery Siege-Sentinel', displayLabel: 'Battery Siege-Sentinel · Elite Tier 3', tier: 3, kind: 'brady', isBoss: false, homeX: 274, homeZ: 204, patrolRadius: 5, speed: 2.3 },
-      { id: 'boss_colossus', name: 'The Leaking Colossus', displayLabel: 'The Leaking Colossus · Final Boss', tier: 3, kind: 'boss_mutant', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.8, speed: 1.5 },
+      // Zone 3 Final Boss (Gate 4.3)
+      { id: 'boss_colossus', name: 'The Leaking Colossus', displayLabel: 'The Leaking Colossus · Final Boss (Rec. Lv.8)', tier: 3, kind: 'boss_mutant', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.8, speed: 1.5 },
     ];
 
     for (const d of raw) {

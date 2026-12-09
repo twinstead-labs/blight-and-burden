@@ -576,6 +576,29 @@ export class GridInventory {
     return this.getItemCount('provisions');
   }
 
+  public consumeOneItem(itemId: string): boolean {
+    const candidates = this.items
+      .filter((it) => it.itemId === itemId && it.qty > 0)
+      .sort((a, b) => a.qty - b.qty);
+    if (candidates.length > 0) {
+      const target = candidates[0];
+      target.qty -= 1;
+      if (target.qty <= 0) {
+        this.removeItem(target.uid);
+      }
+      return true;
+    }
+    const ovIdx = this.overflow.findIndex((o) => o.itemId === itemId && o.qty > 0);
+    if (ovIdx >= 0) {
+      this.overflow[ovIdx].qty -= 1;
+      if (this.overflow[ovIdx].qty <= 0) {
+        this.overflow.splice(ovIdx, 1);
+      }
+      return true;
+    }
+    return false;
+  }
+
   public populateStarterLoadout(): void {
     this.items = [];
     this.overflow = [];

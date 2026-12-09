@@ -9,6 +9,8 @@ export interface TimeStepResult {
   phaseChanged: boolean;
   dayChanged: boolean;
   minuteChanged: boolean;
+  crossedDawn: boolean;
+  crossedNight: boolean;
 }
 
 export class TimeSystem {
@@ -70,18 +72,23 @@ export class TimeSystem {
 
   public update(dt: number, paused: boolean): TimeStepResult {
     if (paused || dt <= 0) {
-      return { phaseChanged: false, dayChanged: false, minuteChanged: false };
+      return { phaseChanged: false, dayChanged: false, minuteChanged: false, crossedDawn: false, crossedNight: false };
     }
 
     const prevPhase = this.getPhase();
+    const prevHour = this.timeHours;
     const prevMinute = Math.floor(this.timeHours * 60);
     const prevDay = this.day;
 
     this.timeHours += (dt / DAY_LENGTH_SECONDS) * 24;
+    const rawHour = this.timeHours;
     while (this.timeHours >= 24) {
       this.timeHours -= 24;
       this.day += 1;
     }
+
+    const crossedDawn = (prevHour < 6 && rawHour >= 6) || (rawHour >= 24 && this.timeHours >= 6);
+    const crossedNight = prevHour < 20 && rawHour >= 20;
 
     const nextPhase = this.getPhase();
     const nextMinute = Math.floor(this.timeHours * 60);
@@ -89,6 +96,8 @@ export class TimeSystem {
       phaseChanged: nextPhase !== prevPhase,
       dayChanged: this.day !== prevDay,
       minuteChanged: nextMinute !== prevMinute,
+      crossedDawn,
+      crossedNight,
     };
   }
 

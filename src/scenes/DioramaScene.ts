@@ -4,7 +4,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint } from '../core/ashenfordLayout.ts';
+import { CombatEngine } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
+import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPoint } from '../core/Pathfinder.ts';
 import { bindMixamoClips, createWorldGltfLoader, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
 import {
@@ -28,7 +30,9 @@ import {
 } from '../core/WorldMap.ts';
 import type { SavePayloadV1 } from '../core/SaveManager.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
+import { buildEnemySquadForEncounter, MONSTER_PROFILES } from '../data/combatData.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
+import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
 import { createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
 import { StylizedWindGrass } from './StylizedWindGrass.ts';
@@ -250,6 +254,7 @@ export class DioramaScene {
 
   private readonly contactShadowsInst: THREE.InstancedMesh;
   private shadowAllocCount = 0;
+  private freeShadowIndices: number[] = [];
   private shadowDirty = false;
   private readonly _shadowDummy = new THREE.Object3D();
   private readonly _cartDummy = new THREE.Object3D();
@@ -279,8 +284,21 @@ export class DioramaScene {
   private routeTargetRing!: THREE.Mesh;
 
   private patrols: PatrolRuntime[] = [];
-  private nightStalkers: PatrolRuntime[] = [];
+  private dynamicPatrols: Array<{
+    rec: ActivePatrolRecord;
+    unit: AnimatedUnit;
+    targetX: number;
+    targetZ: number;
+    waitMs: number;
+    pursuing: boolean;
+  }> = [];
   private wildlife: WildlifeRuntime[] = [];
+  private combatGroundTextures?: { z1: THREE.Texture; z2: THREE.Texture; z3: THREE.Texture };
+  private combatAssetPool: CombatAssetPool | null = null;
+  private activeCombatScene: CombatScene | null = null;
+  private pendingGatekeeperPatrol: PatrolRuntime | null = null;
+  private spawnDynamicPatrolUnitFn: ((rec: ActivePatrolRecord) => AnimatedUnit) | null = null;
+  private lastSpawnerSyncKey = '';
   private salvageMeshes = new Map<string, THREE.Object3D>();
   private cullableLandmarks: Array<{
     obj: THREE.Object3D;
@@ -511,6 +529,7 @@ export class DioramaScene {
     const uAlbAsh = loadTex('assets/world/textures/burned_ash_albedo.webp', true);
     const uAlbCobble = loadTex('assets/world/textures/cobblestone_floor_001_albedo.webp', true);
     const uAlbCliff = loadTex('assets/world/textures/coast_sand_rocks_02_albedo.webp', true);
+    this.combatGroundTextures = { z1: uAlbGrass, z2: uAlbSoil, z3: uAlbAsh };
 
     const uNorCobble = loadTex('assets/world/textures/cobblestone_floor_001_nor.webp', false);
     const uNorCliff = loadTex('assets/world/textures/coast_sand_rocks_02_nor.webp', false);
@@ -945,6 +964,11 @@ export class DioramaScene {
   }
 
   private allocContactShadow(x: number, y: number, z: number, scale = 1.0, visible = true): number {
+    const recycled = this.freeShadowIndices.pop();
+    if (recycled !== undefined) {
+      this.setContactShadow(recycled, x, y, z, scale, visible);
+      return recycled;
+    }
     const idx = this.shadowAllocCount++;
     if (idx < 96) {
       this.contactShadowsInst.count = this.shadowAllocCount;
@@ -970,7 +994,9 @@ export class DioramaScene {
       'assets/world/npcs/quaternius_anims.glb',
       'assets/world/characters/torin_paladin.glb',
       'assets/world/characters/rowan_erika.glb',
+      'assets/world/characters/pip_heraklios.glb',
       'assets/world/characters/bramwell_brute.glb',
+      'assets/world/characters/tamsin_dreyar.glb',
       'assets/world/characters/oona_arissa.glb',
       'assets/world/characters/guard_castle.glb',
       'assets/world/npcs/Female_Peasant.glb',
@@ -1068,7 +1094,9 @@ export class DioramaScene {
       quaterniusAnimsGltf,
       torinGltf,
       rowanGltf,
+      pipGltf,
       bramwellGltf,
+      tamsinGltf,
       oonaGltf,
       guardGltf,
       femalePeasantGltf,
@@ -1155,7 +1183,9 @@ export class DioramaScene {
     for (const animGltf of [
       torinGltf,
       rowanGltf,
+      pipGltf,
       bramwellGltf,
+      tamsinGltf,
       oonaGltf,
       guardGltf,
       femalePeasantGltf,
@@ -2032,6 +2062,41 @@ export class DioramaScene {
       boss_mutant: bossMutantGltf,
     };
 
+    this.combatAssetPool = {
+      mixamoClips,
+      characterScenes: {
+        torin_paladin: torinGltf.scene,
+        rowan_erika: rowanGltf.scene,
+        pip_heraklios: pipGltf.scene,
+        bramwell_brute: bramwellGltf.scene,
+        tamsin_dreyar: tamsinGltf.scene,
+        oona_arissa: oonaGltf.scene,
+        mob_romero: romeroGltf.scene,
+        mob_zombiegirl: zombiegirlGltf.scene,
+        mob_drake: drakeGltf.scene,
+        mob_parasite: parasiteGltf.scene,
+        mob_maynard: maynardGltf.scene,
+        mob_brady: bradyGltf.scene,
+        mob_skeletonzombie: skeletonzombieGltf.scene,
+        mob_warzombie: warzombieGltf.scene,
+        boss_maw: bossMawGltf.scene,
+        boss_warrok: bossWarrokGltf.scene,
+      },
+      wolfGltf,
+      donkeyGltf,
+      cartPropScene: wagonGltf.scene,
+      obstacleScenes: {
+        tree: pine2Gltf.scene,
+        rock: rock2Gltf.scene,
+        ruin: propBrick2Gltf.scene,
+      },
+      groundTextures: this.combatGroundTextures ?? {
+        z1: new THREE.Texture(),
+        z2: new THREE.Texture(),
+        z3: new THREE.Texture(),
+      },
+    };
+
     const spawnMonster = (def: MonsterSpawnDef, isStalker: boolean): PatrolRuntime => {
       const gltf = mobGltfMap[def.kind];
       const isBossOrGk = def.isBoss || Boolean(def.isGatekeeper);
@@ -2060,12 +2125,19 @@ export class DioramaScene {
       return { def, unit, targetX: def.homeX, targetZ: def.homeZ, waitMs: isStalker ? 0 : 400 + Math.random() * 900 };
     };
 
+    this.spawnDynamicPatrolUnitFn = (rec: ActivePatrolRecord): AnimatedUnit => {
+      const gltf = mobGltfMap[rec.kind];
+      const isStalker = Boolean(rec.isNightStalker);
+      if (rec.kind === 'wolf') {
+        return spawnQuaterniusUnit(gltf.scene, gltf.animations, rec.homeX, rec.homeZ, 0.42, undefined, false, 1.0, 58, 44, true);
+      }
+      return spawnMixamoUnit(gltf.scene, rec.homeX, rec.homeZ, ['idle_1', 'idle'], 1.0, true, 58, 44, 1.0, true, isStalker);
+    };
+
     for (const p of this.state.map.patrols) {
       this.patrols.push(spawnMonster(p, false));
     }
-    for (const ns of this.state.map.nightStalkers) {
-      this.nightStalkers.push(spawnMonster(ns, true));
-    }
+    this.syncDynamicPatrolMeshes(true);
 
     // 8 Peaceful Z1 Wildlife
     for (const w of this.state.map.wildlife) {
@@ -2247,10 +2319,12 @@ export class DioramaScene {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      this.activeCombatScene?.onResize(w, h);
     };
     window.addEventListener('resize', onResize);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (this.activeCombatScene) return;
       const targetEl = e.target as HTMLElement | null;
       if (targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)) return;
       if (this.state.isModalOpen) return;
@@ -2270,6 +2344,26 @@ export class DioramaScene {
         this.state.toggleGatekeepersDebug();
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
+      } else if (k === 'f8') {
+        e.preventDefault();
+        const patrol =
+          this.state.spawner.activePatrols.find((p) => p.zone === 1) ?? this.state.spawner.activePatrols[0];
+        if (patrol) {
+          this.encounterCooldownMs = 0;
+          this.enterCombat({
+            zone: patrol.zone,
+            riskTier: patrol.riskTier,
+            encounterTitle: patrol.name,
+            patrolId: patrol.id,
+            enemies: patrol.members,
+          });
+        }
+      } else if (k === 'f9') {
+        e.preventDefault();
+        this.state.partyX = CHOKEPOINT_1_POS.x;
+        this.state.partyZ = CHOKEPOINT_1_POS.z + 11.5;
+        this.encounterCooldownMs = 0;
+        this.snapFormationImmediately();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -2281,7 +2375,7 @@ export class DioramaScene {
 
     const dom = this.renderer.domElement;
     const onWheel = (e: WheelEvent) => {
-      if (this.state.isModalOpen) return;
+      if (this.activeCombatScene || this.state.isModalOpen) return;
       e.preventDefault();
       this.targetZoomDist = Math.max(MIN_ZOOM_DIST, Math.min(MAX_ZOOM_DIST, this.targetZoomDist + e.deltaY * 0.035));
     };
@@ -2293,7 +2387,7 @@ export class DioramaScene {
     dom.addEventListener('contextmenu', onContextMenu);
 
     const onPointerMove = (e: PointerEvent) => {
-      if (this.state.isModalOpen || this.isRightDragging) return;
+      if (this.activeCombatScene || this.state.isModalOpen || this.isRightDragging) return;
       const now = performance.now();
       const rect = dom.getBoundingClientRect();
       this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -2309,7 +2403,7 @@ export class DioramaScene {
       }
     };
     const onWindowPointerMove = (e: PointerEvent) => {
-      if (this.state.isModalOpen || !this.isRightDragging) return;
+      if (this.activeCombatScene || this.state.isModalOpen || !this.isRightDragging) return;
       if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) > 5) {
         this.rmbDragged = true;
       }
@@ -2320,7 +2414,7 @@ export class DioramaScene {
       this.rmbPrevX = e.clientX;
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (this.state.isModalOpen) return;
+      if (this.activeCombatScene || this.state.isModalOpen) return;
       if (e.button === 2) {
         this.isRightDragging = true;
         this.rmbStartX = e.clientX;
@@ -2385,6 +2479,7 @@ export class DioramaScene {
         this.targetZoomDist = DEFAULT_ZOOM_DIST;
       }),
       EventBus.on('interact:trigger', () => {
+        if (this.activeCombatScene) return;
         if (this.state.lootNearbyPoiOrSalvage()) {
           for (const pm of this.poiMarkers) pm.beacon.visible = !pm.poi.looted;
           for (const cache of this.state.map.salvageCaches) {
@@ -2394,6 +2489,33 @@ export class DioramaScene {
             }
           }
         }
+      }),
+      EventBus.on('combat:scout-decision', ({ engage }) => {
+        this.state.setModalOpen(false);
+        const gk = this.pendingGatekeeperPatrol;
+        this.pendingGatekeeperPatrol = null;
+        if (!gk) return;
+        if (!engage) {
+          this.encounterCooldownMs = 3000;
+          const pushX = gk.def.homeX;
+          const pushZ = gk.def.homeZ + 15.5;
+          const py = this.state.map.getWalkableHeight(pushX, pushZ);
+          this.state.partyX = pushX;
+          this.state.partyZ = pushZ;
+          this.heroUnit.root.position.set(pushX, py, pushZ);
+          this.setContactShadow(this.heroUnit.shadowIdx, pushX, py, pushZ, this.heroUnit.shadowScale, true);
+          this.snapFormationImmediately();
+          EventBus.emit('toast:show', { text: `Fell back from ${gk.def.name} to regroup.`, tone: 'info' });
+          return;
+        }
+        const squad = buildEnemySquadForEncounter(gk.def.zone, 'gatekeeper', gk.def.isGatekeeper);
+        this.enterCombat({
+          zone: gk.def.zone,
+          riskTier: 'gatekeeper',
+          encounterTitle: squad.title,
+          gatekeeperId: gk.def.isGatekeeper,
+          enemies: squad.members,
+        });
       })
     );
   }
@@ -2476,12 +2598,20 @@ export class DioramaScene {
     }
 
     let patrolLabel: string | undefined;
-    const checkPatrolList = this.state.time.isNight() ? [...this.nightStalkers, ...this.patrols] : this.patrols;
-    for (const p of checkPatrolList) {
+    for (const p of this.patrols) {
       if (!p.unit.root.visible) continue;
       if (Math.hypot(hit.x - p.unit.root.position.x, hit.z - p.unit.root.position.z) <= (p.def.isBoss ? 3.8 : 2.5)) {
         patrolLabel = p.def.displayLabel;
         break;
+      }
+    }
+    if (!patrolLabel) {
+      for (const dp of this.dynamicPatrols) {
+        if (!dp.unit.root.visible) continue;
+        if (Math.hypot(hit.x - dp.unit.root.position.x, hit.z - dp.unit.root.position.z) <= 2.6) {
+          patrolLabel = dp.rec.displayLabel;
+          break;
+        }
       }
     }
 
@@ -2622,6 +2752,17 @@ export class DioramaScene {
     const rawDeltaMs = Math.max(0.5, nowMs - this.prevTimeMs);
     this.prevTimeMs = nowMs;
     const dt = Math.min(rawDeltaMs, 50) / 1000;
+
+    if (this.activeCombatScene) {
+      this.audio.update(dt, 0, 'road', {
+        isNight: this.state.time.isNight(),
+        timeHours: this.state.time.timeHours,
+        inAshenford: false,
+      });
+      this.activeCombatScene.animateFrame(rawDeltaMs);
+      this.trackFps(rawDeltaMs);
+      return;
+    }
 
     this.trackFps(rawDeltaMs);
     if (this.state.isModalOpen) {
@@ -2997,11 +3138,141 @@ export class DioramaScene {
     }
   }
 
+  private syncDynamicPatrolMeshes(forceRebuild = false): void {
+    if (!this.spawnDynamicPatrolUnitFn) return;
+    const key = this.state.spawner.activePatrols.map((p) => p.id).join(',');
+    if (!forceRebuild && key === this.lastSpawnerSyncKey) return;
+    this.lastSpawnerSyncKey = key;
+
+    const wantIds = new Set(this.state.spawner.activePatrols.map((p) => p.id));
+    for (let i = this.dynamicPatrols.length - 1; i >= 0; i--) {
+      const dp = this.dynamicPatrols[i];
+      if (!wantIds.has(dp.rec.id) || forceRebuild) {
+        this.scene.remove(dp.unit.root);
+        this.cullableUnits = this.cullableUnits.filter((c) => c.root !== dp.unit.root);
+        if (dp.unit.shadowIdx >= 0) {
+          this.setContactShadow(dp.unit.shadowIdx, 0, 0, 0, 0, false);
+          this.freeShadowIndices.push(dp.unit.shadowIdx);
+        }
+        dp.unit.mixer.stopAllAction();
+        this.dynamicPatrols.splice(i, 1);
+      }
+    }
+
+    const existingIds = new Set(this.dynamicPatrols.map((dp) => dp.rec.id));
+    for (const rec of this.state.spawner.activePatrols) {
+      if (existingIds.has(rec.id)) continue;
+      const unit = this.spawnDynamicPatrolUnitFn(rec);
+      this.dynamicPatrols.push({
+        rec,
+        unit,
+        targetX: rec.homeX,
+        targetZ: rec.homeZ,
+        waitMs: rec.isNightStalker ? 0 : 400 + Math.random() * 900,
+        pursuing: false,
+      });
+    }
+  }
+
+  private enterCombat(opts: {
+    zone: 1 | 2 | 3;
+    riskTier: 'road' | 'veteran' | 'stalker' | 'gatekeeper';
+    encounterTitle: string;
+    patrolId?: string;
+    gatekeeperId?: 'z1' | 'z2';
+    enemies: MonsterArchetype[];
+  }): void {
+    if (this.activeCombatScene || !this.combatAssetPool) return;
+    this.activeWaypoints = [];
+    this.isPointerDown = false;
+    this.isRightDragging = false;
+    this.keysDown.clear();
+    this.audio.playBattleMusic(true);
+
+    const engine = new CombatEngine({
+      zone: opts.zone,
+      riskTier: opts.riskTier,
+      encounterTitle: opts.encounterTitle,
+      patrolId: opts.patrolId,
+      gatekeeperId: opts.gatekeeperId,
+      enemies: opts.enemies,
+      party: this.state.party.map((m) => ({
+        id: m.id,
+        name: m.name,
+        level: m.level,
+        xp: m.xp,
+        hp: m.hp,
+        maxHp: m.maxHp,
+        stamina: m.stamina,
+        blighted: m.blighted,
+      })),
+      valorPoints: this.state.valorPoints,
+      transportTier: this.state.transport,
+      wheelIntegrity: this.state.wheelIntegrity,
+      muleCalmness: this.state.muleCalmness,
+      inventory: this.state.inventory,
+      seed: Math.round(this.state.partyX * 13 + this.state.partyZ * 7 + this.state.day * 97),
+    });
+
+    this.activeCombatScene = new CombatScene(
+      this.renderer,
+      this.parentEl,
+      engine,
+      this.combatAssetPool,
+      this.state.gfxQuality,
+      (result, recoveryAction) => {
+        this.activeCombatScene?.dispose();
+        this.activeCombatScene = null;
+        this.audio.playBattleMusic(false);
+
+        this.state.applyCombatResult(result);
+
+        if (result.outcome === 'defeat') {
+          if (recoveryAction === 'load') {
+            EventBus.emit('save:load', undefined);
+          } else {
+            this.state.recoverPartyAtAshenfordGate();
+            this.snapFormationImmediately();
+            this.positionCameraImmediate();
+            const fx = this.clampFocusX(this.state.partyX);
+            const fz = this.clampFocusZ(this.state.partyZ);
+            this.updateChunkVisibility(fx, fz);
+            this.windGrass?.updateWindAndCenter(0, fx, fz, true);
+            EventBus.emit('save:request', 'Defeat Recovery');
+          }
+          this.encounterCooldownMs = 3000;
+          return;
+        }
+
+        if (result.outcome === 'fled') {
+          this.encounterCooldownMs = 3500;
+          const pushZ = Math.min(968, this.state.partyZ + 5.5);
+          this.state.partyZ = pushZ;
+          this.snapFormationImmediately();
+          return;
+        }
+
+        this.encounterCooldownMs = 2500;
+        this.syncDynamicPatrolMeshes(false);
+        if (result.gatekeeperId) {
+          EventBus.emit('toast:show', {
+            text: `Gatekeeper Defeated! Northern canyon opened & Blight Creep reduced by 12%!`,
+            tone: 'amber',
+          });
+        }
+        EventBus.emit('save:request', `Victory: ${opts.encounterTitle}`);
+      }
+    );
+  }
+
   private updatePatrolsStalkersAndWildlife(dt: number): void {
+    this.syncDynamicPatrolMeshes(false);
+
     const hx = this.state.partyX;
     const hz = this.state.partyZ;
     const isNight = this.state.time.isNight();
-    const partyInFort = this.state.isInsideAshenford(hx, hz);
+    const partyInFort = this.state.isInsideAshenford(hx, hz) || hz >= 940;
+    const partyInWaystation = isInsideWaystationSanctuary(hx, hz);
 
     const stepWalker = (
       unit: AnimatedUnit,
@@ -3010,7 +3281,8 @@ export class DioramaScene {
       radius: number,
       speed: number,
       target: { targetX: number; targetZ: number; waitMs: number },
-      mode: 'walk' | 'run' = 'walk'
+      mode: 'walk' | 'run' = 'walk',
+      respectSanctuary = true
     ) => {
       if (!unit.root.visible) return;
       if (unit.roarActiveS && unit.roarActiveS > 0) {
@@ -3022,7 +3294,7 @@ export class DioramaScene {
       const dz = target.targetZ - unit.root.position.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist <= 0.3) {
+      if (dist <= 0.35) {
         this.setUnitMode(unit, 'idle');
         target.waitMs -= dt * 1000;
         if (target.waitMs <= 0) {
@@ -3030,7 +3302,10 @@ export class DioramaScene {
           const r = (0.3 + Math.random() * 0.7) * radius;
           const nx = homeX + Math.cos(ang) * r;
           const nz = homeZ + Math.sin(ang) * r;
-          if (!this.state.map.isSolidAt(nx, nz, 0.65, this.state.gatekeepersDefeated)) {
+          if (
+            !this.state.map.isSolidAt(nx, nz, 0.65, this.state.gatekeepersDefeated) &&
+            (!respectSanctuary || (!isInsideWaystationSanctuary(nx, nz) && nz < 940))
+          ) {
             target.targetX = nx;
             target.targetZ = nz;
           }
@@ -3040,7 +3315,10 @@ export class DioramaScene {
         const move = Math.min(dist, speed * dt);
         const nx = unit.root.position.x + (dx / dist) * move;
         const nz = unit.root.position.z + (dz / dist) * move;
-        if (!this.state.map.isSolidAt(nx, nz, 0.55, this.state.gatekeepersDefeated)) {
+        if (
+          !this.state.map.isSolidAt(nx, nz, 0.55, this.state.gatekeepersDefeated) &&
+          (!respectSanctuary || (!isInsideWaystationSanctuary(nx, nz) && nz < 940))
+        ) {
           const ny = this.state.map.getWalkableHeight(nx, nz);
           unit.root.position.set(nx, ny, nz);
           this.setContactShadow(unit.shadowIdx, nx, ny, nz, unit.shadowScale, true);
@@ -3074,76 +3352,87 @@ export class DioramaScene {
         }
       }
 
-      stepWalker(p.unit, p.def.homeX, p.def.homeZ, p.def.patrolRadius, p.def.speed, p, 'walk');
+      stepWalker(p.unit, p.def.homeX, p.def.homeZ, p.def.patrolRadius, p.def.speed, p, 'walk', true);
 
-      // Auto-Engage Gatekeeper 13m Canyon Trigger -> Halt + Roar + Push cleanly to 15.5m south approach (Zero bounce loop)
+      // Gatekeeper 13m Canyon Auto-Engage -> Scout Warning Modal
       if (p.def.isGatekeeper) {
         const dGk = Math.hypot(hx - p.def.homeX, hz - p.def.homeZ);
-        if (dGk <= 13.0 && this.encounterCooldownMs <= 0) {
-          this.encounterCooldownMs = 3000;
+        if (dGk <= 13.0 && this.encounterCooldownMs <= 0 && !this.state.isModalOpen) {
           this.activeWaypoints = [];
           this.isPointerDown = false;
+          this.keysDown.clear();
           if (p.unit.roarAction) {
             p.unit.roarActiveS = 1.8;
             p.unit.roarAction.reset().fadeIn(0.1).play();
           }
-          const pushX = p.def.homeX;
-          const pushZ = p.def.homeZ + 15.5;
-          const py = this.state.map.getWalkableHeight(pushX, pushZ);
-          this.state.partyX = pushX;
-          this.state.partyZ = pushZ;
-          this.heroUnit.root.position.set(pushX, py, pushZ);
-          this.setContactShadow(this.heroUnit.shadowIdx, pushX, py, pushZ, this.heroUnit.shadowScale, true);
-
-          EventBus.emit('toast:show', {
-            text: `Blocked by ${p.def.name} (Z${p.def.tier} Gatekeeper) — Combat unlocks in Gate 3.2 [Press G to dev-bypass]`,
-            tone: 'blight',
+          this.pendingGatekeeperPatrol = p;
+          this.state.setModalOpen(true);
+          const avgLv = Number(
+            (this.state.party.reduce((s, m) => s + m.level, 0) / Math.max(1, this.state.party.length)).toFixed(1)
+          );
+          const recLv = MONSTER_PROFILES[p.def.kind].recommendedLevel ?? 3;
+          EventBus.emit('combat:scout-warning', {
+            gatekeeperId: p.def.isGatekeeper,
+            bossName: p.def.name,
+            recommendedLevel: recLv,
+            partyAvgLevel: avgLv,
+            zone: p.def.zone,
           });
-          EventBus.emit('state:changed', undefined);
+          return;
         }
-      } else if (this.encounterCooldownMs <= 0 && Math.hypot(hx - p.unit.root.position.x, hz - p.unit.root.position.z) <= (p.def.isBoss ? 3.8 : 2.5)) {
+      } else if (
+        this.encounterCooldownMs <= 0 &&
+        Math.hypot(hx - p.unit.root.position.x, hz - p.unit.root.position.z) <= 4.0
+      ) {
         this.encounterCooldownMs = 3000;
         EventBus.emit('toast:show', {
-          text: `12×9 Battle UI unlocks in Gate 3.2 — Spotted ${p.def.displayLabel}`,
+          text: `${p.def.displayLabel} — Final Boss encounter unlocks in Gate 4.3`,
           tone: 'blight',
         });
       }
     }
 
-    for (const ns of this.nightStalkers) {
-      ns.unit.root.userData.nightOnly = true;
-      if (!isNight) {
-        ns.unit.root.position.set(ns.def.homeX, this.state.map.getWalkableHeight(ns.def.homeX, ns.def.homeZ), ns.def.homeZ);
-        ns.targetX = ns.def.homeX;
-        ns.targetZ = ns.def.homeZ;
-        if (ns.unit.root.visible) {
-          ns.unit.root.visible = false;
-          this.setContactShadow(ns.unit.shadowIdx, 0, 0, 0, 0, false);
-        }
+    const aggroRad = isNight ? 20 : 15;
+    for (const dp of this.dynamicPatrols) {
+      if (dp.rec.isNightStalker && !isNight) {
+        dp.unit.root.visible = false;
+        this.setContactShadow(dp.unit.shadowIdx, 0, 0, 0, 0, false);
         continue;
       }
 
-      const distToParty = Math.hypot(hx - ns.unit.root.position.x, hz - ns.unit.root.position.z);
-      const distHome = Math.hypot(ns.def.homeX - hx, ns.def.homeZ - hz);
-      const pursuing = !partyInFort && distToParty < 24 && distHome < 44;
-      if (pursuing) {
-        ns.targetX = hx;
-        ns.targetZ = hz;
-        stepWalker(ns.unit, ns.def.homeX, ns.def.homeZ, ns.def.patrolRadius, ns.def.speed * 1.12, ns, 'run');
-      } else {
-        if (partyInFort) {
-          ns.targetX = ns.def.homeX;
-          ns.targetZ = ns.def.homeZ;
+      const ux = dp.unit.root.position.x;
+      const uz = dp.unit.root.position.z;
+      const distToParty = Math.hypot(hx - ux, hz - uz);
+      const distFromHome = Math.hypot(ux - dp.rec.homeX, uz - dp.rec.homeZ);
+
+      // 24m Waystation Sanctuary Repel & 42m Leash: instantly break pursuit
+      if (partyInFort || partyInWaystation || distFromHome > 42 || isInsideWaystationSanctuary(ux, uz)) {
+        if (dp.pursuing) {
+          dp.pursuing = false;
+          dp.targetX = dp.rec.homeX;
+          dp.targetZ = dp.rec.homeZ;
         }
-        stepWalker(ns.unit, ns.def.homeX, ns.def.homeZ, ns.def.patrolRadius, ns.def.speed * 0.72, ns, 'walk');
+      } else if (distToParty <= aggroRad && distFromHome <= 40) {
+        dp.pursuing = true;
       }
 
-      if (this.encounterCooldownMs <= 0 && !partyInFort && distToParty <= 2.7) {
-        this.encounterCooldownMs = 3000;
-        EventBus.emit('toast:show', {
-          text: `AMBUSHED BY NIGHT STALKER! — ${ns.def.displayLabel} (12×9 Combat unlocks in Gate 3.2)`,
-          tone: 'blight',
+      if (dp.pursuing) {
+        dp.targetX = hx;
+        dp.targetZ = hz;
+        stepWalker(dp.unit, dp.rec.homeX, dp.rec.homeZ, dp.rec.patrolRadius, dp.rec.speed * 1.15, dp, 'run', true);
+      } else {
+        stepWalker(dp.unit, dp.rec.homeX, dp.rec.homeZ, dp.rec.patrolRadius, dp.rec.speed * 0.78, dp, 'walk', true);
+      }
+
+      if (this.encounterCooldownMs <= 0 && !partyInFort && !partyInWaystation && distToParty <= 2.8) {
+        this.enterCombat({
+          zone: dp.rec.zone,
+          riskTier: dp.rec.riskTier,
+          encounterTitle: dp.rec.name,
+          patrolId: dp.rec.id,
+          enemies: dp.rec.members,
         });
+        return;
       }
     }
 
@@ -3291,8 +3580,9 @@ export class DioramaScene {
         if (d < minThreatDist) minThreatDist = d;
       }
       if (this.state.time.isNight()) {
-        for (const ns of this.nightStalkers) {
-          const d = Math.hypot(ns.unit.root.position.x - this.state.partyX, ns.unit.root.position.z - this.state.partyZ);
+        for (const dp of this.dynamicPatrols.values()) {
+          if (!dp.rec.isNightStalker) continue;
+          const d = Math.hypot(dp.unit.root.position.x - this.state.partyX, dp.unit.root.position.z - this.state.partyZ);
           if (d < minThreatDist) minThreatDist = d;
         }
       }
@@ -3416,6 +3706,7 @@ export class DioramaScene {
         boundBgmCount: this.audio.getBoundBgmCount(),
         dread: Number(this.audio.getDreadIntensity().toFixed(2)),
         filterHz: Math.round(this.audio.getDreadFilterFrequency()),
+        inCombat: Boolean(this.activeCombatScene),
       };
       (window as unknown as Record<string, unknown>).__BB_PERF__ = perfObj;
       document.getElementById('hud-fps')?.setAttribute('data-perf', JSON.stringify(perfObj));
@@ -3501,6 +3792,7 @@ export class DioramaScene {
       if (m) m.visible = !cache.looted;
     }
     this.syncTransport();
+    this.syncDynamicPatrolMeshes(true);
     this.positionCameraImmediate();
     const fx = this.clampFocusX(px);
     const fz = this.clampFocusZ(pz);
@@ -3511,6 +3803,8 @@ export class DioramaScene {
 
   public destroy(): void {
     this.destroyed = true;
+    this.activeCombatScene?.dispose();
+    this.activeCombatScene = null;
     cancelAnimationFrame(this.rafId);
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];

@@ -1,0 +1,454 @@
+import type { CombatEngine } from '../core/CombatEngine.ts';
+import { EventBus, type CombatController } from '../core/EventBus.ts';
+import type { WorldProofState } from '../core/WorldProofState.ts';
+import {
+  getXpToNextLevel,
+  MILESTONE_LABELS,
+  SPECIALIST_COMBAT_KITS,
+  type SkillIconKey,
+} from '../data/combatData.ts';
+import { getItemDef } from '../data/items.ts';
+import { SPECIALISTS } from '../data/specialists.ts';
+
+function skillSvg(key: SkillIconKey): string {
+  switch (key) {
+    case 'shield':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3 5 6v6c0 4.6 3 7.8 7 9 4-1.2 7-4.4 7-9V6l-7-3Z"/></svg>';
+    case 'bulwark':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 5h16v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V5Z"/><path d="M12 5v16M4 10h16"/></svg>';
+    case 'cleave':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 18 16 6l3 3-9 9H4Z"/><path d="M14 4c3 1 5 3 6 6"/></svg>';
+    case 'bow':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 4c7 3 10 10 12 16"/><path d="M6 4v16"/><path d="M4 12h15m-3-3 3 3-3 3"/></svg>';
+    case 'snipe':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>';
+    case 'volley':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 16 14 6m-5 12L19 8M8 20l11-11"/><path d="M12 5h3v3m2 0h3v3"/></svg>';
+    case 'dirks':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="m4 20 8-8m-1-3 8-5-5 8-3-3Z"/><path d="m14 20 6-6"/></svg>';
+    case 'expose':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+    case 'shadow':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 17c4-1 7-4 8-10 2 3 4 5 7 6-3 3-8 6-15 4Z"/><path d="M4 7h6"/></svg>';
+    case 'cleaver':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 19 11 13m0 0 6-9 3 3-6 9-3-3Z"/></svg>';
+    case 'flare':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3c2.5 3 5 5.5 5 9a5 5 0 1 1-10 0c0-2 1-4 2.5-5.5 0 1.5 1 2.2 2 2.2.3-2 .5-3.8.5-5.7Z"/></svg>';
+    case 'rally':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 20V5l10 3-10 3"/><path d="M14 14l2 2 4-4"/></svg>';
+    case 'wrench':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3Z"/></svg>';
+    case 'trap':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="7"/><path d="M8 9l4 4 4-4M8 15l4-4 4 4"/></svg>';
+    case 'breach':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3v4m0 10v4M4.5 7.5l3 2m9 5 3 2M19.5 7.5l-3 2m-9 5-3 2"/><circle cx="12" cy="12" r="3"/></svg>';
+    case 'lancet':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 20 19 5M14 5h5v5"/></svg>';
+    case 'triage':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>';
+    case 'mist':
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 10h14a3 3 0 1 0-3-3M3 15h16a2.5 2.5 0 1 1-2.5 2.5M6 19h8"/></svg>';
+  }
+}
+
+const SVG_SUPPLY =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M9 6V4h6v2M12 10v6m-3-3h6"/></svg>';
+
+const SVG_BAIT =
+  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 15c0-4 3-7 7-7s5 2.5 5 5c0 3.5-3.5 6-7 6-3 0-5-1.5-5-4Z"/><path d="M16 7l3-3"/></svg>';
+
+export class CombatHud {
+  private readonly root: HTMLElement;
+  private readonly state: WorldProofState;
+  private readonly containerEl: HTMLElement;
+  private readonly contentEl: HTMLElement;
+  private readonly fpsEl: HTMLElement;
+
+  private engine: CombatEngine | null = null;
+  private controller: CombatController | null = null;
+  private supplyMenuOpen = false;
+  private selectedSkillIdx: 0 | 1 | 2 | null = null;
+  private readonly portraitDataUrlCache = new Map<string, string>();
+  private unsubs: Array<() => void> = [];
+
+  constructor(root: HTMLElement, state: WorldProofState) {
+    this.root = root;
+    this.state = state;
+    this.preloadPortraits();
+
+    this.containerEl = document.createElement('div');
+    this.containerEl.id = 'combat-hud';
+    this.containerEl.className = 'combat-hud hidden';
+    this.contentEl = document.createElement('div');
+    this.contentEl.className = 'combat-hud-content';
+    this.fpsEl = document.createElement('span');
+    this.fpsEl.id = 'combat-fps';
+    this.fpsEl.className = 'combat-fps-pill';
+    this.fpsEl.textContent = '60 FPS';
+    this.containerEl.appendChild(this.contentEl);
+    this.containerEl.appendChild(this.fpsEl);
+    this.root.appendChild(this.containerEl);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!this.engine || !this.controller || this.engine.outcome !== 'active') return;
+      if (e.key.toLowerCase() === 'q') {
+        this.supplyMenuOpen = !this.supplyMenuOpen;
+        this.render();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    this.unsubs.push(
+      () => window.removeEventListener('keydown', onKeyDown),
+      EventBus.on('combat:start', ({ engine, controller }) => {
+        this.engine = engine;
+        this.controller = controller;
+        this.supplyMenuOpen = false;
+        this.selectedSkillIdx = null;
+        this.containerEl.classList.remove('hidden');
+        this.render();
+      }),
+      EventBus.on('combat:ui-sync', () => {
+        this.render();
+      }),
+      EventBus.on('perf:fps', (fps) => {
+        if (!this.engine) return;
+        const dc = fps.calls !== undefined ? ` · ${fps.calls}dc` : '';
+        const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
+        const label = `${fps.medianFps} FPS${dc}${tris}`;
+        if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
+        this.fpsEl.className = fps.medianFps < 50 ? 'combat-fps-pill warn' : 'combat-fps-pill';
+      }),
+      EventBus.on('combat:ended', () => {
+        this.engine = null;
+        this.controller = null;
+        this.supplyMenuOpen = false;
+        this.containerEl.classList.add('hidden');
+        this.contentEl.innerHTML = '';
+      })
+    );
+  }
+
+  private resolvePortraitSrc(relPath: string): string {
+    return this.portraitDataUrlCache.get(relPath) ?? relPath;
+  }
+
+  private preloadPortraits(): void {
+    if (typeof fetch === 'undefined' || typeof FileReader === 'undefined') return;
+    for (const sp of Object.values(SPECIALISTS)) {
+      const p = sp.portraitPath;
+      if (this.portraitDataUrlCache.has(p)) continue;
+      void fetch(p)
+        .then(async (resp) => {
+          if (!resp.ok) return;
+          const blob = await resp.blob();
+          if (!blob.type.startsWith('image/')) return;
+          const dataUrl = await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+          if (!dataUrl) return;
+          this.portraitDataUrlCache.set(p, dataUrl);
+          this.contentEl.querySelectorAll<HTMLImageElement>(`img[data-portrait="${p}"]`).forEach((img) => {
+            if (img.src !== dataUrl) img.src = dataUrl;
+          });
+        })
+        .catch(() => {});
+    }
+  }
+
+  public render(): void {
+    const engine = this.engine;
+    const ctrl = this.controller;
+    if (!engine || !ctrl) return;
+
+    const slot = engine.getCurrentTurnSlot();
+    const isEnemyTurn = slot?.team === 'enemy';
+    const activeAlly =
+      (engine.activeAllyId ? engine.getUnit(engine.activeAllyId) : null) ??
+      engine.units.find((u) => u.team === 'ally' && !u.isTransport && u.hp > 0);
+
+    // 1. Top Encounter Banner
+    const bannerHtml = `
+      <div class="combat-top-banner">
+        <span class="cb-title">${engine.encounterTitle}</span>
+        <span class="cb-div"></span>
+        <span class="cb-round">Round ${engine.round}</span>
+        <span class="cb-div"></span>
+        <span class="cb-turn-pill ${isEnemyTurn ? 'enemy' : 'ally'}">${isEnemyTurn ? 'Enemy Turn…' : 'Your Turn · Free-Pick'}</span>
+      </div>
+    `;
+
+    // 2. Bottom-Left Turn Order Strip
+    const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 7);
+    const turnHtml = `
+      <div class="combat-turn-strip">
+        <div class="cts-hdr">Turn Order</div>
+        <div class="cts-pills">
+          ${upcoming
+            .map((s, idx) => {
+              if (s.team === 'enemy') {
+                const eu = engine.getUnit(s.enemyId ?? '');
+                if (!eu || eu.hp <= 0) return '';
+                return `<span class="cts-pill enemy${idx === 0 ? ' active' : ''}">${eu.name.split(' ')[0]}</span>`;
+              }
+              return `<span class="cts-pill ally${idx === 0 ? ' active' : ''}">Ally</span>`;
+            })
+            .join('')}
+        </div>
+        <div class="cts-crew-picks">
+          ${engine.units
+            .filter((u) => u.team === 'ally' && !u.isTransport && u.hp > 0)
+            .map((u) => {
+              const isCur = activeAlly?.id === u.id;
+              return `<button type="button" class="cts-pick-btn${isCur ? ' selected' : ''}${u.actedThisRound ? ' spent' : ''}" data-pick-ally="${u.id}" ${u.actedThisRound || isEnemyTurn ? 'disabled' : ''}>${u.name.split(' ')[0]}</button>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    // 3. Bottom-Center Active Crew Action Bar
+    let actionBarHtml = '';
+    if (activeAlly && activeAlly.specialistId && engine.outcome === 'active') {
+      const kit = SPECIALIST_COMBAT_KITS[activeAlly.specialistId];
+      const sp = SPECIALISTS[activeAlly.specialistId];
+      const xpReq = getXpToNextLevel(activeAlly.level);
+      const xpPct = xpReq > 0 ? Math.min(100, Math.round((activeAlly.xp / xpReq) * 100)) : 100;
+      const moveEff = engine.getEffectiveMove(activeAlly);
+
+      const vpPips = Array.from({ length: engine.maxValorPoints }, (_, i) =>
+        `<span class="vp-diamond${i < engine.valorPoints ? ' filled' : ''}"></span>`
+      ).join('');
+
+      const skillsHtml = kit.skills
+        .map((sk, idx) => {
+          const i = idx as 0 | 1 | 2;
+          const canAfford = engine.valorPoints >= sk.vpCost;
+          const spent = activeAlly.actedThisTurn || activeAlly.actedThisRound || isEnemyTurn;
+          const sel = this.selectedSkillIdx === i ? ' selected' : '';
+          const upgHint =
+            activeAlly.level >= 5 && sk.lv5Note
+              ? sk.lv5Note
+              : activeAlly.level >= 3 && sk.lv3Note
+                ? sk.lv3Note
+                : '';
+          return `
+            <button type="button" class="combat-skill-card${sel}" data-skill-idx="${i}" ${!canAfford || spent ? 'disabled' : ''} title="${sk.summary}${upgHint ? ' ' + upgHint : ''}">
+              <div class="csc-top">
+                <span class="csc-key">[${i + 1}]</span>
+                <span class="csc-vp">${sk.vpCost} VP</span>
+              </div>
+              <div class="csc-icon">${skillSvg(sk.iconKey)}</div>
+              <div class="csc-name">${sk.name}</div>
+            </button>
+          `;
+        })
+        .join('');
+
+      const bandCount = this.state.inventory.items.filter((x) => x.itemId === 'field_bandage').reduce((s, x) => s + x.qty, 0);
+      const antiCount = this.state.inventory.items.filter((x) => x.itemId === 'blight_antidote').reduce((s, x) => s + x.qty, 0);
+      const waterCount = this.state.inventory.items.filter((x) => x.itemId === 'waterskin').reduce((s, x) => s + x.qty, 0);
+      const provCount = this.state.inventory.getProvisionCount();
+      const supplyUsed = engine.supplyUsedRound === engine.round;
+
+      const supplyPopover = this.supplyMenuOpen
+        ? `
+          <div class="combat-supply-pop">
+            <button type="button" class="csp-btn" data-supply="field_bandage" ${bandCount <= 0 || supplyUsed ? 'disabled' : ''}>Bandage +28 HP (${bandCount})</button>
+            <button type="button" class="csp-btn" data-supply="blight_antidote" ${antiCount <= 0 || supplyUsed ? 'disabled' : ''}>Antidote Cure (${antiCount})</button>
+            <button type="button" class="csp-btn" data-supply="waterskin" ${waterCount <= 0 || supplyUsed ? 'disabled' : ''}>Waterskin +1Mv (${waterCount})</button>
+          </div>
+        `
+        : '';
+
+      actionBarHtml = `
+        <div class="combat-bottom-bar">
+          <div class="cbb-unit-card">
+            <img class="cbb-portrait" data-portrait="${sp.portraitPath}" src="${this.resolvePortraitSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
+            <div class="cbb-stats">
+              <div class="cbb-name-row">
+                <strong>${activeAlly.name}</strong>
+                <span class="cbb-lv">Lv.${activeAlly.level}</span>
+              </div>
+              <div class="cbb-xp-track" title="XP ${activeAlly.xp}${xpReq > 0 ? '/' + xpReq : ' MAX'}"><div class="cbb-xp-fill" style="width:${xpPct}%"></div></div>
+              <div class="cbb-nums">
+                <span class="hp">HP ${activeAlly.hp}/${activeAlly.maxHp}</span>
+                <span>ATK ${Math.round(engine.getEffectiveAtk(activeAlly))}</span>
+                <span>DEF ${Math.round(engine.getEffectiveDef(activeAlly))}</span>
+                <span>MV ${moveEff}</span>
+              </div>
+              ${activeAlly.exhausted ? '<div class="cbb-warn">Exhausted (-25% DMG, -1 MV)</div>' : ''}
+            </div>
+          </div>
+
+          <div class="cbb-center-col">
+            <div class="cbb-vp-row">
+              <span class="cbb-vp-lbl">VALOR POINTS ${engine.valorPoints}/${engine.maxValorPoints}</span>
+              <div class="cbb-vp-pips">${vpPips}</div>
+            </div>
+            <div class="cbb-skills-row">${skillsHtml}</div>
+          </div>
+
+          <div class="cbb-qm-col">
+            <div class="cbb-supply-wrap">
+              ${supplyPopover}
+              <button type="button" class="cbb-qm-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
+                ${SVG_SUPPLY}<span>[Q] Supply</span>
+              </button>
+            </div>
+            <button type="button" class="cbb-qm-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
+              ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
+            </button>
+            <button type="button" class="cbb-end-btn" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''}>
+              End Turn [␣]
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // 4. Victory / Fled / Defeat Result Modal
+    let resultHtml = '';
+    if (engine.outcome !== 'active' && engine.lastResult) {
+      const r = engine.lastResult;
+      const riskLabel =
+        r.riskTier === 'veteran'
+          ? 'Off-Road Veteran · 1.25× XP'
+          : r.riskTier === 'stalker'
+            ? 'Night Stalker · 1.35× XP & 2× Silver'
+            : r.gatekeeperId
+              ? 'Gatekeeper Victory · -12% Blight Creep'
+              : 'Road Skirmish · 1.0× XP';
+
+      const crewSummary = r.crewOutcomes
+        .map((co) => {
+          const u = engine.units.find((x) => x.specialistId === co.id);
+          const sp = SPECIALISTS[co.id];
+          const req = getXpToNextLevel(co.newLevel);
+          const curMember = u ? { level: co.newLevel, xp: u.xp } : { level: co.newLevel, xp: 0 };
+          const msNotes = co.unlockedMilestones
+            .map((lv) => `<div class="crm-milestone">★ Lv.${lv} ${MILESTONE_LABELS[lv]?.title ?? ''}: ${MILESTONE_LABELS[lv]?.summary ?? ''}</div>`)
+            .join('');
+          return `
+            <div class="crm-crew-row">
+              <img data-portrait="${sp.portraitPath}" src="${this.resolvePortraitSrc(sp.portraitPath)}" alt="${sp.primaryName}" />
+              <div class="crm-crew-info">
+                <div class="crm-crew-top">
+                  <strong>${sp.primaryName}</strong>
+                  <span>Lv.${co.newLevel}${co.xpAdded > 0 ? ` (+${co.xpAdded} XP)` : ''}</span>
+                  <span>HP ${co.hp}</span>
+                </div>
+                <div class="crm-xp-bar"><div style="width:${req > 0 ? Math.min(100, Math.round(((curMember.xp + co.xpAdded) % Math.max(1, req)) / req * 100)) : 100}%"></div></div>
+                ${msNotes}
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      const lootList =
+        r.lootItems.length > 0
+          ? r.lootItems
+              .map((it) => `${it.qty}× ${getItemDef(it.itemId)?.name ?? it.itemId}`)
+              .join(' · ')
+          : 'None';
+
+      const buttonsHtml =
+        r.outcome === 'defeat'
+          ? `
+            <div class="crm-actions">
+              <button type="button" class="pause-btn primary" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
+              <button type="button" class="pause-btn" id="btn-combat-load">Load Last Save</button>
+            </div>
+          `
+          : `
+            <div class="crm-actions">
+              <button type="button" class="pause-btn primary" id="btn-combat-continue">Return to Overworld</button>
+            </div>
+          `;
+
+      resultHtml = `
+        <div class="combat-result-backdrop">
+          <div class="combat-result-modal">
+            <h2 class="crm-title ${r.outcome}">${
+              r.outcome === 'victory' ? 'Victory!' : r.outcome === 'fled' ? 'Retreated Safely' : 'Expedition Overwhelmed'
+            }</h2>
+            <div class="crm-badge">${riskLabel}${r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
+            ${r.gatekeeperId ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>' : ''}
+            <div class="crm-crew-list">${crewSummary}</div>
+            ${
+              r.outcome === 'victory'
+                ? `<div class="crm-loot">Silver: <strong>+${r.silverReward}s</strong> · Loot: <strong>${lootList}</strong></div>`
+                : ''
+            }
+            ${buttonsHtml}
+          </div>
+        </div>
+      `;
+    }
+
+    this.contentEl.innerHTML = `${bannerHtml}${turnHtml}${actionBarHtml}${resultHtml}`;
+
+    // Wire events cleanly
+    this.contentEl.querySelectorAll<HTMLButtonElement>('[data-pick-ally]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pickAlly;
+        if (id) {
+          this.selectedSkillIdx = null;
+          ctrl.selectAlly(id);
+        }
+      });
+    });
+
+    this.contentEl.querySelectorAll<HTMLButtonElement>('[data-skill-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.skillIdx) as 0 | 1 | 2;
+        this.selectedSkillIdx = this.selectedSkillIdx === idx ? null : idx;
+        ctrl.selectSkill(idx);
+      });
+    });
+
+    this.contentEl.querySelector('#btn-combat-supply')?.addEventListener('click', () => {
+      this.supplyMenuOpen = !this.supplyMenuOpen;
+      this.render();
+    });
+
+    this.contentEl.querySelectorAll<HTMLButtonElement>('[data-supply]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.supply as 'field_bandage' | 'blight_antidote' | 'waterskin';
+        this.supplyMenuOpen = false;
+        ctrl.triggerUseSupply(id, activeAlly?.id);
+      });
+    });
+
+    this.contentEl.querySelector('#btn-combat-bait')?.addEventListener('click', () => {
+      ctrl.triggerDropBait();
+    });
+
+    this.contentEl.querySelector('#btn-combat-end-turn')?.addEventListener('click', () => {
+      this.selectedSkillIdx = null;
+      ctrl.triggerEndTurn();
+    });
+
+    this.contentEl.querySelector('#btn-combat-continue')?.addEventListener('click', () => {
+      ctrl.finalizeResult();
+    });
+
+    this.contentEl.querySelector('#btn-combat-respawn')?.addEventListener('click', () => {
+      ctrl.finalizeResult('respawn');
+    });
+
+    this.contentEl.querySelector('#btn-combat-load')?.addEventListener('click', () => {
+      ctrl.finalizeResult('load');
+    });
+  }
+
+  public destroy(): void {
+    this.unsubs.forEach((fn) => fn());
+    this.unsubs = [];
+    this.containerEl.remove();
+  }
+}
