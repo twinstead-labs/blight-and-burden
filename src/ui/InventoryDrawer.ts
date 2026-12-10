@@ -6,20 +6,10 @@ import {
   type PlacedItem,
 } from '../core/GridInventory.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
-import { getItemDef, ITEM_CATALOG, type ItemDef } from '../data/items.ts';
-import { SPECIALISTS } from '../data/specialists.ts';
+import { getItemDef, type ItemDef } from '../data/items.ts';
+import { cleanAssetKey, preloadAllUiAssets, resolveCachedAssetSrc } from './assetCache.ts';
 
 const CELL_PX = 36;
-
-function cleanAssetKey(relPath: string): string {
-  return relPath.replace(/^\.\//, '').replace(/^\//, '');
-}
-
-function resolvePublicAssetUrl(relPath: string): string {
-  const metaEnv = (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env;
-  const base = (metaEnv?.BASE_URL ?? './').replace(/\/?$/, '/');
-  return `${base}${cleanAssetKey(relPath)}`;
-}
 
 export class InventoryDrawer {
   private readonly root: HTMLElement;
@@ -36,7 +26,6 @@ export class InventoryDrawer {
   private hoverY = -1;
   private inspectedItemId: string | null = null;
   private lastRenderSignature = '';
-  private readonly assetDataUrlCache = new Map<string, string>();
 
   private unsubs: Array<() => void> = [];
 
@@ -46,56 +35,17 @@ export class InventoryDrawer {
 
     this.drawerEl = document.createElement('aside');
     this.drawerEl.id = 'inventory-drawer';
-    this.drawerEl.className = 'inventory-drawer bb-panel hidden';
+    this.drawerEl.className = 'inventory-drawer bb-modal hidden';
     this.drawerEl.setAttribute('aria-label', 'Grid Inventory');
     this.root.appendChild(this.drawerEl);
 
-    this.preloadAssets();
+    preloadAllUiAssets(this.drawerEl);
     this.bindEvents();
     this.render();
   }
 
   private resolveCachedAssetSrc(relPath: string): string {
-    const key = cleanAssetKey(relPath);
-    return this.assetDataUrlCache.get(key) ?? resolvePublicAssetUrl(relPath);
-  }
-
-  private preloadAssets(): void {
-    if (typeof fetch === 'undefined' || typeof FileReader === 'undefined') return;
-    const paths = new Set<string>();
-    for (const def of Object.values(ITEM_CATALOG)) {
-      paths.add(def.iconPath);
-    }
-    for (const sp of Object.values(SPECIALISTS)) {
-      paths.add(sp.portraitPath);
-    }
-    for (const member of this.state.party) {
-      paths.add(member.portraitPath);
-    }
-
-    for (const relPath of paths) {
-      const key = cleanAssetKey(relPath);
-      if (this.assetDataUrlCache.has(key)) continue;
-      const url = resolvePublicAssetUrl(relPath);
-      void fetch(url)
-        .then(async (resp) => {
-          if (!resp.ok) return;
-          const blob = await resp.blob();
-          if (!blob.type.startsWith('image/')) return;
-          const dataUrl = await new Promise<string | null>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-            reader.onerror = () => resolve(null);
-            reader.readAsDataURL(blob);
-          });
-          if (!dataUrl) return;
-          this.assetDataUrlCache.set(key, dataUrl);
-          this.drawerEl.querySelectorAll<HTMLImageElement>(`img[data-asset-key="${key}"]`).forEach((imgEl) => {
-            if (imgEl.src !== dataUrl) imgEl.src = dataUrl;
-          });
-        })
-        .catch(() => {});
-    }
+    return resolveCachedAssetSrc(relPath);
   }
 
   private computeRenderSignature(): string {
@@ -136,6 +86,8 @@ export class InventoryDrawer {
         EventBus.emit('save:request', 'Inventory Adjusted');
       }
     } else {
+      EventBus.emit('camp:close', undefined);
+      EventBus.emit('village:close', undefined);
       this.render();
     }
   }
@@ -199,7 +151,9 @@ export class InventoryDrawer {
       if (blighted) return blighted;
     }
     if (eff?.hp) {
-      party.sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp);
+      party.sort(
+        (a, b) => a.hp / this.state.getEffectiveCrewMaxHp(a) - b.hp / this.state.getEffectiveCrewMaxHp(b)
+      );
       return party[0];
     }
     if (eff?.sustenance) {
@@ -306,6 +260,12 @@ export class InventoryDrawer {
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
       EventBus.on('inventory:toggle', () => this.toggle()),
+      EventBus.on('camp:open', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
+      EventBus.on('village:open', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
       EventBus.on('combat:start', () => {
         if (this.isOpen) this.toggle(false);
       }),

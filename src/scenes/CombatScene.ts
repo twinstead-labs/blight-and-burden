@@ -251,10 +251,11 @@ export class CombatScene {
   }
 
   private setupLighting(gfx: 'high' | 'low'): void {
-    const hemi = new THREE.HemisphereLight(0xdce8f8, 0x3b3830, 1.15);
+    const isNight = this.engine.isNight;
+    const hemi = new THREE.HemisphereLight(isNight ? 0x6d89bf : 0xdce8f8, isNight ? 0x1e2636 : 0x3b3830, isNight ? 0.85 : 1.15);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff0d4, 1.75);
+    const sun = new THREE.DirectionalLight(isNight ? 0x90b4e8 : 0xfff0d4, isNight ? 0.95 : 1.75);
     sun.position.set(this.arenaCenterX + 16, 26, this.arenaCenterZ + 14);
     sun.target.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     sun.castShadow = gfx === 'high';
@@ -269,11 +270,17 @@ export class CombatScene {
     this.scene.add(sun);
     this.scene.add(sun.target);
 
-    const rim = new THREE.DirectionalLight(0x9bc4f2, 0.75);
+    const rim = new THREE.DirectionalLight(0x9bc4f2, isNight ? 0.55 : 0.75);
     rim.position.set(this.arenaCenterX - 18, 12, this.arenaCenterZ - 16);
     rim.target.position.set(this.arenaCenterX, 0.5, this.arenaCenterZ);
     this.scene.add(rim);
     this.scene.add(rim.target);
+
+    if (isNight) {
+      const campTorch = new THREE.PointLight(0xff9b42, 3.8, 30);
+      campTorch.position.set(this.arenaCenterX, 4.2, this.arenaCenterZ + 1.5);
+      this.scene.add(campTorch);
+    }
 
     if (this.engine.isBossFight) {
       const bossGlow = new THREE.PointLight(this.engine.gatekeeperId === 'z2' ? 0x9b4dca : 0xff9138, 3.4, 28);

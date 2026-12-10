@@ -9,6 +9,7 @@ import {
 } from '../data/combatData.ts';
 import { getItemDef, ITEM_CATALOG } from '../data/items.ts';
 import { SPECIALISTS } from '../data/specialists.ts';
+import { preloadAllUiAssets, resolveCachedAssetSrc } from './assetCache.ts';
 
 function skillSvg(key: SkillIconKey): string {
   switch (key) {
@@ -105,13 +106,11 @@ export class CombatHud {
   private controller: CombatController | null = null;
   private supplyMenuOpen = false;
   private selectedSkillIdx: 0 | 1 | 2 | null = null;
-  private readonly assetDataUrlCache = new Map<string, string>();
   private unsubs: Array<() => void> = [];
 
   constructor(root: HTMLElement, state: WorldProofState) {
     this.root = root;
     this.state = state;
-    this.preloadAssets();
 
     this.containerEl = document.createElement('div');
     this.containerEl.id = 'combat-hud';
@@ -125,6 +124,7 @@ export class CombatHud {
     this.containerEl.appendChild(this.contentEl);
     this.containerEl.appendChild(this.fpsEl);
     this.root.appendChild(this.containerEl);
+    preloadAllUiAssets(this.contentEl);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!this.engine || !this.controller || this.engine.outcome !== 'active') return;
@@ -167,36 +167,7 @@ export class CombatHud {
   }
 
   private resolveAssetSrc(relPath: string): string {
-    return this.assetDataUrlCache.get(relPath) ?? relPath;
-  }
-
-  private preloadAssets(): void {
-    if (typeof fetch === 'undefined' || typeof FileReader === 'undefined') return;
-    const paths = new Set<string>();
-    for (const sp of Object.values(SPECIALISTS)) paths.add(sp.portraitPath);
-    for (const item of Object.values(ITEM_CATALOG)) paths.add(item.iconPath);
-
-    for (const p of paths) {
-      if (this.assetDataUrlCache.has(p)) continue;
-      void fetch(p)
-        .then(async (resp) => {
-          if (!resp.ok) return;
-          const blob = await resp.blob();
-          if (!blob.type.startsWith('image/')) return;
-          const dataUrl = await new Promise<string | null>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
-            reader.onerror = () => resolve(null);
-            reader.readAsDataURL(blob);
-          });
-          if (!dataUrl) return;
-          this.assetDataUrlCache.set(p, dataUrl);
-          this.contentEl.querySelectorAll<HTMLImageElement>(`img[data-asset="${p}"]`).forEach((img) => {
-            if (img.src !== dataUrl) img.src = dataUrl;
-          });
-        })
-        .catch(() => {});
-    }
+    return resolveCachedAssetSrc(relPath);
   }
 
   public render(): void {
@@ -212,7 +183,7 @@ export class CombatHud {
 
     // 1. Top Encounter Banner
     const bannerHtml = `
-      <div class="combat-top-banner bb-panel">
+      <div class="combat-top-banner bb-hud-strip">
         <span class="cb-title">${engine.encounterTitle}</span>
         <span class="cb-div"></span>
         <span class="cb-round">Round ${engine.round}</span>
@@ -224,7 +195,7 @@ export class CombatHud {
     // 2. Bottom-Left Turn Order Strip
     const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 7);
     const turnHtml = `
-      <div class="combat-turn-strip bb-panel">
+      <div class="combat-turn-strip bb-hud-strip">
         <div class="cts-hdr">Turn Order</div>
         <div class="cts-pills">
           ${upcoming
@@ -305,7 +276,7 @@ export class CombatHud {
       const waterDef = ITEM_CATALOG.waterskin;
       const supplyPopover = this.supplyMenuOpen
         ? `
-          <div class="combat-supply-pop bb-panel">
+          <div class="combat-supply-pop bb-hud-strip">
             <button type="button" class="csp-btn bb-btn" data-supply="field_bandage" ${bandCount <= 0 || supplyUsed ? 'disabled' : ''}>
               <img class="csp-ico" data-asset="${bandDef.iconPath}" src="${this.resolveAssetSrc(bandDef.iconPath)}" alt="${bandDef.name}" />
               <span>Bandage +28 HP (${bandCount})</span>
@@ -323,7 +294,7 @@ export class CombatHud {
         : '';
 
       actionBarHtml = `
-        <div class="combat-bottom-bar bb-panel">
+        <div class="combat-bottom-bar bb-hud-strip">
           <div class="cbb-unit-card">
             <img class="cbb-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
             <div class="cbb-stats">
@@ -372,8 +343,11 @@ export class CombatHud {
     let resultHtml = '';
     if (engine.outcome !== 'active' && engine.lastResult) {
       const r = engine.lastResult;
-      const riskLabel =
-        r.riskTier === 'lair'
+      const isVictory = r.outcome === 'victory';
+      const isDefeat = r.outcome === 'defeat';
+
+      const subtitleText = isVictory
+        ? r.riskTier === 'lair'
           ? 'Blight Lair Cleared · 1.4× XP & Bonus Salvage'
           : r.riskTier === 'veteran'
             ? 'Off-Road Veteran · 1.25× XP'
@@ -381,85 +355,100 @@ export class CombatHud {
               ? 'Night Stalker · 1.35× XP & 2× Silver'
               : r.gatekeeperId
                 ? `${engine.encounterTitle} Defeated`
-                : 'Road Skirmish · 1.0× XP';
+                : 'Road Skirmish · 1.0× XP'
+        : isDefeat
+          ? `Defeated by ${engine.encounterTitle}`
+          : `Tactical Retreat · ${engine.encounterTitle}`;
 
       const unlockedSet = new Set<number>();
       const crewCards = r.crewOutcomes
         .map((co) => {
-          co.unlockedMilestones.forEach((lv) => unlockedSet.add(lv));
+          if (isVictory) {
+            co.unlockedMilestones.forEach((lv) => unlockedSet.add(lv));
+          }
           const u = engine.units.find((x) => x.specialistId === co.id);
           const sp = SPECIALISTS[co.id];
           const req = getXpToNextLevel(co.newLevel);
           const curMember = u ? { level: co.newLevel, xp: u.xp } : { level: co.newLevel, xp: 0 };
           const xpBarPct =
             req > 0 ? Math.min(100, Math.round((((curMember.xp + co.xpAdded) % Math.max(1, req)) / req) * 100)) : 100;
-          const lvBadge = co.newLevel > co.oldLevel ? `Lv.${co.oldLevel} → Lv.${co.newLevel}` : `Lv.${co.newLevel}`;
+          const lvBadge =
+            isVictory && co.newLevel > co.oldLevel ? `Lv.${co.oldLevel} → Lv.${co.newLevel}` : `Lv.${co.newLevel}`;
+          const hpLine = isDefeat
+            ? '<div class="crm-card-hp fallen">Fallen · 0 HP</div>'
+            : `<div class="crm-card-hp${co.revived ? ' revived' : ''}">${co.revived ? `Revived · ${co.hp} HP` : `HP ${co.hp}`}</div>`;
+          const xpBlock = isVictory
+            ? `<div class="crm-xp-bar"><div style="width:${xpBarPct}%"></div></div><div class="crm-card-xp">${co.xpAdded > 0 ? `+${co.xpAdded} XP` : 'No XP'}</div>`
+            : '<div class="crm-card-xp muted">No XP</div>';
+
           return `
-            <div class="crm-crew-card${co.newLevel > co.oldLevel ? ' leveled' : ''}">
+            <div class="crm-crew-card${isVictory && co.newLevel > co.oldLevel ? ' leveled' : ''}${isDefeat ? ' fallen' : ''}">
               <img class="crm-card-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${sp.primaryName}" />
               <div class="crm-card-name">${sp.primaryName}</div>
               <div class="crm-card-lv">${lvBadge}</div>
-              <div class="crm-xp-bar"><div style="width:${xpBarPct}%"></div></div>
-              <div class="crm-card-xp">${co.xpAdded > 0 ? `+${co.xpAdded} XP` : 'No XP'}</div>
-              <div class="crm-card-hp${co.revived ? ' revived' : ''}">${co.revived ? `Revived · ${co.hp} HP` : `HP ${co.hp}`}</div>
+              ${xpBlock}
+              ${hpLine}
             </div>
           `;
         })
         .join('');
 
-      const uniqueMilestones = [...unlockedSet].sort((a, b) => a - b);
+      const uniqueMilestones = isVictory ? [...unlockedSet].sort((a, b) => a - b) : [];
       const milestoneStripHtml =
-        uniqueMilestones.length > 0
+        isVictory && uniqueMilestones.length > 0
           ? `<div class="crm-milestone-strip">${uniqueMilestones
               .map((lv) => `<div class="crm-milestone-line">★ <strong>Lv.${lv} ${MILESTONE_LABELS[lv]?.title ?? ''}:</strong> ${MILESTONE_LABELS[lv]?.summary ?? ''}</div>`)
               .join('')}</div>`
           : '';
 
-      const lootTilesHtml =
-        r.outcome === 'victory'
-          ? `
-            <div class="crm-loot-tray">
-              <div class="crm-loot-tile">
-                <div class="crm-loot-ico">${SVG_SILVER_COIN}</div>
-                <div class="crm-loot-meta"><strong>+${r.silverReward}s</strong><span>Silver</span></div>
-              </div>
-              ${r.lootItems
-                .map((it) => {
-                  const def = getItemDef(it.itemId);
-                  const icoPath = def?.iconPath ?? ITEM_CATALOG.war_salvage.iconPath;
-                  return `
-                    <div class="crm-loot-tile">
-                      <img class="crm-loot-ico-img" data-asset="${icoPath}" src="${this.resolveAssetSrc(icoPath)}" alt="${def?.name ?? it.itemId}" />
-                      <div class="crm-loot-meta"><strong>${it.qty}×</strong><span>${def?.name ?? it.itemId}</span></div>
-                    </div>
-                  `;
-                })
-                .join('')}
+      const lootTilesHtml = isVictory
+        ? `
+          <div class="crm-loot-tray">
+            <div class="crm-loot-tile">
+              <div class="crm-loot-ico">${SVG_SILVER_COIN}</div>
+              <div class="crm-loot-meta"><strong>+${r.silverReward}s</strong><span>Silver</span></div>
             </div>
-          `
-          : '';
+            ${r.lootItems
+              .map((it) => {
+                const def = getItemDef(it.itemId);
+                const icoPath = def?.iconPath ?? ITEM_CATALOG.war_salvage.iconPath;
+                return `
+                  <div class="crm-loot-tile">
+                    <img class="crm-loot-ico-img" data-asset="${icoPath}" src="${this.resolveAssetSrc(icoPath)}" alt="${def?.name ?? it.itemId}" />
+                    <div class="crm-loot-meta"><strong>${it.qty}×</strong><span>${def?.name ?? it.itemId}</span></div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
 
-      const buttonsHtml =
-        r.outcome === 'defeat'
-          ? `
-            <div class="crm-actions">
-              <button type="button" class="scout-engage-btn bb-btn-danger" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
-              <button type="button" class="scout-fallback-btn bb-btn" id="btn-combat-load">Load Last Save</button>
-            </div>
-          `
-          : `
-            <div class="crm-actions">
-              <button type="button" class="crm-continue-btn bb-btn-primary" id="btn-combat-continue">Return to Overworld</button>
-            </div>
-          `;
+      const outcomeBannerHtml =
+        isVictory && r.gatekeeperId
+          ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>'
+          : isDefeat
+            ? '<div class="crm-defeat-banner">Retreating to Ashenford Gate · Crew revived at 35% HP · -10% Silver · +4% Blight Creep</div>'
+            : '';
+
+      const buttonsHtml = isDefeat
+        ? `
+          <div class="crm-actions">
+            <button type="button" class="scout-engage-btn bb-btn-danger" id="btn-combat-respawn">Respawn at Ashenford Gate</button>
+            <button type="button" class="scout-fallback-btn bb-btn" id="btn-combat-load">Load Last Save</button>
+          </div>
+        `
+        : `
+          <div class="crm-actions">
+            <button type="button" class="crm-continue-btn bb-btn-primary" id="btn-combat-continue">Return to Overworld</button>
+          </div>
+        `;
 
       resultHtml = `
         <div class="combat-result-backdrop">
-          <div class="combat-result-modal bb-panel">
-            <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
-            <span class="sb-corner bl"></span><span class="sb-corner br"></span>
+          <div class="combat-result-modal bb-modal">
             <h2 class="crm-title ${r.outcome}">${
-              r.outcome === 'victory'
+              isVictory
                 ? r.gatekeeperId
                   ? 'GATEKEEPER SLAIN'
                   : 'VICTORY'
@@ -468,8 +457,8 @@ export class CombatHud {
                   : 'EXPEDITION OVERWHELMED'
             }</h2>
             <div class="sb-divider bb-divider"></div>
-            <div class="crm-badge">${riskLabel}${r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
-            ${r.gatekeeperId ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>' : ''}
+            <div class="crm-badge">${subtitleText}${isVictory && r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
+            ${outcomeBannerHtml}
             <div class="crm-crew-grid">${crewCards}</div>
             ${milestoneStripHtml}
             ${lootTilesHtml}

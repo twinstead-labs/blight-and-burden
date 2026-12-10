@@ -141,15 +141,27 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 
 ---
 
-## 6. Single-Screen Camp System (Strict Resolution Order)
-Unchanged from v2.1 (`Max 2 Camp Duties`, `4h/8h/12h` Night Roster watches, `Balanced / High Alert / Full Sleep` presets, Waystations `0%` Ambush, strict 4-step `CampResolver`).
+## 6. Single-Screen Camp System (`[C]`, Gate 3.3)
+- **Context Routing:** Pressing `[C]` inside Ashenford opens `VillageModal`; in Wilderness or within `24m` of a Waystation opens `CampModal`.
+- **Ambush Risk %:** `0%` inside Waystation Sanctuaries (`Free Warmth`); Wilderness starts at `35%` (Z1) / `45%` (Z2) / `55%` (Z3), cut by `-15%` with `Pitch Torch` and `-20%` per Watcher (`-25%` for `Rowan`/`Pip`), clamped `0%..80%`.
+- **Ration Tiers (Canonical `provisions`):**
+  - `No Rations (0p)`: `-10% HP`, `Sustenance` drops to `20%`, `Stamina = 0` (`Exhausted` next battle).
+  - `Standard Rations (2p, or 1p w/ Bramwell)`: `100%` Sustenance, `+45%` HP (`+65%` Waystation), `100%` Stamina, `VP → 6/6`.
+  - `Hearty Meal (4p, or 3p w/ Bramwell)`: `100%` Sustenance/HP/Stamina, `VP → 6/6`, grants single-battle **`Well-Fed`** (`+10% Max HP & +1 Move` for next combat; cleared immediately when combat ends).
+- **Crew Roles:** `Rest`, `Keep Watch`, `Tend Wounds` (`Oona` grants `+20%` bonus HP healing to other crew & cures `Blighted`/`Bleed`), `Field Cook / Tinker` (`Bramwell` cuts ration cost `-1p`, min `1p`; `Tamsin` repairs `+35%` Cart Wheel or converts `1× War Salvage → 1× Field Bandage`).
+- **Wilderness Ambush Resolution Order:** Supplies deduct ONCE on clicking `Rest Until Dawn (06:00)`; ambush combat (`surprised: watcherCount === 0`) resolves recovery & Dawn `06:00` ONLY on Victory (Defeat or `[B] Bait` retreat clears `pendingCampRecovery`).
 
 ---
 
-## 7. Ashenford Village Economy, Ruins & Anti-Softlock
-- **Blight Creep (`0% → 100%`):** Base **`+4.5%/day`** → Wall upgrades reduce daily creep & pushback (Gate 3.3); `-12%` immediately per Gatekeeper defeated.
-- **4 Upgradeable Facilities & Living NPCs (`Quaternius_Modular_NPC`):** Blacksmith (*Garrick*), Apothecary (*Maren*), Wainwright & Stables (*Alden*), Ashenford Wall (*Captain Serra*).
-- **§7.4 Party Wipe & Anti-Softlock:** Equipped Gear & War-Relics auto-recovered, permanent facility/boss state, free Lv.1 volunteers below 4 crew, emergency rations if Prov < 2.
+## 7. Ashenford Village Economy, Ruins & Anti-Softlock (Gate 3.3)
+- **Blight Creep (`0% → 100%`):** Base **`+4.5%/day`** → Wall Lv.1 **`+3.5%/day`** (`-5%` immediate) → Wall Lv.2 **`+2.5%/day`** (`-10%` immediate, `+10m` Z1 Day vision); `-12%` immediately per Gatekeeper defeated.
+- **4 Upgradeable Facilities & Living NPCs (`villageLevels` persisted dynamically):**
+  - **Blacksmith (*Garrick*):** Lv.1 (`30s + 2 War Salvage` → `+2 ATK / +1 DEF`, unlocks `Torch 6s`); Lv.2 (`65s + 4 War Salvage` → `+4 ATK / +3 DEF`). Always buys `War Salvage (+12s)`, `Broken Field Relic (+45s)`, `Broken Grand Relic (+80s)`.
+  - **Apothecary (*Maren*):** Lv.1 (`25s + 2 War Salvage` → Medical Shop `Bandage 12s`, `Antidote 18s` & `Garrison Rest` heals `100% HP + Cures Blighted`); Lv.2 (`55s + 3 War Salvage` → `-20%` Medical Shop prices, `+10% Max HP`).
+  - **Stables & Provisioner (*Alden*):** Provisioner always open at Lv.0 (`Provisions 10s`, `Clean Waterskin 8s`); Lv.1 (`40s + 1 War Salvage` → Pack Mule `5×3`, `48 kg`); Lv.2 (`90s + 3 War Salvage` → Expedition Cart `6×4`, `95 kg`).
+  - **Wall & Watch (*Capt. Serra*):** Lv.1 (`35s + 2 War Salvage`); Lv.2 (`75s + 4 War Salvage`).
+- **Anti-Lost-Silver Rule:** Shop purchases check active `GridInventory` capacity strictly before deducting Silver; full grids abort safely without overflowing or losing Silver.
+- **§7.4 Party Wipe & Anti-Softlock:** Clicking `Respawn at Ashenford Gate` revives crew at `35% HP`, deducts `-10% Silver`, adds `+4%` Blight Creep (clamped `0..100%`), clears `pendingCampRecovery`, and returns Torin cleanly to Ashenford North Gate.
 
 ---
 

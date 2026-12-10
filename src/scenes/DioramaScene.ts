@@ -3,7 +3,8 @@ import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
-import { getAshenfordHoverLabel, isInsideAshenfordFootprint } from '../core/ashenfordLayout.ts';
+import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
+import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
@@ -37,7 +38,7 @@ import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
 import { createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
 import { StylizedWindGrass } from './StylizedWindGrass.ts';
-import { buildAshenfordFortress, type FacilityAnchor } from './VillageBuilder.ts';
+import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import { createBeerLambertWater, type RiverWaterObject } from './WaterShader.ts';
 
 interface AnimatedUnit {
@@ -101,6 +102,7 @@ interface ChunkBox {
 
 interface NatureMacroChunk {
   obj: THREE.Group;
+  decorGroup: THREE.Group;
   minX: number;
   maxX: number;
   minZ: number;
@@ -324,6 +326,9 @@ export class DioramaScene {
   private poiMarkers: Array<{ poi: PoiDef; beacon: THREE.Mesh }> = [];
   private torchFlames: THREE.Mesh[] = [];
   private facilityAnchors: FacilityAnchor[] = [];
+  private villageSlots?: Record<VillageFacilityId, VillageSlotHandle>;
+  private facilityLightAnchors: LightAnchor[] = [];
+  private isCampModalOpen = false;
   private lastBadgesInTown = false;
 
   private zoomDist = DEFAULT_ZOOM_DIST;
@@ -497,7 +502,8 @@ export class DioramaScene {
     for (const s of this.terrainUniformShaders) {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
-    this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.21, true);
+    this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.20, false);
+    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? null : 380);
 
     // Critical Three.js live shadow reallocation fix
     if (!initial && this.sunLight.shadow.map) {
@@ -812,7 +818,8 @@ export class DioramaScene {
       radius: 48,
       cellSize: 6,
     });
-    this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.21, true);
+    this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.20, true);
+    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? null : 380);
     this.scene.add(this.windGrass);
   }
 
@@ -1276,13 +1283,17 @@ export class DioramaScene {
     this.torchFlames.push(...villageRes.flameMeshes);
     this.firePositions.push(...villageRes.firePositions);
     this.facilityAnchors = villageRes.facilityAnchors;
+    this.villageSlots = villageRes.slots;
     for (const lu of villageRes.livestockUnits) {
       this.townUnitRoots.add(lu.root);
       this.cullableUnits.push({ root: lu.root, shadowIdx: -1, shadowScale: 1.0, mixer: lu.mixer, visRadius: 34, animRadius: 24 });
     }
     for (const p of villageRes.lightAnchors) {
-      this.lightAnchors.push({ pos: p, color: 0xff9b3b, intensity: 4.2, distance: 20 });
+      const anc: LightAnchor = { pos: p, color: 0xff9b3b, intensity: 4.2, distance: 20 };
+      this.lightAnchors.push(anc);
+      this.facilityLightAnchors.push(anc);
     }
+    this.syncVillageVisuals();
 
     // 2. Static 100x100m Nature Macro-Chunks (Zero tree popping, frustumCulled=false)
     const natureAssets: Record<string, { scene: THREE.Object3D; tint?: number; strength?: number; isTree: boolean }> = {
@@ -1448,6 +1459,8 @@ export class DioramaScene {
     const colScratch = new THREE.Color();
     for (const cell of cellMap.values()) {
       const cellGroup = new THREE.Group();
+      const decorGroup = new THREE.Group();
+      cellGroup.add(decorGroup);
       for (const [kind, entries] of cell.byKind) {
         const meshes = preparedMeshesByKind.get(kind);
         if (!meshes || entries.length === 0) continue;
@@ -1467,12 +1480,14 @@ export class DioramaScene {
           inst.receiveShadow = false;
           inst.computeBoundingSphere();
           inst.frustumCulled = !pm.isTree;
-          cellGroup.add(inst);
+          if (pm.isTree) cellGroup.add(inst);
+          else decorGroup.add(inst);
         }
       }
       this.scene.add(cellGroup);
       this.natureMacroChunks.push({
         obj: cellGroup,
+        decorGroup,
         minX: cell.minX,
         maxX: cell.maxX,
         minZ: cell.minZ,
@@ -2501,7 +2516,7 @@ export class DioramaScene {
         this.targetZoomDist = DEFAULT_ZOOM_DIST;
         EventBus.emit('camera:yaw', this.cameraYaw);
       } else if (k === 't') {
-        this.state.cycleTransport();
+        this.state.cycleTransport(e.shiftKey);
       } else if (k === 'g') {
         this.state.toggleGatekeepersDebug();
         this.syncDefeatedGatekeepers();
@@ -2643,6 +2658,19 @@ export class DioramaScene {
       }),
       EventBus.on('interact:trigger', () => {
         if (this.activeCombatScene) return;
+        if (this.state.isInsideAshenford()) {
+          let bestId: VillageFacilityId = 'blacksmith';
+          let bestD = Infinity;
+          for (const fac of ASHENFORD_FACILITIES) {
+            const d = Math.hypot(this.state.partyX - fac.cx, this.state.partyZ - fac.cz);
+            if (d < bestD) {
+              bestD = d;
+              bestId = fac.id;
+            }
+          }
+          EventBus.emit('village:open', bestD <= 18 ? bestId : 'blacksmith');
+          return;
+        }
         if (this.state.lootNearbyPoiOrSalvage()) {
           for (const pm of this.poiMarkers) pm.beacon.visible = !pm.poi.looted;
           for (const cache of this.state.map.salvageCaches) {
@@ -2652,6 +2680,29 @@ export class DioramaScene {
             }
           }
         }
+      }),
+      EventBus.on('camp:open', () => {
+        this.isCampModalOpen = true;
+      }),
+      EventBus.on('camp:close', () => {
+        this.isCampModalOpen = false;
+      }),
+      EventBus.on('village:upgraded', () => {
+        this.syncVillageVisuals();
+        EventBus.emit('combat:sfx', 'vp_hold');
+        EventBus.emit('save:request', 'Village Upgrade');
+      }),
+      EventBus.on('camp:ambush-start', ({ zone, surprised }) => {
+        const squad = buildEnemySquadForEncounter(zone, 'stalker');
+        this.encounterCooldownMs = 0;
+        this.enterCombat({
+          zone,
+          riskTier: 'stalker',
+          encounterTitle: `Night Camp Ambush (${squad.title})`,
+          enemies: squad.members,
+          surprised,
+          isNight: true,
+        });
       }),
       EventBus.on('combat:scout-decision', ({ engage }) => {
         this.state.setModalOpen(false);
@@ -2859,9 +2910,9 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    const fwdLim = isHigh ? 85 : 74;
-    const backLim = isHigh ? 42 : 42;
-    const rightLim = isHigh ? 72 : 62;
+    const fwdLim = isHigh ? 85 : 62;
+    const backLim = isHigh ? 42 : 28;
+    const rightLim = isHigh ? 72 : 50;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -2873,9 +2924,9 @@ export class DioramaScene {
       const localForward = dx * this._camFwd.x + dz * this._camFwd.z;
       const localRight = dx * this._camRight.x + dz * this._camRight.z;
       const vis =
-        localForward <= 85 + halfSize &&
-        localForward >= -(42 + halfSize) &&
-        Math.abs(localRight) <= 72 + halfSize;
+        localForward <= fwdLim + halfSize &&
+        localForward >= -(backLim + halfSize) &&
+        Math.abs(localRight) <= rightLim + halfSize;
       if (c.obj.visible !== vis) c.obj.visible = vis;
     }
 
@@ -2903,6 +2954,8 @@ export class DioramaScene {
         Math.abs(localRight) <= rightLim + halfSize;
       if (mc.obj.visible !== vis) mc.obj.visible = vis;
       if (vis) {
+        const decorVis = isHigh || dx * dx + dz * dz <= (48 + halfSize) * (48 + halfSize);
+        if (mc.decorGroup.visible !== decorVis) mc.decorGroup.visible = decorVis;
         for (let k = 0; k < mc.treePositions.length; k++) {
           const tp = mc.treePositions[k];
           const tdx = tp.x - focusX;
@@ -2939,6 +2992,14 @@ export class DioramaScene {
 
     this.trackFps(rawDeltaMs);
     if (this.state.isModalOpen) {
+      if (!this.state.isAudioSuspended) {
+        this.audio.update(dt, 0, this.state.map.terrainAt(this.state.partyX, this.state.partyZ), {
+          isNight: this.state.time.isNight(),
+          timeHours: this.state.time.timeHours,
+          inAshenford: this.state.isInsideAshenford(),
+          campFireBoost: this.isCampModalOpen,
+        });
+      }
       this.renderer.render(this.scene, this.camera);
       return;
     }
@@ -3092,6 +3153,38 @@ export class DioramaScene {
     this.renderer.render(this.scene, this.camera);
   };
 
+  private syncVillageVisuals(): void {
+    if (!this.villageSlots) return;
+    const toStage = (lv: number) => (lv >= 2 ? 'lv2' : lv === 1 ? 'lv1' : 'ruin');
+    this.villageSlots.blacksmith.setStage(toStage(this.state.villageLevels.blacksmith));
+    this.villageSlots.apothecary.setStage(toStage(this.state.villageLevels.apothecary));
+    this.villageSlots.stables.setStage(toStage(this.state.villageLevels.stables));
+    this.villageSlots.wall.setStage(toStage(this.state.villageLevels.wall));
+
+    const maxLv = Math.max(
+      this.state.villageLevels.blacksmith,
+      this.state.villageLevels.apothecary,
+      this.state.villageLevels.wall
+    );
+    for (const anc of this.facilityLightAnchors) {
+      anc.intensity = 4.2 + maxLv * 0.9;
+    }
+  }
+
+  private getFacilityDynamicLabel(id: VillageFacilityId): string {
+    const lv = this.state.villageLevels[id];
+    switch (id) {
+      case 'blacksmith':
+        return lv === 0 ? '⚒ Blacksmith (Ruin)' : `⚒ Blacksmith (Lv.${lv})`;
+      case 'apothecary':
+        return lv === 0 ? '⚗ Apothecary (Ruin)' : `⚗ Apothecary (Lv.${lv})`;
+      case 'stables':
+        return `🐎 Stables (Lv.${lv})`;
+      case 'wall':
+        return `🛡 Wall & Watch (Lv.${lv})`;
+    }
+  }
+
   private updateProjectedFacilityBadges(): void {
     if (this.facilityAnchors.length === 0) return;
     const inTown = this.state.isInsideAshenford();
@@ -3102,14 +3195,15 @@ export class DioramaScene {
     const h = this.parentEl.clientHeight || window.innerHeight || 720;
 
     const out: FacilityBadgeScreenItem[] = this.facilityAnchors.map((anc) => {
+      const label = this.getFacilityDynamicLabel(anc.id);
       if (!inTown) {
-        return { id: anc.id, label: anc.badgeText, screenX: -200, screenY: -200, visible: false };
+        return { id: anc.id, label, screenX: -200, screenY: -200, visible: false };
       }
       this._vC.copy(anc.pos).project(this.camera);
       const visible = this._vC.z >= -1 && this._vC.z <= 1;
       return {
         id: anc.id,
-        label: anc.badgeText,
+        label,
         screenX: (this._vC.x * 0.5 + 0.5) * w,
         screenY: (-this._vC.y * 0.5 + 0.5) * h,
         visible,
@@ -3417,6 +3511,8 @@ export class DioramaScene {
     lairId?: string;
     gatekeeperId?: 'z1' | 'z2';
     enemies: MonsterArchetype[];
+    surprised?: boolean;
+    isNight?: boolean;
   }): void {
     if (this.activeCombatScene || !this.combatAssetPool) return;
     this.activeWaypoints = [];
@@ -3459,6 +3555,10 @@ export class DioramaScene {
       wheelIntegrity: this.state.wheelIntegrity,
       muleCalmness: this.state.muleCalmness,
       inventory: this.state.inventory,
+      villageLevels: { ...this.state.villageLevels },
+      campBuff: this.state.campBuff ? { ...this.state.campBuff } : null,
+      isNight: opts.isNight ?? this.state.time.isNight(),
+      surprised: opts.surprised,
       seed: Math.round(this.state.partyX * 13 + this.state.partyZ * 7 + this.state.day * 97),
     });
 
@@ -3503,7 +3603,11 @@ export class DioramaScene {
         this.encounterCooldownMs = 2500;
         this.syncDynamicPatrolMeshes(false);
         this.syncDefeatedGatekeepers();
-        if (result.gatekeeperId) {
+        if (this.state.pendingCampRecovery) {
+          const summary = applyCampRecoveryAndDawn(this.state, this.state.pendingCampRecovery);
+          EventBus.emit('combat:sfx', 'heal_potion');
+          EventBus.emit('toast:show', { text: summary, tone: 'amber' });
+        } else if (result.gatekeeperId) {
           EventBus.emit('toast:show', {
             text: `Gatekeeper Defeated! Northern canyon opened & Blight Creep reduced by 12%!`,
             tone: 'amber',
@@ -4060,6 +4164,7 @@ export class DioramaScene {
       if (m) m.visible = !cache.looted;
     }
     this.syncTransport();
+    this.syncVillageVisuals();
     this.syncDynamicPatrolMeshes(true);
     this.syncDefeatedGatekeepers();
     this.positionCameraImmediate();

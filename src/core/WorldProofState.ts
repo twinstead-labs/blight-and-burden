@@ -13,12 +13,20 @@ import {
   type TransportTier,
 } from '../data/terrain.ts';
 import { applyCrewXpToState, getCrewCombatStats } from '../data/combatData.ts';
+import type { CampBuffState, PendingCampRecovery } from './CampSystem.ts';
 import type { CombatResult } from './CombatEngine.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import { GridInventory } from './GridInventory.ts';
 import { MonsterSpawner } from './MonsterSpawner.ts';
 import type { CampaignTelemetry, SavePayloadV1 } from './SaveManager.ts';
 import { TimeSystem } from './TimeSystem.ts';
+import {
+  DEFAULT_VILLAGE_LEVELS,
+  getUnlockedTransportFromStables,
+  getVillageStatBonuses,
+  normalizeVillageLevels,
+  type VillageLevels,
+} from './VillageEconomy.ts';
 import {
   ASHENFORD_BOUNDS,
   GATE_POS,
@@ -147,7 +155,12 @@ export class WorldProofState {
   public masterVolume = readPersistedMasterVolume();
   public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
+  public isAudioSuspended = false;
   public cameraYaw = 0;
+  public villageLevels: VillageLevels = DEFAULT_VILLAGE_LEVELS();
+  public unlockedTransportTier: TransportTier = 'backpack';
+  public campBuff: CampBuffState | null = null;
+  public pendingCampRecovery: PendingCampRecovery | null = null;
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
@@ -249,13 +262,38 @@ export class WorldProofState {
     return this.party.map((c) => c.id);
   }
 
+  public getEffectiveCrewMaxHp(member: CrewMember): number {
+    const baseMax = getCrewCombatStats(member.id, member.level).maxHp;
+    const bonusMult = getVillageStatBonuses(this.villageLevels).maxHpMult;
+    return Math.round(baseMax * bonusMult);
+  }
+
+  public getDailyBlightCreepRate(): number {
+    return getVillageStatBonuses(this.villageLevels).dailyBlightCreep;
+  }
+
   public getSightRadiusM(): number {
     const base = this.getPartyClasses().includes('scout') ? 52 : 42;
-    return Math.round(base * this.time.getVisionMultiplier());
+    const visionBonus =
+      !this.time.isNight() && this.getCurrentZone() === 1
+        ? getVillageStatBonuses(this.villageLevels).z1DayVisionBonusM
+        : 0;
+    return Math.round(base * this.time.getVisionMultiplier()) + visionBonus;
   }
 
   public canSprint(): boolean {
     return this.party.some((m) => m.stamina > 0);
+  }
+
+  public advanceToDawn(): { day: number; creepDelta: number; blightCreep: number } {
+    this.time.day += 1;
+    this.day = this.time.day;
+    this.time.timeHours = 6.0;
+    const creepDelta = this.getDailyBlightCreepRate();
+    this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepDelta).toFixed(1))));
+    this.spawner.refillAtDawn(this.partyX, this.partyZ);
+    EventBus.emit('state:changed', undefined);
+    return { day: this.day, creepDelta, blightCreep: this.blightCreep };
   }
 
   public updateTime(dt: number, partyIsMoving = false): void {
@@ -263,9 +301,10 @@ export class WorldProofState {
     const res = this.time.update(dt, paused);
     this.day = this.time.day;
     if (res.dayChanged) {
-      this.blightCreep = Math.min(100, Number((this.blightCreep + 4.5).toFixed(1)));
+      const creepRate = this.getDailyBlightCreepRate();
+      this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepRate).toFixed(1))));
       EventBus.emit('toast:show', {
-        text: `Dawn of Day ${this.day} — Blight Creep rises (+4.5% → ${this.blightCreep}%).`,
+        text: `Dawn of Day ${this.day} — Blight Creep rises (+${creepRate}% → ${this.blightCreep}%).`,
         tone: 'blight',
       });
     }
@@ -535,14 +574,32 @@ export class WorldProofState {
     EventBus.emit('save:request', 'Gatekeeper Toggle');
   }
 
-  public cycleTransport(): void {
-    const order: TransportTier[] = ['backpack', 'mule', 'cart'];
-    const next = order[(order.indexOf(this.transport) + 1) % order.length];
+  public cycleTransport(devOverride = false): void {
+    const fullOrder: TransportTier[] = ['backpack', 'mule', 'cart'];
+    const unlockedOrder: TransportTier[] =
+      this.unlockedTransportTier === 'cart'
+        ? fullOrder
+        : this.unlockedTransportTier === 'mule'
+          ? ['backpack', 'mule']
+          : ['backpack'];
+    const pool = devOverride ? fullOrder : unlockedOrder;
+
+    if (!devOverride && pool.length <= 1) {
+      EventBus.emit('toast:show', {
+        text: 'Rebuild Stables in Ashenford to unlock Pack Mule & Expedition Cart ([Shift+T] QA preview).',
+        tone: 'info',
+      });
+      return;
+    }
+
+    const curIdx = pool.indexOf(this.transport);
+    const next = pool[(curIdx >= 0 ? curIdx + 1 : 0) % pool.length];
     this.transport = next;
     const { movedToOverflow } = this.inventory.setTransportTier(next);
     const label = next === 'backpack' ? 'Backpack (4x2)' : next === 'mule' ? 'Pack Mule (5x3)' : 'Expedition Cart (6x4)';
     const ovText = movedToOverflow > 0 ? ` · ${movedToOverflow} item(s) moved to Overflow` : '';
-    EventBus.emit('toast:show', { text: `Transport switched to ${label}${ovText}`, tone: 'amber' });
+    const prefix = devOverride ? '[Dev] ' : '';
+    EventBus.emit('toast:show', { text: `${prefix}Transport switched to ${label}${ovText}`, tone: 'amber' });
     this.syncInventoryChanges();
   }
 
@@ -587,6 +644,9 @@ export class WorldProofState {
       activePatrols: spawnerData.activePatrols,
       defeatedPatrolIds: spawnerData.defeatedSlotKeys,
       clearedLairIds: [...this.clearedLairIds],
+      villageLevels: { ...this.villageLevels },
+      unlockedTransportTier: this.unlockedTransportTier,
+      campBuff: this.campBuff ? { ...this.campBuff } : null,
     };
   }
 
@@ -597,9 +657,14 @@ export class WorldProofState {
     this.day = save.day;
     this.time.day = save.day;
     this.time.timeHours = Math.max(0, Math.min(23.99, save.timeOfDayMinutes / 60));
-    this.blightCreep = save.blightCreep;
+    this.blightCreep = Math.max(0, Math.min(100, save.blightCreep));
     this.silver = save.silver;
     this.valorPoints = save.valorPoints;
+    this.villageLevels = normalizeVillageLevels(save.villageLevels);
+    this.unlockedTransportTier =
+      save.unlockedTransportTier ?? getUnlockedTransportFromStables(this.villageLevels.stables);
+    this.campBuff = save.campBuff?.wellFed ? { wellFed: true } : null;
+    this.pendingCampRecovery = null;
     this.transport = save.transportTier ?? 'backpack';
     this.wheelIntegrity = save.wheelIntegrity ?? 100;
     this.muleCalmness = save.muleCalmness ?? 100;
@@ -611,9 +676,9 @@ export class WorldProofState {
       const src = save.party[i];
       dst.level = Math.max(1, src.level ?? 1);
       dst.xp = Math.max(0, src.xp ?? 0);
-      const expectedMaxHp = getCrewCombatStats(dst.id, dst.level).maxHp;
-      dst.maxHp = Math.max(expectedMaxHp, src.maxHp ?? expectedMaxHp);
-      dst.hp = Math.min(dst.maxHp, src.hp);
+      dst.maxHp = getCrewCombatStats(dst.id, dst.level).maxHp;
+      const effectiveMaxHp = this.getEffectiveCrewMaxHp(dst);
+      dst.hp = Math.min(effectiveMaxHp, Math.max(0, src.hp));
       dst.stamina = src.stamina;
       dst.maxStamina = src.maxStamina;
       dst.sustenance = src.sustenance;
@@ -657,16 +722,20 @@ export class WorldProofState {
     this.wheelIntegrity = Math.max(0, Math.min(100, this.wheelIntegrity + result.wheelDelta));
     this.muleCalmness = Math.max(0, Math.min(100, this.muleCalmness + result.calmDelta));
 
+    // Single-battle lifecycle: Well-Fed expires immediately at conclusion of 1 battle
+    this.campBuff = null;
+
     for (const co of result.crewOutcomes) {
       const m = this.party.find((p) => p.id === co.id);
       if (!m) continue;
       if (co.xpAdded > 0) {
         applyCrewXpToState(m, co.xpAdded);
       }
+      const effMaxHp = this.getEffectiveCrewMaxHp(m);
       if (result.outcome === 'victory' && co.hp <= 0) {
-        m.hp = Math.max(1, Math.round(m.maxHp * 0.15));
+        m.hp = Math.max(1, Math.round(effMaxHp * 0.15));
       } else {
-        m.hp = Math.max(0, Math.min(m.maxHp, co.hp));
+        m.hp = Math.max(0, Math.min(effMaxHp, co.hp));
       }
       m.blighted = co.blighted;
     }
@@ -691,6 +760,9 @@ export class WorldProofState {
       if (result.lairId) {
         this.clearedLairIds.add(result.lairId);
       }
+    } else {
+      // Defeat or Retreat clears any unapplied wilderness ambush camp recovery
+      this.pendingCampRecovery = null;
     }
 
     this.syncInventoryChanges();
@@ -700,10 +772,18 @@ export class WorldProofState {
     this.partyX = START_POS.x;
     this.partyZ = START_POS.z;
     for (const m of this.party) {
-      m.hp = Math.max(1, Math.round(m.maxHp * 0.4));
+      const effMaxHp = this.getEffectiveCrewMaxHp(m);
+      m.hp = Math.max(1, Math.round(effMaxHp * 0.35));
       m.stamina = m.maxStamina;
       m.blighted = false;
     }
+    this.silver = Math.max(0, Math.floor(this.silver * 0.90));
+    this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + 4).toFixed(1))));
+    this.pendingCampRecovery = null;
+    this.campBuff = null;
+    this.stamDebtPerMember = this.party.map(() => 0);
+    this.sustDebt = 0;
+    this.wheelDebt = 0;
     this.valorPoints = this.maxValorPoints;
     this.syncInventoryChanges();
   }
@@ -744,10 +824,16 @@ export class WorldProofState {
     EventBus.emit('state:changed', undefined);
   }
 
-  public setModalOpen(open: boolean): void {
-    if (this.isModalOpen === open) return;
+  public setModalOpen(open: boolean, suspendAudio = true): void {
+    const targetAudioSuspended = open && suspendAudio;
+    const modalChanged = this.isModalOpen !== open;
+    const audioChanged = this.isAudioSuspended !== targetAudioSuspended;
+    if (!modalChanged && !audioChanged) return;
+
     this.isModalOpen = open;
-    EventBus.emit('game:paused', open);
+    this.isAudioSuspended = targetAudioSuspended;
+    if (modalChanged) EventBus.emit('game:paused', open);
+    if (audioChanged) EventBus.emit('audio:suspended', targetAudioSuspended);
     EventBus.emit('state:changed', undefined);
   }
 }

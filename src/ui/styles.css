@@ -14,20 +14,47 @@
   --bar-stam: #4a8f54;
 }
 
-/* ---------- Shared Unified Diegetic Dark-Fantasy UI System (.bb-*) ---------- */
-.bb-panel {
+/* ---------- Shared Unified Diegetic Dark-Fantasy UI System (2-Tier) ---------- */
+/* Tier 1: Large Modals & Drawers (.bb-modal) — warm #9a7d52 brass L-corners */
+.bb-modal {
   background:
-    linear-gradient(#c9a66b, #c9a66b) top left / 9px 2px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) top left / 2px 9px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) top right / 9px 2px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) top right / 2px 9px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) bottom left / 9px 2px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) bottom left / 2px 9px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) bottom right / 9px 2px no-repeat,
-    linear-gradient(#c9a66b, #c9a66b) bottom right / 2px 9px no-repeat,
-    linear-gradient(180deg, rgba(22, 27, 35, 0.96) 0%, rgba(13, 16, 22, 0.98) 100%) !important;
-  border: 1px solid #303742 !important;
-  box-shadow: inset 0 1px 0 rgba(255, 235, 195, 0.06), 0 10px 28px rgba(0, 0, 0, 0.65) !important;
+    linear-gradient(#9a7d52, #9a7d52) top left / 9px 2px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) top left / 2px 9px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) top right / 9px 2px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) top right / 2px 9px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) bottom left / 9px 2px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) bottom left / 2px 9px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) bottom right / 9px 2px no-repeat,
+    linear-gradient(#9a7d52, #9a7d52) bottom right / 2px 9px no-repeat,
+    radial-gradient(circle at 50% 0%, rgba(92, 70, 38, 0.18), rgba(13, 16, 22, 0.98) 66%) !important;
+  border: 1px solid #594b38 !important;
+  box-shadow: inset 0 1px 0 rgba(212, 175, 112, 0.12), 0 14px 36px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* Tier 2: Thin HUD Strips, Dock & Hover Tooltips — NO corner brackets */
+.bb-hud-strip,
+.bb-tooltip,
+.bb-panel {
+  background: rgba(13, 16, 22, 0.90) !important;
+  border: 1px solid #4a4134 !important;
+  box-shadow: inset 0 1px 0 rgba(212, 175, 112, 0.14), 0 4px 12px rgba(0, 0, 0, 0.55) !important;
+}
+
+.bb-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bb-modal-title {
+  margin: 0;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f0d39a;
 }
 
 .bb-divider {
@@ -522,16 +549,25 @@ body,
 
 .facility-badge {
   position: fixed;
+  pointer-events: auto;
+  cursor: pointer;
   transform: translate(-50%, -100%);
   padding: 2px 8px;
+  font-family: 'Cinzel', Georgia, serif;
   font-size: 10.5px;
   font-weight: 700;
   color: var(--text-parchment);
-  background: rgba(20, 24, 28, 0.88);
-  border: 1px solid var(--border-brass);
-  box-shadow: 0 2px 0 #090b0d;
+  background: rgba(13, 16, 22, 0.92);
+  border: 1px solid #7d6545;
+  box-shadow: inset 0 1px 0 rgba(212, 175, 112, 0.14), 0 2px 6px rgba(0, 0, 0, 0.65);
   white-space: nowrap;
   display: none;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.facility-badge:hover {
+  border-color: #c9a66b;
+  color: #f6d591;
 }
 
 .hud-toast.visible {
@@ -709,7 +745,7 @@ body,
   position: absolute;
   width: 9px;
   height: 9px;
-  border-color: #c9a66b;
+  border-color: #9a7d52;
   border-style: solid;
   pointer-events: none;
 }
@@ -1983,6 +2019,16 @@ body,
   border: 1px solid #538a62;
 }
 
+.crm-defeat-banner {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  color: #f0b2ad;
+  background: rgba(120, 24, 24, 0.25);
+  border: 1px solid #7f2a2a;
+}
+
 .crm-crew-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -2003,6 +2049,16 @@ body,
 .crm-crew-card.leveled {
   border-color: #b58d58;
   box-shadow: inset 0 0 10px rgba(232, 155, 60, 0.14);
+}
+
+.crm-crew-card.fallen {
+  border-color: #5b2b2b;
+  background: rgba(18, 12, 14, 0.88);
+}
+
+.crm-crew-card.fallen .crm-card-portrait {
+  filter: grayscale(85%) brightness(0.65);
+  border-color: #6b3636;
 }
 
 .crm-card-portrait {
@@ -2042,6 +2098,10 @@ body,
   color: #d6c5a3;
 }
 
+.crm-card-xp.muted {
+  color: #827c73;
+}
+
 .crm-card-hp {
   font-size: 9.5px;
   color: #8ad69f;
@@ -2050,6 +2110,11 @@ body,
 
 .crm-card-hp.revived {
   color: #f3b15a;
+  font-weight: 700;
+}
+
+.crm-card-hp.fallen {
+  color: #cf6e68;
   font-weight: 700;
 }
 
@@ -2152,4 +2217,525 @@ body,
 .combat-fps-pill.warn {
   color: #ea887f;
   border-color: #a94c46;
+}
+
+
+/* ---------- Camp Modal ([C]) & Ashenford Village Economy Modal ---------- */
+.camp-modal,
+.village-modal {
+  position: relative;
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  color: var(--text-parchment);
+}
+
+.camp-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.camp-site-badge {
+  padding: 3px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  border: 1px solid #485260;
+  background: rgba(16, 20, 26, 0.9);
+}
+
+.camp-site-badge.sanctuary,
+.camp-site-badge.safe {
+  border-color: #4f8c62;
+  background: rgba(24, 52, 34, 0.72);
+  color: #a6e6b8;
+}
+
+.camp-site-badge.caution {
+  border-color: #b58d58;
+  background: rgba(58, 42, 18, 0.72);
+  color: #f4d18c;
+}
+
+.camp-site-badge.danger {
+  border-color: #8f3232;
+  background: rgba(96, 24, 24, 0.55);
+  color: #f3a6a1;
+}
+
+.camp-supply-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  background: rgba(10, 13, 18, 0.75);
+  border: 1px solid #343b45;
+  font-size: 11px;
+}
+
+.camp-inv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crc-ico,
+.vm-mini-ico,
+.vm-cost-ico {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.vm-item-ico {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: rgba(8, 11, 15, 0.7);
+  border: 1px solid #433b30;
+  padding: 2px;
+}
+
+.camp-rations-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.camp-ration-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 8px 10px;
+  text-align: left;
+  text-transform: none;
+  font-family: 'Inter', system-ui, sans-serif;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+
+.camp-ration-card.active {
+  border-color: #d6aa63 !important;
+  background: linear-gradient(180deg, rgba(66, 51, 29, 0.85), rgba(34, 26, 16, 0.94)) !important;
+}
+
+.camp-ration-card:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.crc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #f3d79e;
+}
+
+.crc-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+}
+
+.crc-desc {
+  font-size: 10px;
+  line-height: 1.3;
+  color: var(--text-muted);
+}
+
+.camp-torch-toggle,
+.camp-torch-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  text-align: left;
+  text-transform: none;
+  font-family: 'Inter', system-ui, sans-serif;
+  letter-spacing: normal;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.camp-torch-toggle.active {
+  border-color: #e89b3c !important;
+  background: linear-gradient(180deg, rgba(66, 46, 22, 0.85), rgba(32, 22, 12, 0.94)) !important;
+}
+
+.camp-torch-box.sanctuary {
+  border: 1px solid #457753;
+  background: rgba(20, 42, 28, 0.55);
+  cursor: default;
+}
+
+.camp-crew-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.camp-crew-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  background: rgba(11, 14, 19, 0.88);
+  border: 1px solid #353c47;
+}
+
+.ccc-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ccc-portrait {
+  width: 38px;
+  height: 38px;
+  border: 1px solid #7d6545;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.ccc-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+}
+
+.ccc-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-parchment);
+}
+
+.ccc-bars {
+  color: #93d6a6;
+  font-size: 9.5px;
+}
+
+.ccc-title {
+  color: var(--text-muted);
+  font-size: 9.5px;
+}
+
+.ccc-blight {
+  color: #ce92ff;
+  font-weight: 700;
+  font-size: 9.5px;
+}
+
+.ccc-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.camp-role-btn {
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 9.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.camp-role-btn.specialty:not(.active) {
+  border-color: #7c6745;
+}
+
+.camp-role-btn.active {
+  border-color: #e8b35a !important;
+  background: linear-gradient(180deg, #523e23, #2e2314) !important;
+  color: #ffefc7 !important;
+}
+
+.camp-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.camp-footer-note {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  max-width: 410px;
+}
+
+.camp-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.camp-footer-actions button,
+.vm-rest-btn,
+.vm-upg-btn,
+.vm-action-btn {
+  padding: 7px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.camp-rest-btn:disabled,
+.vm-upg-btn:disabled,
+.vm-action-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.vm-subtitle {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.vm-treasury-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(10, 13, 18, 0.8);
+  border: 1px solid #353c47;
+}
+
+.vm-treasury-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+}
+
+.vm-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vm-stat strong {
+  color: #f3c882;
+}
+
+.vm-stat.blight strong {
+  color: #cf96ff;
+}
+
+.vm-tabs-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.vm-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 9px;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.vm-tab.active {
+  border-color: #e8b35a !important;
+  background: linear-gradient(180deg, #4b3922, #2b2114) !important;
+  color: #faeccd !important;
+}
+
+.vm-tab-lv {
+  font-size: 9.5px;
+  color: #d6b67c;
+}
+
+.vm-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(11, 14, 19, 0.85);
+  border: 1px solid #363d48;
+}
+
+.vm-fac-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vm-fac-name {
+  margin: 0;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13.5px;
+  color: #f3d79e;
+}
+
+.vm-npc {
+  color: #c5b494;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.vm-fac-desc {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.vm-fac-lv {
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f3c882;
+  white-space: nowrap;
+}
+
+.vm-active-bonuses {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: #b7d7bf;
+  padding: 6px 9px;
+  background: rgba(20, 32, 26, 0.45);
+  border: 1px solid #2e4838;
+}
+
+.vm-upgrade-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(34, 27, 17, 0.65);
+  border: 1px solid #78603e;
+}
+
+.vm-upgrade-box.maxed {
+  color: #a6e6b8;
+  border-color: #4f8c62;
+  background: rgba(24, 52, 34, 0.45);
+  font-size: 11px;
+}
+
+.vm-upg-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f6d591;
+}
+
+.vm-upg-bonus {
+  font-size: 10.5px;
+  color: #d6c5a3;
+  margin-top: 2px;
+}
+
+.vm-upg-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.vm-upg-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #f3d79e;
+}
+
+.vm-section-title {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #c9a66b;
+  margin-top: 2px;
+}
+
+.vm-trade-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vm-trade-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  background: rgba(16, 20, 26, 0.88);
+  border: 1px solid #303742;
+}
+
+.vm-trade-row.locked {
+  opacity: 0.6;
+}
+
+.vm-trade-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.vm-ti-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-parchment);
+}
+
+.vm-ti-owned {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.vm-ti-desc {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.vm-wall-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(16, 20, 26, 0.85);
+  border: 1px solid #303742;
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .camp-rations-grid,
+  .camp-crew-grid,
+  .vm-tabs-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }

@@ -80,6 +80,7 @@ export interface EventMap {
   'toast:show': ToastPayload;
   'audio:mute-changed': boolean;
   'audio:volume-changed': number;
+  'audio:suspended': boolean;
   'game:paused': boolean;
   'gfx:changed': 'high' | 'low';
   'camera:yaw': number;
@@ -87,6 +88,12 @@ export interface EventMap {
   'inventory:toggle': undefined;
   'inventory:changed': undefined;
   'interact:trigger': undefined;
+  'camp:open': undefined;
+  'camp:close': undefined;
+  'camp:ambush-start': { zone: ZoneId; surprised: boolean };
+  'village:open': 'blacksmith' | 'apothecary' | 'stables' | 'wall' | undefined;
+  'village:close': undefined;
+  'village:upgraded': { facilityId: 'blacksmith' | 'apothecary' | 'stables' | 'wall'; level: number };
   'save:request': string;
   'save:load': undefined;
   'save:new': undefined;

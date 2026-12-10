@@ -106,6 +106,7 @@ export interface AudioEnvParams {
   inAshenford?: boolean;
   riverDist?: number;
   fireDist?: number;
+  campFireBoost?: boolean;
   zone?: 1 | 2 | 3;
   timeHours?: number;
 }
@@ -229,7 +230,7 @@ export class AudioManager {
     this.unsubs.push(
       EventBus.on('audio:mute-changed', (muted) => this.applyMuteState(muted)),
       EventBus.on('audio:volume-changed', (vol) => this.applyMasterVolume(vol)),
-      EventBus.on('game:paused', (paused) => this.setPaused(paused)),
+      EventBus.on('audio:suspended', (paused) => this.setPaused(paused)),
       EventBus.on('toast:show', () => this.playUiClick()),
       EventBus.on('combat:sfx', (kind) => this.playCombatSfx(kind)),
       EventBus.on('combat:battle-ambience', (active) => this.setCombatAmbienceActive(active))
@@ -890,24 +891,25 @@ export class AudioManager {
 
     if (this.inBattleMode || inTownOrGate) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.38 : 0, 1.0);
+      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.50 : 0, 1.0);
     } else {
       setTarget('amb_ashenford', 0, 1.0);
-      setTarget('amb_z1_day', zone === 1 ? 0.38 * (1 - nightBlend) : 0, 1.0);
-      setTarget('amb_z1_night', zone === 1 ? 0.38 * nightBlend : 0, 1.0);
-      setTarget('amb_z2_mire', zone === 2 ? 0.40 : 0, 1.0 - 0.1 * nightBlend);
-      setTarget('amb_z3_ash', zone === 3 ? 0.42 : 0, 1.0 - 0.12 * nightBlend);
+      setTarget('amb_z1_day', zone === 1 ? 0.60 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.60 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.62 : 0, 1.0 - 0.1 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.65 : 0, 1.0 - 0.12 * nightBlend);
 
       const nightDreadTarget =
-        zone === 1 ? 0.10 : zone === 2 ? 0.22 : 0.30 + 0.10 * craterProx;
+        zone === 1 ? 0.15 : zone === 2 ? 0.33 : 0.45 + 0.15 * craterProx;
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
     const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
-    setTarget('amb_campfire', linFire * linFire * 0.24, 1.0);
+    const campFireFloor = !this.inBattleMode && !inTownOrGate && env.campFireBoost ? 0.28 : 0;
+    setTarget('amb_campfire', Math.max(linFire * linFire * 0.34, campFireFloor), 1.0);
 
-    // Smooth 3.8-4.0s linear zone swell/fade (~0.105/s across 0..0.40)
-    const maxSwellStep = (this.inBattleMode ? 0.9 : 0.105) * clampedDt;
+    // Smooth 3.8-4.0s linear zone swell/fade (~0.16/s across 0..0.62)
+    const maxSwellStep = (this.inBattleMode ? 0.9 : 0.16) * clampedDt;
     for (const key of ALL_AMB_LOOP_KEYS) {
       const entry = this.ambLoops.get(key)!;
       if (key === 'amb_campfire') {

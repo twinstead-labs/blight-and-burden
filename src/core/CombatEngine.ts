@@ -1,4 +1,6 @@
 import type { GridInventory } from './GridInventory.ts';
+import type { CampBuffState } from './CampSystem.ts';
+import { DEFAULT_VILLAGE_LEVELS, getVillageStatBonuses, type VillageLevels } from './VillageEconomy.ts';
 import type { MonsterArchetype, ZoneId } from './WorldMap.ts';
 import type { SpecialistId } from '../data/specialists.ts';
 import type { TransportTier } from '../data/terrain.ts';
@@ -176,6 +178,9 @@ export interface CombatSetupOptions {
   wheelIntegrity: number;
   muleCalmness: number;
   inventory?: GridInventory;
+  villageLevels?: VillageLevels;
+  campBuff?: CampBuffState | null;
+  isNight?: boolean;
   surprised?: boolean;
   seed?: number;
   rng?: () => number;
@@ -240,6 +245,8 @@ export class CombatEngine {
   public readonly bossRecommendedLevel: number;
   public readonly transportTier: TransportTier;
   public readonly inventory?: GridInventory;
+  public readonly isNight: boolean;
+  public readonly appliedWellFed: boolean;
   private readonly rng: () => number;
 
   public obstacles: ObstacleKind[][];
@@ -283,9 +290,15 @@ export class CombatEngine {
     this.isBossFight = Boolean(opts.gatekeeperId);
     this.transportTier = opts.transportTier;
     this.inventory = opts.inventory;
+    this.isNight = Boolean(opts.isNight);
+    this.appliedWellFed = Boolean(opts.campBuff?.wellFed);
     this.rng = opts.rng ?? makeSeededRng(opts.seed ?? 20261209);
 
     this.obstacles = this.generateObstacles(opts.seed ?? 20261209);
+
+    const villageBonuses = getVillageStatBonuses(opts.villageLevels ?? DEFAULT_VILLAGE_LEVELS());
+    const wellFedHpMult = this.appliedWellFed ? 1.1 : 1.0;
+    const wellFedMoveBonus = this.appliedWellFed ? 1 : 0;
 
     let vpBonus = 0;
     const crewCols = [3, 5, 6, 8];
@@ -295,6 +308,10 @@ export class CombatEngine {
       const startExhausted = m.stamina <= 0 && !stats.r1ExhaustImmune;
       const statuses: StatusInstance[] = [];
       if (m.blighted) statuses.push({ kind: 'blighted', rounds: 3 });
+
+      const villageMaxHp = Math.round(stats.maxHp * villageBonuses.maxHpMult);
+      const effMaxHp = Math.round(villageMaxHp * wellFedHpMult);
+      const scaledHp = this.appliedWellFed ? Math.round(m.hp * 1.1) : m.hp;
 
       this.units.push({
         id: `ally_${m.id}_${idx}`,
@@ -309,11 +326,11 @@ export class CombatEngine {
         col: crewCols[idx] ?? 2 + idx * 2,
         row: 7,
         facingYaw: Math.PI,
-        hp: clamp(m.hp, 1, stats.maxHp),
-        maxHp: stats.maxHp,
-        atk: stats.atk,
-        def: stats.def,
-        baseMove: stats.move + stats.r1MoveBonus,
+        hp: clamp(scaledHp, 1, effMaxHp),
+        maxHp: effMaxHp,
+        atk: stats.atk + villageBonuses.atkBonus,
+        def: stats.def + villageBonuses.defBonus,
+        baseMove: stats.move + stats.r1MoveBonus + wellFedMoveBonus,
         critBonus: stats.baseCritBonus,
         allSkillDmgMult: stats.allSkillDmgMult,
         bossDmgMult: stats.bossDmgMult,

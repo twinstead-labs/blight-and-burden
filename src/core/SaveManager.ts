@@ -1,7 +1,9 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import type { TransportTier } from '../data/terrain.ts';
+import type { CampBuffState } from './CampSystem.ts';
 import type { SerializedGridInventory } from './GridInventory.ts';
 import type { ActivePatrolRecord } from './MonsterSpawner.ts';
+import type { VillageLevels } from './VillageEconomy.ts';
 import type { GatekeeperFlags } from './WorldMap.ts';
 
 export const SAVE_STORAGE_KEY = 'blight_burden_save_v1';
@@ -55,6 +57,9 @@ export interface SavePayloadV1 {
   activePatrols?: ActivePatrolRecord[];
   defeatedPatrolIds?: string[];
   clearedLairIds?: string[];
+  villageLevels?: VillageLevels;
+  unlockedTransportTier?: TransportTier;
+  campBuff?: CampBuffState | null;
 }
 
 export interface StorageLike {

@@ -49,7 +49,7 @@ describe('SaveManager (Gate 3.1)', () => {
     stateA.partyZ = 744.25;
     stateA.cameraYaw = 1.25;
     stateA.silver = 42;
-    stateA.cycleTransport(); // mule
+    stateA.cycleTransport(true); // mule
     stateA.inventory.addItem('broken_relic', 1);
     stateA.clearedLairIds.add('lair_z1_west');
     stateA.syncInventoryChanges();

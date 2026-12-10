@@ -99,6 +99,7 @@ export class StylizedWindGrass extends THREE.Group {
   private readonly geometries: THREE.BufferGeometry[] = [];
 
   private densityScale = 1.0;
+  private maxTotalClumps: number | null = null;
   private lastCellX = Number.NaN;
   private lastCellZ = Number.NaN;
 
@@ -184,6 +185,13 @@ export class StylizedWindGrass extends THREE.Group {
     this.lastCellZ = Number.NaN;
   }
 
+  public setMaxTotalClumps(cap: number | null): void {
+    if (this.maxTotalClumps === cap) return;
+    this.maxTotalClumps = cap;
+    this.lastCellX = Number.NaN;
+    this.lastCellZ = Number.NaN;
+  }
+
   public getActiveCount(): number {
     let sum = 0;
     for (const l of this.grassLayers) sum += l.count;
@@ -201,14 +209,19 @@ export class StylizedWindGrass extends THREE.Group {
     for (const layer of this.grassLayers) {
       let writeIdx = 0;
       const perCell = Math.max(2, Math.round(layer.perCell * this.densityScale));
+      const layerCap =
+        this.maxTotalClumps !== null
+          ? Math.max(10, Math.round(this.maxTotalClumps * (layer.layerIndex === 0 ? 0.76 : 0.24)))
+          : layer.maxInstances;
+      const effectiveCap = Math.min(layer.maxInstances, layerCap);
 
-      for (let ix = gx - cr; ix <= gx + cr && writeIdx < layer.maxInstances; ix++) {
-        for (let iz = gz - cr; iz <= gz + cr && writeIdx < layer.maxInstances; iz++) {
+      for (let ix = gx - cr; ix <= gx + cr && writeIdx < effectiveCap; ix++) {
+        for (let iz = gz - cr; iz <= gz + cr && writeIdx < effectiveCap; iz++) {
           const cellMidDx = (ix + 0.5) * C - centerX;
           const cellMidDz = (iz + 0.5) * C - centerZ;
           if (cellMidDx * cellMidDx + cellMidDz * cellMidDz > rSq) continue;
 
-          for (let t = 0; t < perCell && writeIdx < layer.maxInstances; t++) {
+          for (let t = 0; t < perCell && writeIdx < effectiveCap; t++) {
             // Strictly world-snapped deterministic hash keyed on (ix, iz, t, k) -> zero popping
             const hRaw = Math.sin(ix * 127.1 + iz * 311.7 + t * 74.7 + layer.layerIndex * 19.19) * 43758.5453;
             const f1 = Math.abs(hRaw) % 1;

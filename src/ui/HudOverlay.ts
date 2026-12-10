@@ -50,6 +50,7 @@ export class HudOverlay {
 
   private transportBtn!: HTMLButtonElement;
   private invBtn!: HTMLButtonElement;
+  private campBtn!: HTMLButtonElement;
   private settingsBtn!: HTMLButtonElement;
   private savedChipEl!: HTMLElement;
   private pauseBackdropEl!: HTMLElement;
@@ -99,7 +100,7 @@ export class HudOverlay {
       <div class="hud-loading" id="hud-loading">Loading Expedition… 0%</div>
 
       <div class="hud-top-band">
-        <div class="hud-companions bb-panel collapsed" id="hud-companions">
+        <div class="hud-companions bb-hud-strip collapsed" id="hud-companions">
           <div class="companions-bar">
             <div class="party-mini-strip" id="hud-party-strip"></div>
             <button type="button" class="drawer-header bb-btn" id="btn-companions-toggle" title="Expand / Collapse Companions">
@@ -110,7 +111,7 @@ export class HudOverlay {
           <div class="party-list" id="hud-party"></div>
         </div>
 
-        <div class="hud-pill hud-center-pill bb-panel" id="hud-ribbon">
+        <div class="hud-pill hud-center-pill bb-hud-strip" id="hud-ribbon">
           <span class="clock-chip">
             <span id="hud-clock-icon">${SUN_SVG}</span>
             <strong id="hud-clock-text">Day 1 · 08:30 · Morning</strong>
@@ -120,7 +121,7 @@ export class HudOverlay {
           <span class="hud-gate" id="hud-gate-dist"></span>
         </div>
 
-        <div class="hud-pill hud-stats-pill bb-panel" id="hud-stats-pill">
+        <div class="hud-pill hud-stats-pill bb-hud-strip" id="hud-stats-pill">
           <span class="hud-stat blight">Blight <strong id="hud-creep">0%</strong></span>
           <span class="hud-div"></span>
           <span class="hud-stat amber"><strong id="hud-silver">15</strong>s</span>
@@ -136,19 +137,19 @@ export class HudOverlay {
 
       <div class="hud-bottom-band">
         <span class="perf-pill bb-badge" id="hud-fps">60 FPS</span>
-        <div class="hud-toast bb-panel" id="hud-toast"></div>
+        <div class="hud-toast bb-hud-strip" id="hud-toast"></div>
         <div class="dock-cluster">
-          <div class="action-dock bb-panel">
+          <div class="action-dock bb-hud-strip">
             <button type="button" class="icon-btn bb-btn accent" id="btn-inventory" title="Grid Inventory [I]">
               ${ICON_PACK}<span class="key-tag">I</span>
             </button>
-            <button type="button" class="icon-btn bb-btn" data-stub="Camp Roster unlocks in Gate 3.3" title="Make Camp [C]">
+            <button type="button" class="icon-btn bb-btn accent" id="btn-camp" title="Make Camp / Town Economy [C]">
               ${ICON_CAMP}<span class="key-tag">C</span>
             </button>
-            <button type="button" class="icon-btn bb-btn" data-stub="World Map unlocks in Gate 3.3" title="World Map [M]">
+            <button type="button" class="icon-btn bb-btn" data-stub="World Map unlocks in Gate 4.1" title="World Map [M]">
               ${ICON_MAP}<span class="key-tag">M</span>
             </button>
-            <button type="button" class="icon-btn bb-btn accent" id="btn-transport" title="Cycle Transport [T]">
+            <button type="button" class="icon-btn bb-btn accent" id="btn-transport" title="Cycle Transport [T] ([Shift+T] QA)">
               ${ICON_TRANSPORT}<span class="key-tag">T</span>
             </button>
           </div>
@@ -156,7 +157,7 @@ export class HudOverlay {
       </div>
 
       <div class="pause-modal-backdrop hidden" id="pause-modal-backdrop" role="presentation">
-        <div class="pause-modal bb-panel" id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title">
+        <div class="pause-modal bb-modal" id="pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-modal-title">
           <div class="pause-modal-head">
             <h2 class="pause-modal-title" id="pause-modal-title">Expedition Paused</h2>
             <button type="button" class="pause-close-btn bb-btn" id="btn-pause-close" title="Resume [Esc]">×</button>
@@ -197,9 +198,7 @@ export class HudOverlay {
       </div>
 
       <div class="scout-warning-backdrop hidden" id="scout-warning-backdrop" role="presentation">
-        <div class="scout-warning-modal bb-panel" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
-          <span class="sb-corner tl"></span><span class="sb-corner tr"></span>
-          <span class="sb-corner bl"></span><span class="sb-corner br"></span>
+        <div class="scout-warning-modal bb-modal" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
           <div class="sb-crest">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
               <path d="M5 19 19 5M5 5l14 14" stroke-opacity="0.65"/>
@@ -230,7 +229,7 @@ export class HudOverlay {
         </div>
       </div>
 
-      <div class="tile-hover-badge bb-panel" id="tile-hover-badge"></div>
+      <div class="tile-hover-badge bb-tooltip" id="tile-hover-badge"></div>
     `;
 
     this.clockIconEl = this.root.querySelector('#hud-clock-icon')!;
@@ -253,6 +252,7 @@ export class HudOverlay {
     this.stripListEl = this.root.querySelector('#hud-party-strip')!;
     this.transportBtn = this.root.querySelector('#btn-transport')!;
     this.invBtn = this.root.querySelector('#btn-inventory')!;
+    this.campBtn = this.root.querySelector('#btn-camp')!;
     this.settingsBtn = this.root.querySelector('#btn-settings')!;
     this.savedChipEl = this.root.querySelector('#hud-saved-chip')!;
     this.pauseBackdropEl = this.root.querySelector('#pause-modal-backdrop')!;
@@ -318,17 +318,22 @@ export class HudOverlay {
       if (arrow) arrow.textContent = this.companionsCollapsed ? '▸' : '▾';
     });
 
-    this.transportBtn.addEventListener('click', () => {
-      this.state.cycleTransport();
+    this.transportBtn.addEventListener('click', (e) => {
+      this.state.cycleTransport(e.shiftKey);
     });
 
     this.invBtn.addEventListener('click', () => {
       EventBus.emit('inventory:toggle', undefined);
     });
 
+    this.campBtn.addEventListener('click', () => {
+      EventBus.emit('camp:open', undefined);
+    });
+
     this.settingsBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.setPauseModalOpen(!this.state.isModalOpen);
+      const pauseOpen = !this.pauseBackdropEl.classList.contains('hidden');
+      this.setPauseModalOpen(!pauseOpen);
     });
 
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'contextmenu']) {
@@ -399,7 +404,7 @@ export class HudOverlay {
       const gk = this.pendingScoutGatekeeper;
       this.pendingScoutGatekeeper = null;
       this.scoutBackdropEl.classList.add('hidden');
-      this.state.setModalOpen(false);
+      this.state.setModalOpen(false, false);
       if (gk) EventBus.emit('combat:scout-decision', { engage: true, gatekeeperId: gk });
     });
 
@@ -407,7 +412,7 @@ export class HudOverlay {
       const gk = this.pendingScoutGatekeeper;
       this.pendingScoutGatekeeper = null;
       this.scoutBackdropEl.classList.add('hidden');
-      this.state.setModalOpen(false);
+      this.state.setModalOpen(false, false);
       if (gk) EventBus.emit('combat:scout-decision', { engage: false, gatekeeperId: gk });
     });
   }
@@ -416,8 +421,16 @@ export class HudOverlay {
     this.saveNewArmed = false;
     this.pauseNewBtn.textContent = 'New Expedition';
     this.pauseSaveStatusEl.textContent = '';
+    if (open) {
+      EventBus.emit('camp:close', undefined);
+      EventBus.emit('village:close', undefined);
+      const invEl = this.root.querySelector('#inventory-drawer');
+      if (invEl && !invEl.classList.contains('hidden')) {
+        EventBus.emit('inventory:toggle', undefined);
+      }
+    }
     this.pauseBackdropEl.classList.toggle('hidden', !open);
-    this.state.setModalOpen(open);
+    this.state.setModalOpen(open, true);
     if (open) {
       this.hideHoverBadge();
       this.syncPauseModalControls();
@@ -446,13 +459,27 @@ export class HudOverlay {
       const k = e.key.toLowerCase();
       if (k === 'escape') {
         e.preventDefault();
-        if (this.state.isModalOpen) {
+        if (!this.pauseBackdropEl.classList.contains('hidden')) {
           this.setPauseModalOpen(false);
+          return;
+        }
+        const campEl = this.root.querySelector('#camp-modal-backdrop');
+        if (campEl && !campEl.classList.contains('hidden')) {
+          EventBus.emit('camp:close', undefined);
+          return;
+        }
+        const villageEl = this.root.querySelector('#village-modal-backdrop');
+        if (villageEl && !villageEl.classList.contains('hidden')) {
+          EventBus.emit('village:close', undefined);
           return;
         }
         const invEl = this.root.querySelector('#inventory-drawer');
         if (invEl && !invEl.classList.contains('hidden')) {
           EventBus.emit('inventory:toggle', undefined);
+          return;
+        }
+        if (!this.scoutBackdropEl.classList.contains('hidden')) {
+          this.root.querySelector<HTMLButtonElement>('#btn-scout-fallback')?.click();
           return;
         }
         this.setPauseModalOpen(true);
@@ -464,8 +491,8 @@ export class HudOverlay {
       if (this.state.isModalOpen) return;
 
       if (k === 'i') EventBus.emit('inventory:toggle', undefined);
-      else if (k === 'c') this.showToast({ text: 'Camp Roster unlocks in Gate 3.3', tone: 'info' });
-      else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 3.3', tone: 'info' });
+      else if (k === 'c') EventBus.emit('camp:open', undefined);
+      else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 4.1', tone: 'info' });
       else if (e.code === 'Space') {
         e.preventDefault();
         EventBus.emit('interact:trigger', undefined);
@@ -540,7 +567,7 @@ export class HudOverlay {
         }
         this.scoutBackdropEl.classList.remove('hidden');
         this.hideHoverBadge();
-        this.state.setModalOpen(true);
+        this.state.setModalOpen(true, false);
       })
     );
   }
@@ -558,11 +585,19 @@ export class HudOverlay {
     for (const b of badges) {
       let el = this.facilityBadgeEls.get(b.id);
       if (!el) {
-        el = document.createElement('div');
-        el.className = 'facility-badge';
-        el.dataset.facilityId = b.id;
-        this.facilityLayerEl.appendChild(el);
-        this.facilityBadgeEls.set(b.id, el);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'facility-badge';
+        btn.dataset.facilityId = b.id;
+        btn.title = `Open ${b.label}`;
+        btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          EventBus.emit('village:open', b.id);
+        });
+        this.facilityLayerEl.appendChild(btn);
+        this.facilityBadgeEls.set(b.id, btn);
+        el = btn;
       }
       if (!b.visible) {
         if (el.style.display !== 'none') el.style.display = 'none';
@@ -624,7 +659,8 @@ export class HudOverlay {
     for (let i = 0; i < this.state.party.length; i++) {
       const m = this.state.party[i];
       const els = this.crewEls[i];
-      const hpPct = `${Math.round((m.hp / m.maxHp) * 100)}%`;
+      const effMaxHp = this.state.getEffectiveCrewMaxHp(m);
+      const hpPct = `${Math.min(100, Math.round((m.hp / Math.max(1, effMaxHp)) * 100))}%`;
       const stamPct = `${Math.round((m.stamina / m.maxStamina) * 100)}%`;
       els.hp.style.width = hpPct;
       els.sust.style.width = `${Math.round((m.sustenance / m.maxSustenance) * 100)}%`;
@@ -642,7 +678,7 @@ export class HudOverlay {
   private showToast(payload: ToastPayload): void {
     const el = this.toastEl;
     el.textContent = payload.text;
-    el.className = `hud-toast bb-panel visible ${payload.tone ?? 'info'}`;
+    el.className = `hud-toast bb-hud-strip visible ${payload.tone ?? 'info'}`;
     if (this.toastTimer !== undefined) {
       window.clearTimeout(this.toastTimer);
     }
@@ -668,10 +704,10 @@ export class HudOverlay {
 
     if (!pr.reachable) {
       text = `${prefix} · ${pr.blockedReason ?? 'Blocked'}`;
-      cls = 'tile-hover-badge bb-panel blocked';
+      cls = 'tile-hover-badge bb-tooltip blocked';
     } else if (pr.totalDistanceM < 0.8) {
       text = `${prefix} · Current Position`;
-      cls = 'tile-hover-badge bb-panel info';
+      cls = 'tile-hover-badge bb-tooltip info';
     } else {
       const meters = Math.max(1, Math.round(pr.totalDistanceM));
       const stam = pr.estimatedStam.toFixed(1).replace(/\.0$/, '');
@@ -679,7 +715,7 @@ export class HudOverlay {
       const wheel = Math.round(pr.estimatedWheelDelta);
       const extra = wheel < 0 ? ` / ${wheel} Wheel` : '';
       text = `${prefix} · ${meters}m: ~${stam} Stam / ${sust} Sust${extra}`;
-      cls = 'tile-hover-badge bb-panel';
+      cls = 'tile-hover-badge bb-tooltip';
     }
 
     if (badge.textContent !== text) badge.textContent = text;

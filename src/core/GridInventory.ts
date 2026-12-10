@@ -346,6 +346,30 @@ export class GridInventory {
     return { added: qty - overflowed, overflowed };
   }
 
+  /**
+   * Attempts to add `qty` strictly into active grids (`cargo` + `crew_*`), NEVER into `overflow`.
+   * If any unit would overflow, mutates nothing and returns `false`.
+   */
+  public tryAddItemStrict(
+    itemId: string,
+    qty = 1,
+    preferredContainer?: GridContainerId
+  ): boolean {
+    const def = getItemDef(itemId);
+    if (!def || qty <= 0) return false;
+
+    const snapshot = this.serialize();
+    const sim = new GridInventory(this.crewIds, this.transportTier);
+    sim.deserialize(snapshot);
+    const res = sim.addItem(itemId, qty, preferredContainer);
+    if (res.overflowed > 0) {
+      return false;
+    }
+
+    this.addItem(itemId, qty, preferredContainer);
+    return true;
+  }
+
   public setTransportTier(nextTier: TransportTier): { movedToOverflow: number } {
     this.transportTier = nextTier;
     const spec = CARGO_SPECS[nextTier];

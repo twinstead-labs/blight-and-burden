@@ -8,9 +8,12 @@ import { EventBus } from './core/EventBus.ts';
 import { clearStorage, hasSavedGame, loadFromStorage, saveToStorage } from './core/SaveManager.ts';
 import { WorldProofState } from './core/WorldProofState.ts';
 import { createDioramaGame } from './game.ts';
+import { CampModal } from './ui/CampModal.ts';
 import { CombatHud } from './ui/CombatHud.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InventoryDrawer } from './ui/InventoryDrawer.ts';
+import { VillageModal } from './ui/VillageModal.ts';
+import { preloadAllUiAssets } from './ui/assetCache.ts';
 
 const gameRoot = document.getElementById('game-root');
 const hudRoot = document.getElementById('hud-root');
@@ -21,8 +24,11 @@ if (!gameRoot || !hudRoot) {
 
 const state = new WorldProofState();
 const scene = createDioramaGame(gameRoot, state);
+preloadAllUiAssets(hudRoot);
 new HudOverlay(hudRoot, state);
 new InventoryDrawer(hudRoot, state);
+new CampModal(hudRoot, state);
+new VillageModal(hudRoot, state);
 new CombatHud(hudRoot, state);
 
 const saved = loadFromStorage();
