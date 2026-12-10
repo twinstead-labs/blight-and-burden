@@ -99,6 +99,22 @@ describe('Gate 3.3 CampSystem & Defeat Respawn Lifecycle', () => {
     expect(state.party[1].hp).toBe(50);
     expect(state.party[1].stamina).toBe(60);
 
+    // Non-herbalist Assist Rest grants +10% (ASSIST_REST_BONUS_PCT) HP healing to other crew
+    state.party[0].hp = 20;
+    state.party[2].hp = 20;
+    applyCampRecoveryAndDawn(state, {
+      rationTier: 'standard',
+      burnTorch: false,
+      roles: { vanguard: 'rest', hunter: 'tend', cook: 'rest', herbalist: 'rest' },
+      isWaystation: false,
+      zone: 1,
+    });
+    // Wilderness Standard (45%) + Rowan Assist Rest (+10%) = 55% of 115 (63) + 20 = 83 HP
+    expect(state.party[0].hp).toBe(20 + Math.round(115 * 0.55));
+    // Bramwell Cook also receives +10% assist bonus (95 * 0.55 = 52 + 20 = 72)
+    expect(state.party[2].hp).toBe(20 + Math.round(95 * 0.55));
+    state.party[0].hp = 115;
+
     // No Rations drops HP -10%, Sust <= 20, Stamina = 0
     const starve = beginCampNight(state, {
       rationTier: 'none',

@@ -71,7 +71,7 @@ export class FogOfWarController {
       for (let x = x0; x <= x1; x++) {
         const d = Math.hypot(x - px, z - pz) * invR;
         if (d >= 1) continue;
-        const val = d <= 0.45 ? 255 : Math.round((1 - (d - 0.45) / 0.55) * 255);
+        const val = d <= 0.35 ? 255 : Math.round((1 - (d - 0.35) / 0.65) * 255);
         const idx = z * FOW_WIDTH + x;
         if (val > this.exploredGrid[idx]) this.exploredGrid[idx] = val;
       }
@@ -136,7 +136,7 @@ export class FogOfWarController {
 
     this.paintCpuCircle(px, pz, pr);
 
-    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.45, px, pz, pr);
+    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.35, px, pz, pr);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     this.ctx.fillStyle = grad;
@@ -187,7 +187,7 @@ export class FogOfWarController {
 
 export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms: FogUniforms): T {
   const prevCacheKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v5` : 'fow_v5');
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v6` : 'fow_v6');
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -222,8 +222,16 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
         `#include <fog_fragment>
         vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
         float dayT = clamp(uDayFactor, 0.0, 1.0);
-        float fowExplored = texture2D(uFogTex, clamp(vFogWorldPos.xz / worldSize, 0.0, 1.0)).r;
-        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.68, uVisionRadius * 1.15, distance(vFogWorldPos.xz, uPartyPos));
+        vec2 fowUv = clamp(vFogWorldPos.xz / worldSize, 0.0, 1.0);
+        vec2 texStep = vec2(2.5 / ${FOW_WIDTH.toFixed(1)}, 2.5 / ${FOW_HEIGHT.toFixed(1)});
+        float fowC = texture2D(uFogTex, fowUv).r;
+        float fowN = texture2D(uFogTex, clamp(fowUv + vec2(0.0, texStep.y), 0.0, 1.0)).r;
+        float fowS = texture2D(uFogTex, clamp(fowUv - vec2(0.0, texStep.y), 0.0, 1.0)).r;
+        float fowE = texture2D(uFogTex, clamp(fowUv + vec2(texStep.x, 0.0), 0.0, 1.0)).r;
+        float fowW = texture2D(uFogTex, clamp(fowUv - vec2(texStep.x, 0.0), 0.0, 1.0)).r;
+        float fowExplored = fowC * 0.36 + (fowN + fowS + fowE + fowW) * 0.16;
+        float mistN = (sin(vFogWorldPos.x * 0.13 + sin(vFogWorldPos.z * 0.09) * 1.4) * cos(vFogWorldPos.z * 0.11 - cos(vFogWorldPos.x * 0.08) * 1.2)) * 0.085;
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.18, distance(vFogWorldPos.xz, uPartyPos) + mistN * 7.0);
 
         // Tier 1 Unexplored: constant dark charcoal #0e1218 (96% opaque) across ALL times of day
         vec3 fowCharcoal = vec3(0.055, 0.071, 0.094);
@@ -235,7 +243,7 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
         vec3 fowMemory = fowDesat * mix(0.58, 0.67, dayT);
         vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
 
-        gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.05, 0.86, fowExplored));
+        gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.06, 0.94, clamp(fowExplored + mistN, 0.0, 1.0)));
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vFogWorldPos.xz, vFogWorldPos.xz - worldSize)));
         float edgeFade = smoothstep(0.0, 65.0, outDist);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, edgeFade);`

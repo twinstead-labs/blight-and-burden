@@ -2020,8 +2020,8 @@ body,
 }
 
 .crm-defeat-banner {
-  padding: 6px 10px;
-  font-size: 11px;
+  padding: 6px 8px;
+  font-size: 10.5px;
   font-weight: 700;
   text-align: center;
   color: #f0b2ad;
@@ -2369,6 +2369,30 @@ body,
   cursor: pointer;
 }
 
+.ct-pill {
+  margin-left: auto;
+  padding: 3px 8px;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  border: 1px solid #485260;
+  background: rgba(12, 16, 22, 0.9);
+  color: #9ba5b0;
+  white-space: nowrap;
+}
+
+.ct-pill.on {
+  border-color: #d9a44e;
+  background: linear-gradient(180deg, #523b1e, #2f2110);
+  color: #fbe19c;
+  box-shadow: 0 0 8px rgba(232, 155, 60, 0.24);
+}
+
+.ct-pill.none {
+  opacity: 0.55;
+}
+
 .camp-torch-toggle.active {
   border-color: #e89b3c !important;
   background: linear-gradient(180deg, rgba(66, 46, 22, 0.85), rgba(32, 22, 12, 0.94)) !important;
@@ -2383,12 +2407,15 @@ body,
 .camp-crew-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
+  align-items: stretch;
   gap: 8px;
 }
 
 .camp-crew-card {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
   gap: 7px;
   padding: 8px;
   background: rgba(11, 14, 19, 0.88);
@@ -2696,7 +2723,31 @@ body,
 }
 
 .vm-trade-row.locked {
-  opacity: 0.6;
+  opacity: 1;
+}
+
+.vm-trade-row.locked .vm-item-ico {
+  opacity: 0.78;
+}
+
+.vm-trade-row.locked .vm-ti-name,
+.vm-trade-row.locked .vm-ti-desc {
+  opacity: 0.72;
+}
+
+.vm-tab-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vm-wall-shield {
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.bb-unit-s {
+  text-transform: none;
 }
 
 .vm-trade-item {

@@ -18,6 +18,15 @@ import { cleanAssetKey, preloadAllUiAssets, resolveCachedAssetSrc } from './asse
 
 const FACILITY_ORDER: readonly VillageFacilityId[] = ['blacksmith', 'apothecary', 'stables', 'wall'];
 
+const SVG_WALL_SHIELD =
+  '<svg class="vm-wall-shield" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 4 5.5v6.2c0 5 3.4 9.1 8 10.6 4.6-1.5 8-5.6 8-10.6V5.5L12 2.2Z" fill="#e6c88a" stroke="#6c522c" stroke-width="1.4"/><path d="M12 5.4v13.2M7.2 9.5h9.6" stroke="#2c2214" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+const silverUnit = '<span class="bb-unit-s">s</span>';
+
+function facilityIconHtml(id: VillageFacilityId, fallbackIcon: string): string {
+  return id === 'wall' ? SVG_WALL_SHIELD : `<span>${fallbackIcon}</span>`;
+}
+
 export class VillageModal {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
@@ -152,7 +161,7 @@ export class VillageModal {
           </div>
           <div class="vm-upg-actions">
             <span class="vm-upg-cost">
-              <strong>${nextSpec.silver}s</strong> +
+              <strong>${nextSpec.silver}${silverUnit}</strong> +
               ${this.itemImgHtml('war_salvage', 'vm-cost-ico')}
               <strong>${nextSpec.salvage}×</strong>
             </span>
@@ -186,7 +195,7 @@ export class VillageModal {
                   <div class="vm-ti-desc">Sell for garrison silver coin</div>
                 </div>
               </div>
-              <button type="button" class="bb-btn vm-action-btn" data-sell="${id}" ${count <= 0 ? 'disabled' : ''}>Sell +${price}s</button>
+              <button type="button" class="bb-btn vm-action-btn" data-sell="${id}" ${count <= 0 ? 'disabled' : ''}>Sell +${price}${silverUnit}</button>
             </div>
           `;
         })
@@ -203,7 +212,7 @@ export class VillageModal {
             </div>
           </div>
           <button type="button" class="bb-btn-primary vm-action-btn" data-buy="torch" ${!torchUnlocked || this.state.silver < torchPrice ? 'disabled' : ''}>
-            ${torchUnlocked ? `Buy ${torchPrice}s` : 'Locked (Lv.1)'}
+            ${torchUnlocked ? `Buy ${torchPrice}${silverUnit}` : 'Locked (Lv.1)'}
           </button>
         </div>
         <div class="vm-section-title">Salvage & Relic Buyer</div>
@@ -227,7 +236,7 @@ export class VillageModal {
                 </div>
               </div>
               <button type="button" class="bb-btn-primary vm-action-btn" data-buy="${spec.itemId}" ${!unlocked || this.state.silver < price ? 'disabled' : ''}>
-                ${unlocked ? `Buy ${price}s` : 'Locked (Lv.1)'}
+                ${unlocked ? `Buy ${price}${silverUnit}` : 'Locked (Lv.1)'}
               </button>
             </div>
           `;
@@ -251,7 +260,7 @@ export class VillageModal {
                 </div>
               </div>
               <button type="button" class="bb-btn-primary vm-action-btn" data-buy="${spec.itemId}" ${this.state.silver < price ? 'disabled' : ''}>
-                Buy ${price}s
+                Buy ${price}${silverUnit}
               </button>
             </div>
           `;
@@ -272,7 +281,7 @@ export class VillageModal {
     return `
       <div class="vm-fac-header">
         <div>
-          <h3 class="vm-fac-name">${cfg.icon} ${cfg.name} · <span class="vm-npc">${cfg.npcName}</span></h3>
+          <h3 class="vm-fac-name">${facilityIconHtml(facId, cfg.icon)} ${cfg.name} · <span class="vm-npc">${cfg.npcName}</span></h3>
           <p class="vm-fac-desc">${cfg.description}</p>
         </div>
         <span class="vm-fac-lv bb-badge">${lv === 0 && (facId === 'blacksmith' || facId === 'apothecary') ? 'Ruin (Lv.0)' : `Level ${lv}/2`}</span>
@@ -296,7 +305,7 @@ export class VillageModal {
       const lvLabel = lv === 0 && (id === 'blacksmith' || id === 'apothecary') ? 'Ruin' : `Lv.${lv}`;
       return `
         <button type="button" class="vm-tab bb-btn${this.activeTab === id ? ' active' : ''}" data-fac-tab="${id}">
-          <span>${cfg.icon} ${cfg.name.split(' ')[0]}</span>
+          <span class="vm-tab-lbl">${facilityIconHtml(id, cfg.icon)} ${cfg.name.split(' ')[0]}</span>
           <span class="vm-tab-lv">${lvLabel}</span>
         </button>
       `;
@@ -314,7 +323,7 @@ export class VillageModal {
 
       <div class="vm-treasury-bar">
         <div class="vm-treasury-stats">
-          <span class="vm-stat">Silver: <strong>${this.state.silver}s</strong></span>
+          <span class="vm-stat">Silver: <strong>${this.state.silver}${silverUnit}</strong></span>
           <span class="vm-stat">
             ${this.itemImgHtml('war_salvage', 'vm-mini-ico')}
             Salvage: <strong>${salvageCount}</strong>

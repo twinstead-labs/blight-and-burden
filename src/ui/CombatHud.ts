@@ -428,7 +428,7 @@ export class CombatHud {
         isVictory && r.gatekeeperId
           ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>'
           : isDefeat
-            ? '<div class="crm-defeat-banner">Retreating to Ashenford Gate · Crew revived at 35% HP · -10% Silver · +4% Blight Creep</div>'
+            ? '<div class="crm-defeat-banner">Retreating to Ashenford Gate · Crew revived at 35% HP · -10% Silver · <span style="white-space: nowrap;">+4% Blight Creep</span></div>'
             : '';
 
       const buttonsHtml = isDefeat

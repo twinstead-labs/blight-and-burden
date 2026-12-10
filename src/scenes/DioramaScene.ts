@@ -502,8 +502,8 @@ export class DioramaScene {
     for (const s of this.terrainUniformShaders) {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
-    this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.20, false);
-    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? null : 380);
+    this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.18, false);
+    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 1050 : 270);
 
     // Critical Three.js live shadow reallocation fix
     if (!initial && this.sunLight.shadow.map) {
@@ -818,8 +818,8 @@ export class DioramaScene {
       radius: 48,
       cellSize: 6,
     });
-    this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.20, true);
-    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? null : 380);
+    this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.18, true);
+    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? 1050 : 270);
     this.scene.add(this.windGrass);
   }
 
@@ -2910,9 +2910,16 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    const fwdLim = isHigh ? 85 : 62;
-    const backLim = isHigh ? 42 : 28;
-    const rightLim = isHigh ? 72 : 50;
+    // Decoupled culling: wide Terrain & Landmark bounds (zero edge clipping/floating props) vs tight Foliage bounds
+    const terrFwd = isHigh ? 85 : 74;
+    const terrBack = isHigh ? 42 : 40;
+    const terrRight = isHigh ? 80 : 76;
+
+    const folFwd = isHigh ? 74 : 58;
+    const folBack = isHigh ? 34 : 24;
+    const folRight = isHigh ? 64 : 46;
+    const macroRad = isHigh ? 90 : 70;
+    const decorRad = isHigh ? 72 : 38;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -2924,10 +2931,25 @@ export class DioramaScene {
       const localForward = dx * this._camFwd.x + dz * this._camFwd.z;
       const localRight = dx * this._camRight.x + dz * this._camRight.z;
       const vis =
-        localForward <= fwdLim + halfSize &&
-        localForward >= -(backLim + halfSize) &&
-        Math.abs(localRight) <= rightLim + halfSize;
+        localForward <= terrFwd + halfSize &&
+        localForward >= -(terrBack + halfSize) &&
+        Math.abs(localRight) <= terrRight + halfSize;
       if (c.obj.visible !== vis) c.obj.visible = vis;
+    }
+
+    for (let i = 0; i < this.cullableLandmarks.length; i++) {
+      const lm = this.cullableLandmarks[i];
+      const dx = lm.x - focusX;
+      const dz = lm.z - focusZ;
+      const localForward = dx * this._camFwd.x + dz * this._camFwd.z;
+      const localRight = dx * this._camRight.x + dz * this._camRight.z;
+      const exploredOk = !lm.requireExplored || this.fogCtrl.getExplored(lm.x, lm.z) >= 0.35;
+      const inBounds =
+        localForward <= terrFwd + 12 &&
+        localForward >= -(terrBack + 12) &&
+        Math.abs(localRight) <= terrRight + 12;
+      const vis = exploredOk && inBounds && (!lm.extraCheck || lm.extraCheck());
+      if (lm.obj.visible !== vis) lm.obj.visible = vis;
     }
 
     if (this.villageGroup) {
@@ -2946,15 +2968,17 @@ export class DioramaScene {
       const dz = cz - focusZ;
       const localForward = dx * this._camFwd.x + dz * this._camFwd.z;
       const localRight = dx * this._camRight.x + dz * this._camRight.z;
+      const maxMacroSq = (macroRad + halfSize) * (macroRad + halfSize);
       const vis =
         (!inTown || mc.minZ < 1000) &&
         (!hideExteriorForest || mc.maxZ <= 910) &&
-        localForward <= fwdLim + halfSize &&
-        localForward >= -(backLim + halfSize) &&
-        Math.abs(localRight) <= rightLim + halfSize;
+        dx * dx + dz * dz <= maxMacroSq &&
+        localForward <= folFwd + halfSize &&
+        localForward >= -(folBack + halfSize) &&
+        Math.abs(localRight) <= folRight + halfSize;
       if (mc.obj.visible !== vis) mc.obj.visible = vis;
       if (vis) {
-        const decorVis = isHigh || dx * dx + dz * dz <= (48 + halfSize) * (48 + halfSize);
+        const decorVis = dx * dx + dz * dz <= (decorRad + halfSize) * (decorRad + halfSize);
         if (mc.decorGroup.visible !== decorVis) mc.decorGroup.visible = decorVis;
         for (let k = 0; k < mc.treePositions.length; k++) {
           const tp = mc.treePositions[k];
@@ -3076,15 +3100,6 @@ export class DioramaScene {
       if (visible && distSq <= animRadius * animRadius) {
         cu.mixer.update(dt);
       }
-    }
-
-    for (let i = 0; i < this.cullableLandmarks.length; i++) {
-      const lm = this.cullableLandmarks[i];
-      const dx = lm.x - px;
-      const dz = lm.z - pz;
-      const exploredOk = !lm.requireExplored || this.fogCtrl.getExplored(lm.x, lm.z) >= 0.35;
-      const visible = exploredOk && dx * dx + dz * dz <= lm.maxDistSq && (!lm.extraCheck || lm.extraCheck());
-      if (lm.obj.visible !== visible) lm.obj.visible = visible;
     }
 
     for (const wf of this.waystationFlames) {

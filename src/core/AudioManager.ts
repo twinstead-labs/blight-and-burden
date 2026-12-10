@@ -84,21 +84,21 @@ const ALL_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = [
 ];
 
 const COMBAT_SFX_KEY_TO_FILE: Partial<Record<CombatSfxKind, { file: CombatSfxFileKey; gain: number; jitter: boolean }>> = {
-  combat_start: { file: 'sfx_combat_start', gain: 0.65, jitter: false },
-  sword_hit: { file: 'sfx_sword_hit', gain: 0.64, jitter: true },
-  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.65, jitter: true },
-  shield_block: { file: 'sfx_shield_block', gain: 0.64, jitter: true },
-  magic_cast: { file: 'sfx_magic_cast', gain: 0.64, jitter: true },
-  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.62, jitter: true },
-  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.72, jitter: true },
-  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.65, jitter: true },
-  monster_roar: { file: 'sfx_monster_roar', gain: 0.72, jitter: true },
-  monster_die: { file: 'sfx_monster_die', gain: 0.66, jitter: true },
-  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.75, jitter: false },
-  player_die: { file: 'sfx_player_die', gain: 0.68, jitter: true },
-  heal_potion: { file: 'sfx_heal_potion', gain: 0.64, jitter: true },
-  victory: { file: 'sfx_victory', gain: 0.72, jitter: false },
-  defeat: { file: 'sfx_defeat', gain: 0.72, jitter: false },
+  combat_start: { file: 'sfx_combat_start', gain: 0.52, jitter: false },
+  sword_hit: { file: 'sfx_sword_hit', gain: 0.51, jitter: true },
+  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.52, jitter: true },
+  shield_block: { file: 'sfx_shield_block', gain: 0.51, jitter: true },
+  magic_cast: { file: 'sfx_magic_cast', gain: 0.51, jitter: true },
+  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.50, jitter: true },
+  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.58, jitter: true },
+  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.52, jitter: true },
+  monster_roar: { file: 'sfx_monster_roar', gain: 0.58, jitter: true },
+  monster_die: { file: 'sfx_monster_die', gain: 0.53, jitter: true },
+  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.60, jitter: false },
+  player_die: { file: 'sfx_player_die', gain: 0.54, jitter: true },
+  heal_potion: { file: 'sfx_heal_potion', gain: 0.51, jitter: true },
+  victory: { file: 'sfx_victory', gain: 0.58, jitter: false },
+  defeat: { file: 'sfx_defeat', gain: 0.58, jitter: false },
 };
 
 export interface AudioEnvParams {
@@ -189,8 +189,14 @@ export class AudioManager {
       for (const a of this.bgmEls.values()) a.pause();
     } else if (this.unlocked && !this.state.muted) {
       if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+        this.ctx
+          .resume()
+          .then(() => {
+            if (!this.destroyed && !this.paused) this.syncAllBusAndLoopGains();
+          })
+          .catch(() => {});
       }
+      this.syncAllBusAndLoopGains();
       if (this.activeBgmKey) {
         const el = this.bgmEls.get(this.activeBgmKey);
         el?.play().catch(() => {});
@@ -251,8 +257,14 @@ export class AudioManager {
     const hidden = typeof document !== 'undefined' && document.hidden;
     if (!hidden && this.unlocked) {
       if (this.ctx && this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
+        this.ctx
+          .resume()
+          .then(() => {
+            if (!this.destroyed && !this.paused) this.syncAllBusAndLoopGains();
+          })
+          .catch(() => {});
       }
+      this.syncAllBusAndLoopGains();
       if (!this.state.muted && this.activeBgmKey) {
         const el = this.bgmEls.get(this.activeBgmKey);
         if (el) {
@@ -282,9 +294,10 @@ export class AudioManager {
         .then(() => {
           if (!this.destroyed && !this.paused) {
             this.startAllReadyAmbienceLoops();
-    if (this.battleAmbActive) {
-      this.tryStartBattleAmbience();
-    }
+            if (this.battleAmbActive) {
+              this.tryStartBattleAmbience();
+            }
+            this.syncAllBusAndLoopGains();
             if (!this.state.muted) {
               this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
             }
@@ -297,6 +310,7 @@ export class AudioManager {
     if (this.battleAmbActive) {
       this.tryStartBattleAmbience();
     }
+    this.syncAllBusAndLoopGains();
 
     if (firstUnlock || !this.activeBgmKey) {
       this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
@@ -346,6 +360,64 @@ export class AudioManager {
 
   public isAmbienceLoopStarted(key: AmbLoopKey): boolean {
     return Boolean(this.ambLoops.get(key)?.started);
+  }
+
+  public getActiveAmbienceSourceCount(): number {
+    let count = 0;
+    for (const entry of this.ambLoops.values()) {
+      if (entry.source || entry.started) count++;
+    }
+    return count;
+  }
+
+  private syncAllBusAndLoopGains(): void {
+    if (this.masterGain) {
+      this.masterGain.gain.value = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
+    }
+    if (this.dreadFilter) {
+      this.dreadFilter.frequency.value = this.lastFilterHz;
+    }
+    if (this.ambientBusGain) {
+      this.ambientBusGain.gain.value = this.lastAmbientScalar;
+    }
+    for (const entry of this.ambLoops.values()) {
+      if (entry.gain) {
+        entry.gain.gain.value = Math.max(0, Math.min(1, entry.currentGain));
+      }
+      if (entry.source && entry.source.playbackRate) {
+        entry.source.playbackRate.value = entry.currentRate;
+      }
+    }
+    if (this.battleAmbGain) {
+      this.battleAmbGain.gain.value = this.battleAmbActive ? 0.032 : 0;
+    }
+    for (const [k, gainNode] of this.bgmGains) {
+      const targetVol = this.state.muted ? 0 : (this.bgmTargets.get(k) ?? 0);
+      gainNode.gain.value = Math.max(0, Math.min(1, targetVol));
+    }
+  }
+
+  private stopAmbienceLoop(key: AmbLoopKey): void {
+    const entry = this.ambLoops.get(key);
+    if (!entry) return;
+    if (entry.source) {
+      try {
+        entry.source.stop();
+        entry.source.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      entry.source = null;
+    }
+    if (entry.gain) {
+      try {
+        entry.gain.disconnect();
+      } catch {
+        // Ignore
+      }
+      entry.gain = null;
+    }
+    entry.started = false;
   }
 
   private createAudioContext(): AudioContext | null {
@@ -462,9 +534,11 @@ export class AudioManager {
   private tryStartAmbienceLoop(key: AmbLoopKey): void {
     if (!this.unlocked || this.destroyed || !this.ctx || !this.ambientBusGain) return;
     const entry = this.ambLoops.get(key);
-    if (!entry || !entry.buffer || entry.started) return;
+    if (!entry || !entry.buffer || entry.started || entry.source) return;
     if (typeof this.ctx.createBufferSource !== 'function') return;
 
+    // Clean any stray inactive gain before binding fresh single source
+    this.stopAmbienceLoop(key);
     // Lock guard before invoking AudioBufferSourceNode.start()
     entry.started = true;
     const src = this.ctx.createBufferSource();
@@ -475,7 +549,7 @@ export class AudioManager {
     }
 
     const gain = this.ctx.createGain();
-    gain.gain.value = entry.currentGain;
+    gain.gain.value = Math.max(0, Math.min(1, entry.currentGain));
     src.connect(gain);
     gain.connect(this.ambientBusGain);
 
@@ -599,7 +673,7 @@ export class AudioManager {
     src.buffer = this.battleAmbBuffer;
     src.loop = true;
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.04;
+    gain.gain.value = 0.032;
     const dest = this.sfxBusGain ?? this.ctx.destination;
     if (typeof this.ctx.createBiquadFilter === 'function') {
       const lp = this.ctx.createBiquadFilter();
@@ -674,7 +748,7 @@ export class AudioManager {
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
-      const vol = k === 'bgm_battle' ? 0.26 : 0;
+      const vol = k === 'bgm_battle' ? 0.21 : 0;
       this.bgmTargets.set(k, k === target && !this.state.muted ? vol : 0);
     }
 
@@ -703,7 +777,7 @@ export class AudioManager {
     if (!this.ctx || this.ctx.state !== 'running') return;
 
     if (kind === 'vp_hold') {
-      this.playBuffer('ui_click', 0.22, 1.24, false);
+      this.playBuffer('ui_click', 0.18, 1.24, false);
       return;
     }
 
@@ -891,25 +965,25 @@ export class AudioManager {
 
     if (this.inBattleMode || inTownOrGate) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.50 : 0, 1.0);
+      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.40 : 0, 1.0);
     } else {
       setTarget('amb_ashenford', 0, 1.0);
-      setTarget('amb_z1_day', zone === 1 ? 0.60 * (1 - nightBlend) : 0, 1.0);
-      setTarget('amb_z1_night', zone === 1 ? 0.60 * nightBlend : 0, 1.0);
-      setTarget('amb_z2_mire', zone === 2 ? 0.62 : 0, 1.0 - 0.1 * nightBlend);
-      setTarget('amb_z3_ash', zone === 3 ? 0.65 : 0, 1.0 - 0.12 * nightBlend);
+      setTarget('amb_z1_day', zone === 1 ? 0.51 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.51 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.53 : 0, 1.0 - 0.1 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.55 : 0, 1.0 - 0.12 * nightBlend);
 
       const nightDreadTarget =
-        zone === 1 ? 0.15 : zone === 2 ? 0.33 : 0.45 + 0.15 * craterProx;
+        zone === 1 ? 0.13 : zone === 2 ? 0.28 : 0.38 + 0.13 * craterProx;
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
     const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
-    const campFireFloor = !this.inBattleMode && !inTownOrGate && env.campFireBoost ? 0.28 : 0;
-    setTarget('amb_campfire', Math.max(linFire * linFire * 0.34, campFireFloor), 1.0);
+    const campFireFloor = !this.inBattleMode && !inTownOrGate && env.campFireBoost ? 0.24 : 0;
+    setTarget('amb_campfire', Math.max(linFire * linFire * 0.29, campFireFloor), 1.0);
 
-    // Smooth 3.8-4.0s linear zone swell/fade (~0.16/s across 0..0.62)
-    const maxSwellStep = (this.inBattleMode ? 0.9 : 0.16) * clampedDt;
+    // Smooth 3.8-4.0s linear zone swell/fade (~0.135/s across 0..0.55)
+    const maxSwellStep = (this.inBattleMode ? 0.9 : 0.135) * clampedDt;
     for (const key of ALL_AMB_LOOP_KEYS) {
       const entry = this.ambLoops.get(key)!;
       if (key === 'amb_campfire') {
@@ -983,7 +1057,7 @@ export class AudioManager {
                   ? 'footstep_mud'
                   : 'footstep_grass';
           const rateJitter = 0.94 + Math.random() * 0.12;
-          const vol = terrain === 'mud' ? 0.015 : terrain === 'village' ? 0.012 : 0.014;
+          const vol = terrain === 'mud' ? 0.009 : terrain === 'village' ? 0.0072 : 0.0084;
           this.playBuffer(key, vol, rateJitter, true);
         }
       }

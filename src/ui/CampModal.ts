@@ -1,7 +1,9 @@
 import {
+  ASSIST_REST_BONUS_PCT,
   beginCampNight,
   calculateCampPreview,
   createDefaultCampPlan,
+  OONA_TEND_BONUS_PCT,
   type CampNightPlan,
   type CampRationTier,
   type CampRole,
@@ -158,6 +160,19 @@ export class CampModal {
       })
       .join('');
 
+    const torchPillText =
+      preview.availableTorches <= 0 && !this.plan.burnTorch
+        ? '[ NONE ]'
+        : this.plan.burnTorch
+          ? '[ ON · ACTIVE ]'
+          : '[ OFF ]';
+    const torchPillCls =
+      preview.availableTorches <= 0 && !this.plan.burnTorch
+        ? 'none'
+        : this.plan.burnTorch
+          ? 'on'
+          : 'off';
+
     const torchToggleHtml = preview.isWaystation
       ? `
         <div class="camp-torch-box sanctuary">
@@ -166,15 +181,17 @@ export class CampModal {
             <strong>Waystation Braziers Lit</strong>
             <div class="crc-desc">Fortified hearth fires guard the camp for free.</div>
           </div>
+          <span class="ct-pill on">[ FREE HEARTH ]</span>
         </div>
       `
       : `
         <button type="button" class="camp-torch-toggle bb-btn${this.plan.burnTorch ? ' active' : ''}" id="btn-camp-torch" ${preview.availableTorches <= 0 && !this.plan.burnTorch ? 'disabled' : ''}>
           <img class="crc-ico" data-asset-key="${cleanAssetKey(torchDef.iconPath)}" src="${resolveCachedAssetSrc(torchDef.iconPath)}" alt="${torchDef.name}" />
           <div class="ct-meta">
-            <strong>${this.plan.burnTorch ? 'Burning Pitch Torch (-15% Ambush)' : 'Burn Pitch Torch (-15% Ambush)'}</strong>
+            <strong>Burn Pitch Torch (-15% Ambush)</strong>
             <div class="crc-desc">Available: ${preview.availableTorches} in Pack</div>
           </div>
+          <span class="ct-pill ${torchPillCls}">${torchPillText}</span>
         </button>
       `;
 
@@ -183,20 +200,37 @@ export class CampModal {
         const effMaxHp = this.state.getEffectiveCrewMaxHp(m);
         const curRole = this.plan.roles[m.id] ?? 'rest';
         const watchBonus = m.id === 'hunter' || m.id === 'scout' ? '-25%' : '-20%';
-        const isCookOrTinker = m.id === 'cook' || m.id === 'tinker';
-        const specialLabel =
-          m.id === 'cook'
-            ? 'Field Cook (-1p)'
-            : m.id === 'tinker'
-              ? 'Tinker (+Wheel/Bandage)'
-              : 'Forage/Aid';
-        const tendLabel = m.id === 'herbalist' ? 'Tend (+20% & Cure)' : 'Assist Rest';
 
         const roleBtn = (role: CampRole, title: string, hint: string, highlight = false) => `
           <button type="button" class="camp-role-btn bb-btn${curRole === role ? ' active' : ''}${highlight ? ' specialty' : ''}" data-crew="${m.id}" data-role="${role}" title="${hint}">
             ${title}
           </button>
         `;
+
+        // Strictly 3 role buttons per card so all 4 crew cards align flush at identical height
+        const thirdButtonHtml =
+          m.id === 'herbalist'
+            ? roleBtn(
+                'tend',
+                `Tend (+${OONA_TEND_BONUS_PCT}% & Cure)`,
+                `Oona cures Blighted & heals all other crew +${OONA_TEND_BONUS_PCT}% HP`,
+                true
+              )
+            : m.id === 'cook'
+              ? roleBtn('cook_tinker', 'Field Cook (-1p)', 'Bramwell reduces Standard/Hearty ration cost by 1p', true)
+              : m.id === 'tinker'
+                ? roleBtn(
+                    'cook_tinker',
+                    'Tinker (+35% Wheel)',
+                    'Tamsin repairs +35% Wheel or crafts 1 Field Bandage from Salvage',
+                    true
+                  )
+                : roleBtn(
+                    'tend',
+                    `Assist Rest (+${ASSIST_REST_BONUS_PCT}% All HP)`,
+                    `Assists the camp, granting +${ASSIST_REST_BONUS_PCT}% bonus HP healing to all other crew`,
+                    false
+                  );
 
         return `
           <div class="camp-crew-card">
@@ -209,10 +243,9 @@ export class CampModal {
               </div>
             </div>
             <div class="ccc-roles">
-              ${roleBtn('rest', 'Rest', 'Full selected-ration HP & Stamina recovery')}
-              ${roleBtn('watch', `Watch (${watchBonus})`, `Reduces Ambush Risk by ${watchBonus}; 50% Stam, +20% HP`, m.id === 'hunter' || m.id === 'scout')}
-              ${roleBtn('tend', tendLabel, m.id === 'herbalist' ? 'Oona cures Blighted & heals all other allies +20% HP' : 'Help tend injuries', m.id === 'herbalist')}
-              ${isCookOrTinker ? roleBtn('cook_tinker', specialLabel, m.id === 'cook' ? 'Bramwell reduces Standard/Hearty ration cost by 1p' : 'Tamsin repairs +35% Wheel or crafts 1 Field Bandage from Salvage', true) : ''}
+              ${roleBtn('rest', 'Rest (+HP/Stam)', 'Full selected-ration HP & Stamina recovery')}
+              ${roleBtn('watch', `Watch (${watchBonus} Ambush)`, `Reduces Ambush Risk by ${watchBonus}; 50% Stam, +20% HP`, m.id === 'hunter' || m.id === 'scout')}
+              ${thirdButtonHtml}
             </div>
           </div>
         `;
@@ -220,10 +253,11 @@ export class CampModal {
       .join('');
 
     const cannotProceed = !preview.canAffordRations || !preview.canAffordTorch;
+    const dailyCreepStr = `+${this.state.getDailyBlightCreepRate().toFixed(1)}%`;
     const footerWarn =
       preview.ambushRiskPct > 0
-        ? `Night watches cut Ambush Risk (0 watchers = Surprised). Daily Blight Creep (+${this.state.getDailyBlightCreepRate()}%) applies at Dawn.`
-        : `Safe camp until 06:00 Dawn (+${this.state.getDailyBlightCreepRate()}% Daily Blight Creep at Dawn).`;
+        ? `Night watches cut Ambush Risk (0 watchers = Surprised). Daily Blight Creep (${dailyCreepStr}) applies at Dawn.`
+        : `Safe camp until 06:00 Dawn (${dailyCreepStr} Daily Blight Creep at Dawn).`;
 
     this.modalEl.innerHTML = `
       <div class="bb-modal-head">

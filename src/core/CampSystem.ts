@@ -1,6 +1,9 @@
 import { WAYSTATION_1_POS, WAYSTATION_2_POS, type ZoneId } from './WorldMap.ts';
 import type { WorldProofState } from './WorldProofState.ts';
 
+export const OONA_TEND_BONUS_PCT = 20;
+export const ASSIST_REST_BONUS_PCT = 10;
+
 export type CampRationTier = 'none' | 'standard' | 'hearty';
 export type CampRole = 'rest' | 'watch' | 'tend' | 'cook_tinker';
 
@@ -179,6 +182,11 @@ export function applyCampRecoveryAndDawn(
 ): string {
   const contagion = state.inventory.applyBlightContagion();
   const oonaTending = state.party.some((m) => m.id === 'herbalist') && recovery.roles.herbalist === 'tend';
+  const assistMembers = new Set(
+    state.party
+      .filter((m) => m.id !== 'herbalist' && recovery.roles[m.id] === 'tend')
+      .map((m) => m.id)
+  );
   const tamsinTinkering = state.party.some((m) => m.id === 'tinker') && recovery.roles.tinker === 'cook_tinker';
 
   let tinkerNote = '';
@@ -203,7 +211,13 @@ export function applyCampRecoveryAndDawn(
       m.stamina = 0;
     } else {
       m.sustenance = m.maxSustenance;
-      const tendBonus = oonaTending && m.id !== 'herbalist' ? 0.20 : 0;
+      const oonaBonus = oonaTending && m.id !== 'herbalist' ? OONA_TEND_BONUS_PCT / 100 : 0;
+      let assistCount = 0;
+      for (const aId of assistMembers) {
+        if (aId !== m.id) assistCount++;
+      }
+      const assistBonus = Math.min(0.20, assistCount * (ASSIST_REST_BONUS_PCT / 100));
+      const tendBonus = oonaBonus + assistBonus;
       if (role === 'watch') {
         const hpGain = Math.round(effMaxHp * (0.20 + tendBonus));
         m.hp = Math.min(effMaxHp, Math.max(1, m.hp) + hpGain);
