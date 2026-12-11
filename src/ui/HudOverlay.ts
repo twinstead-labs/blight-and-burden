@@ -51,6 +51,7 @@ export class HudOverlay {
   private transportBtn!: HTMLButtonElement;
   private invBtn!: HTMLButtonElement;
   private campBtn!: HTMLButtonElement;
+  private mapBtn!: HTMLButtonElement;
   private settingsBtn!: HTMLButtonElement;
   private savedChipEl!: HTMLElement;
   private pauseBackdropEl!: HTMLElement;
@@ -88,9 +89,10 @@ export class HudOverlay {
     this.root = root;
     this.state = state;
     this.renderShell();
+    document.getElementById('boot-splash')?.remove();
     this.bindEvents();
     this.sync();
-    this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) · [Z] Reset Camera · [Esc] Pause & Settings', tone: 'amber' });
+    this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) · [Z] Reset Camera · [P/Esc] Pause & Settings', tone: 'amber' });
   }
 
   private renderShell(): void {
@@ -146,7 +148,7 @@ export class HudOverlay {
             <button type="button" class="icon-btn bb-btn accent" id="btn-camp" title="Make Camp / Town Economy [C]">
               ${ICON_CAMP}<span class="key-tag">C</span>
             </button>
-            <button type="button" class="icon-btn bb-btn" data-stub="World Map unlocks in Gate 4.1" title="World Map [M]">
+            <button type="button" class="icon-btn bb-btn accent" id="btn-map" title="Tactical World Map [M]">
               ${ICON_MAP}<span class="key-tag">M</span>
             </button>
             <button type="button" class="icon-btn bb-btn accent" id="btn-transport" title="Cycle Transport [T] ([Shift+T] QA)">
@@ -192,7 +194,7 @@ export class HudOverlay {
 
           <div class="pause-controls-footer">
             <div>Q/E or RMB: Orbit · Z: Reset Camera</div>
-            <div>I/C/M/T: Menus · Esc: Pause</div>
+            <div>I/C/M/T: Menus · P/Esc: Pause</div>
           </div>
         </div>
       </div>
@@ -253,6 +255,7 @@ export class HudOverlay {
     this.transportBtn = this.root.querySelector('#btn-transport')!;
     this.invBtn = this.root.querySelector('#btn-inventory')!;
     this.campBtn = this.root.querySelector('#btn-camp')!;
+    this.mapBtn = this.root.querySelector('#btn-map')!;
     this.settingsBtn = this.root.querySelector('#btn-settings')!;
     this.savedChipEl = this.root.querySelector('#hud-saved-chip')!;
     this.pauseBackdropEl = this.root.querySelector('#pause-modal-backdrop')!;
@@ -328,6 +331,10 @@ export class HudOverlay {
 
     this.campBtn.addEventListener('click', () => {
       EventBus.emit('camp:open', undefined);
+    });
+
+    this.mapBtn.addEventListener('click', () => {
+      EventBus.emit('map:toggle', undefined);
     });
 
     this.settingsBtn.addEventListener('click', (e) => {
@@ -424,6 +431,7 @@ export class HudOverlay {
     if (open) {
       EventBus.emit('camp:close', undefined);
       EventBus.emit('village:close', undefined);
+      EventBus.emit('map:close', undefined);
       const invEl = this.root.querySelector('#inventory-drawer');
       if (invEl && !invEl.classList.contains('hidden')) {
         EventBus.emit('inventory:toggle', undefined);
@@ -457,13 +465,23 @@ export class HudOverlay {
     const onKeyDown = (e: KeyboardEvent) => {
       if (this.inCombat) return;
       const k = e.key.toLowerCase();
+      const targetEl = e.target as HTMLElement | null;
+      const typing = Boolean(targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName));
+      const campEl = this.root.querySelector<HTMLElement>('#camp-modal-backdrop');
+      const campOverlayActive = campEl?.dataset.overlayActive === '1';
+
       if (k === 'escape') {
         e.preventDefault();
+        if (campOverlayActive) return;
         if (!this.pauseBackdropEl.classList.contains('hidden')) {
           this.setPauseModalOpen(false);
           return;
         }
-        const campEl = this.root.querySelector('#camp-modal-backdrop');
+        const mapEl = this.root.querySelector('#world-map-backdrop');
+        if (mapEl && !mapEl.classList.contains('hidden')) {
+          EventBus.emit('map:close', undefined);
+          return;
+        }
         if (campEl && !campEl.classList.contains('hidden')) {
           EventBus.emit('camp:close', undefined);
           return;
@@ -486,13 +504,44 @@ export class HudOverlay {
         return;
       }
 
-      const targetEl = e.target as HTMLElement | null;
-      if (targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)) return;
+      if (typing) return;
+      if (campOverlayActive) return;
+
+      if (k === 'p') {
+        if (!this.pauseBackdropEl.classList.contains('hidden')) {
+          this.setPauseModalOpen(false);
+          return;
+        }
+        if (!this.state.isModalOpen && this.scoutBackdropEl.classList.contains('hidden')) {
+          this.setPauseModalOpen(true);
+        }
+        return;
+      }
+
+      if (k === 'm') {
+        const mapEl = this.root.querySelector('#world-map-backdrop');
+        if (mapEl && !mapEl.classList.contains('hidden')) {
+          EventBus.emit('map:close', undefined);
+          return;
+        }
+      }
+      if (k === 'c' && campEl && !campEl.classList.contains('hidden')) {
+        EventBus.emit('camp:close', undefined);
+        return;
+      }
+      if (k === 'i') {
+        const invEl = this.root.querySelector('#inventory-drawer');
+        if (invEl && !invEl.classList.contains('hidden')) {
+          EventBus.emit('inventory:toggle', undefined);
+          return;
+        }
+      }
+
       if (this.state.isModalOpen) return;
 
       if (k === 'i') EventBus.emit('inventory:toggle', undefined);
       else if (k === 'c') EventBus.emit('camp:open', undefined);
-      else if (k === 'm') this.showToast({ text: 'World Map unlocks in Gate 4.1', tone: 'info' });
+      else if (k === 'm') EventBus.emit('map:toggle', undefined);
       else if (e.code === 'Space') {
         e.preventDefault();
         EventBus.emit('interact:trigger', undefined);

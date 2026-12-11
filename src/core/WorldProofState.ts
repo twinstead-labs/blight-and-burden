@@ -164,6 +164,7 @@ export class WorldProofState {
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
+  public readonly discoveredHavens = new Set<string>(['ashenford']);
   public readonly lootedPois = new Set<string>();
   public readonly discoveredPois = new Set<string>();
   public readonly lootedSalvageIds = new Set<string>();
@@ -294,6 +295,38 @@ export class WorldProofState {
     this.spawner.refillAtDawn(this.partyX, this.partyZ);
     EventBus.emit('state:changed', undefined);
     return { day: this.day, creepDelta, blightCreep: this.blightCreep };
+  }
+
+  public advanceByHours(hours: number): {
+    daysCrossed: number;
+    dawnsCrossed: number;
+    creepDelta: number;
+    newDay: number;
+  } {
+    const res = this.time.advanceHours(hours);
+    this.day = this.time.day;
+
+    let creepDelta = 0;
+    if (res.dawnsCrossed > 0) {
+      const rate = this.getDailyBlightCreepRate();
+      creepDelta = Number((rate * res.dawnsCrossed).toFixed(1));
+      this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepDelta).toFixed(1))));
+      this.spawner.refillAtDawn(this.partyX, this.partyZ);
+    }
+
+    if (this.time.isNight() && res.crossedNight) {
+      this.spawner.spawnNightStalkers(this.partyX, this.partyZ);
+    } else if (!this.time.isNight()) {
+      this.spawner.clearNightStalkers();
+    }
+
+    EventBus.emit('state:changed', undefined);
+    return {
+      daysCrossed: res.daysCrossed,
+      dawnsCrossed: res.dawnsCrossed,
+      creepDelta,
+      newDay: this.day,
+    };
   }
 
   public updateTime(dt: number, partyIsMoving = false): void {
@@ -436,8 +469,29 @@ export class WorldProofState {
       }
     }
 
-    if (!toast && terrain === 'waystation') {
+    if (Math.hypot(newX - WAYSTATION_1_POS.x, newZ - WAYSTATION_1_POS.z) <= 30 && !this.discoveredHavens.has('waystation_1')) {
+      this.discoveredHavens.add('waystation_1');
+      if (!toast) {
+        toast = {
+          text: 'Discovered Haven: Waystation 1 (Mossy Fringe) — Fast-Travel unlocked on [M] Map!',
+          tone: 'amber',
+        };
+      }
+      autoSaveReason = 'Haven Discovered';
+    } else if (Math.hypot(newX - WAYSTATION_2_POS.x, newZ - WAYSTATION_2_POS.z) <= 30 && !this.discoveredHavens.has('waystation_2')) {
+      this.discoveredHavens.add('waystation_2');
+      if (!toast) {
+        toast = {
+          text: 'Discovered Haven: Waystation 2 (Spore Mire) — Fast-Travel unlocked on [M] Map!',
+          tone: 'amber',
+        };
+      }
+      autoSaveReason = 'Haven Discovered';
+    }
+
+    if (terrain === 'waystation') {
       const wsKey = newZ > 450 ? 'ws1' : 'ws2';
+      this.discoveredHavens.add(newZ > 450 ? 'waystation_1' : 'waystation_2');
       const firstVisit = !this.visitedWaystations.has(wsKey);
       const vpRestored = this.refillValorPointsIfLow();
       if (firstVisit) {
@@ -452,7 +506,7 @@ export class WorldProofState {
           tone: 'amber',
         };
         autoSaveReason = 'Waystation Sanctuary';
-      } else if (vpRestored) {
+      } else if (vpRestored && !toast) {
         toast = { text: 'Valor Points restored (6/6)', tone: 'amber' };
       }
     }
@@ -639,6 +693,7 @@ export class WorldProofState {
       discoveredPois: [...this.discoveredPois],
       lootedSalvageIds: [...this.lootedSalvageIds],
       visitedWaystations: [...this.visitedWaystations],
+      discoveredHavens: [...this.discoveredHavens],
       gatekeepersDefeated: { ...this.gatekeepersDefeated },
       telemetry: { ...this.telemetry },
       activePatrols: spawnerData.activePatrols,
@@ -697,6 +752,11 @@ export class WorldProofState {
     (save.lootedSalvageIds ?? []).forEach((id) => this.lootedSalvageIds.add(id));
     this.visitedWaystations.clear();
     (save.visitedWaystations ?? []).forEach((id) => this.visitedWaystations.add(id));
+    this.discoveredHavens.clear();
+    this.discoveredHavens.add('ashenford');
+    if (Array.isArray(save.discoveredHavens) && save.discoveredHavens.length > 0) {
+      save.discoveredHavens.forEach((id) => this.discoveredHavens.add(id));
+    }
     this.clearedLairIds.clear();
     (save.clearedLairIds ?? []).forEach((id) => this.clearedLairIds.add(id));
 

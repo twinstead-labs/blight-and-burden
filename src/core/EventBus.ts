@@ -81,6 +81,7 @@ export interface EventMap {
   'audio:mute-changed': boolean;
   'audio:volume-changed': number;
   'audio:suspended': boolean;
+  'audio:campfire-overlay': boolean;
   'game:paused': boolean;
   'gfx:changed': 'high' | 'low';
   'camera:yaw': number;
@@ -91,6 +92,9 @@ export interface EventMap {
   'camp:open': undefined;
   'camp:close': undefined;
   'camp:ambush-start': { zone: ZoneId; surprised: boolean };
+  'map:toggle': undefined;
+  'map:open': undefined;
+  'map:close': undefined;
   'village:open': 'blacksmith' | 'apothecary' | 'stables' | 'wall' | undefined;
   'village:close': undefined;
   'village:upgraded': { facilityId: 'blacksmith' | 'apothecary' | 'stables' | 'wall'; level: number };

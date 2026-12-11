@@ -8,7 +8,7 @@ import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
-import { findWorldPath, type WorldPoint } from '../core/Pathfinder.ts';
+import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
 import { bindMixamoClips, createWorldGltfLoader, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
 import {
   ASHENFORD_BOUNDS,
@@ -134,8 +134,11 @@ const PARTICLE_COUNT = 120;
 function computeViewportPixelRatio(gfx: 'high' | 'low'): number {
   if (gfx === 'low') return 1.0;
   const w = window.innerWidth || 1280;
-  return w >= 1440 ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
+  return Math.min(window.devicePixelRatio || 1, w >= 1600 ? 1.25 : 1.5);
 }
+
+const yieldToFrame = (): Promise<void> =>
+  new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
 function cellHash01(ix: number, iz: number, seed: number): number {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
@@ -348,6 +351,8 @@ export class DioramaScene {
   private rafId = 0;
   private prevTimeMs = 0;
   private destroyed = false;
+  private worldReady = false;
+  private assetsTotalCount = 0;
   private frameTimes: number[] = [];
   private fpsEmitAccumMs = 0;
 
@@ -396,13 +401,7 @@ export class DioramaScene {
 
     this.setupLighting();
     this.applyGfxQuality(this.state.gfxQuality, true);
-    this.buildTerrainChunks();
     this.buildInfiniteHorizonPlane(0x0e1218);
-    this.waterObj = createBeerLambertWater(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
-    this.scene.add(this.waterObj.mesh);
-    this.buildWindGrass();
-    this.buildDecalRingBuffer();
-    this.buildAtmosphereParticles();
 
     this.routeLine = new THREE.Line(
       new THREE.BufferGeometry(),
@@ -436,17 +435,30 @@ export class DioramaScene {
     this.scene.add(this.contactShadowsInst);
 
     this.positionCameraImmediate();
-    const fx = this.clampFocusX(this.state.partyX);
-    const fz = this.clampFocusZ(this.state.partyZ);
-    this.updateChunkVisibility(fx, fz);
-    this.windGrass.updateWindAndCenter(0, fx, fz, true);
-    this.updateAtmosphereAndLights(0);
     this.bindEvents();
-
     this.prevTimeMs = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
 
-    void this.loadAllAssets(performance.now());
+    void this.initWorldAsync(performance.now());
+  }
+
+  private async initWorldAsync(startTimeMs: number): Promise<void> {
+    await yieldToFrame();
+    if (this.destroyed) return;
+
+    await this.buildTerrainChunksAsync();
+    if (this.destroyed) return;
+
+    this.waterObj = createBeerLambertWater(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
+    this.scene.add(this.waterObj.mesh);
+    this.buildWindGrass();
+    this.buildDecalRingBuffer();
+    this.buildAtmosphereParticles();
+
+    await yieldToFrame();
+    if (this.destroyed) return;
+
+    await this.loadAllAssets(startTimeMs);
   }
 
   private clampFocusX(x: number): number {
@@ -503,7 +515,7 @@ export class DioramaScene {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
     this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.18, false);
-    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 1050 : 270);
+    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 920 : 270);
 
     // Critical Three.js live shadow reallocation fix
     if (!initial && this.sunLight.shadow.map) {
@@ -527,7 +539,7 @@ export class DioramaScene {
     this.scene.add(plane);
   }
 
-  private buildTerrainChunks(): void {
+  private async buildTerrainChunksAsync(): Promise<void> {
     const map = this.state.map;
     const texLoader = new THREE.TextureLoader();
 
@@ -690,6 +702,7 @@ export class DioramaScene {
     const startZ = -SKIRT_SIZE;
     const endZ = WORLD_DEPTH + SKIRT_SIZE; // -80..1200 (1280m)
 
+    let builtCount = 0;
     for (let z0 = startZ; z0 < endZ; z0 += TERRAIN_CHUNK_SIZE) {
       const z1 = Math.min(endZ, z0 + TERRAIN_CHUNK_SIZE);
       const segZ = Math.max(1, Math.round((z1 - z0) / 2.5));
@@ -780,6 +793,11 @@ export class DioramaScene {
         chunkMesh.frustumCulled = false;
         this.scene.add(chunkMesh);
         this.terrainChunks.push({ obj: chunkMesh, minX: x0, maxX: x1, minZ: z0, maxZ: z1 });
+        builtCount++;
+        if (builtCount % 26 === 0) {
+          await yieldToFrame();
+          if (this.destroyed) return;
+        }
       }
     }
   }
@@ -819,7 +837,7 @@ export class DioramaScene {
       cellSize: 6,
     });
     this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.18, true);
-    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? 1050 : 270);
+    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? 920 : 270);
     this.scene.add(this.windGrass);
   }
 
@@ -1103,6 +1121,7 @@ export class DioramaScene {
 
     let loadedCount = 0;
     const totalCount = assetPaths.length;
+    this.assetsTotalCount = totalCount;
     EventBus.emit('loading:progress', { loaded: 0, total: totalCount, done: false });
 
     const loadG = (assetPath: string): Promise<GLTF> =>
@@ -1200,8 +1219,9 @@ export class DioramaScene {
       palisadeStakesGltf,
       palisadeBarricadeGltf,
     ] = await Promise.all(assetPaths.map(loadG));
-
-    EventBus.emit('loading:progress', { loaded: totalCount, total: totalCount, done: true });
+    if (this.destroyed) return;
+    await yieldToFrame();
+    if (this.destroyed) return;
 
     for (const animGltf of [
       torinGltf,
@@ -2324,8 +2344,14 @@ export class DioramaScene {
       this.wildlife.push({ def: w, unit, targetX: w.homeX, targetZ: w.homeZ, waitMs: 400 + Math.random() * 1400 });
     }
 
+    this.worldReady = true;
     this.snapFormationImmediately();
+    EventBus.emit('loading:progress', { loaded: this.assetsTotalCount || 90, total: this.assetsTotalCount || 90, done: true });
     console.log(`[Perf] 800x1120m 1K Diorama built in ${(performance.now() - startTimeMs).toFixed(0)} ms`);
+    await yieldToFrame();
+    if (!this.destroyed) {
+      this.audio.markFirstInteractiveFrameRendered();
+    }
   }
 
   private buildCompositeCart(): void {
@@ -2499,6 +2525,7 @@ export class DioramaScene {
       this.activeCombatScene?.onResize(w, h);
     };
     window.addEventListener('resize', onResize);
+    document.addEventListener('fullscreenchange', onResize);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (this.activeCombatScene) return;
@@ -2629,6 +2656,7 @@ export class DioramaScene {
 
     this.unsubs.push(
       () => window.removeEventListener('resize', onResize),
+      () => document.removeEventListener('fullscreenchange', onResize),
       () => window.removeEventListener('keydown', onKeyDown),
       () => window.removeEventListener('keyup', onKeyUp),
       () => dom.removeEventListener('wheel', onWheel),
@@ -2910,16 +2938,16 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    // Decoupled culling: wide Terrain & Landmark bounds (zero edge clipping/floating props) vs tight Foliage bounds
-    const terrFwd = isHigh ? 85 : 74;
-    const terrBack = isHigh ? 42 : 40;
-    const terrRight = isHigh ? 80 : 76;
+    // Decoupled culling: wide Terrain & Landmark bounds (+25m margin eliminates diagonal corner seams) vs tight Foliage bounds
+    const terrFwd = isHigh ? 110 : 99;
+    const terrBack = isHigh ? 67 : 65;
+    const terrRight = isHigh ? 105 : 101;
 
-    const folFwd = isHigh ? 74 : 58;
-    const folBack = isHigh ? 34 : 24;
-    const folRight = isHigh ? 64 : 46;
-    const macroRad = isHigh ? 90 : 70;
-    const decorRad = isHigh ? 72 : 38;
+    const folFwd = isHigh ? 68 : 58;
+    const folBack = isHigh ? 32 : 24;
+    const folRight = isHigh ? 60 : 46;
+    const macroRad = isHigh ? 84 : 70;
+    const decorRad = isHigh ? 64 : 38;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -3010,7 +3038,17 @@ export class DioramaScene {
         inAshenford: false,
       });
       this.activeCombatScene.animateFrame(rawDeltaMs);
-      this.trackFps(rawDeltaMs);
+      if (!this.worldReady) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    this.trackFps(rawDeltaMs);
+      return;
+    }
+
+    if (!this.worldReady) {
+      this.renderer.render(this.scene, this.camera);
       return;
     }
 
@@ -4108,6 +4146,48 @@ export class DioramaScene {
     return this.fogCtrl.exportRevealedState();
   }
 
+  public getFogExplored(x: number, z: number): number {
+    return this.fogCtrl.getExplored(x, z);
+  }
+
+  public getFogGridSnapshot(): { width: number; height: number; grid: Uint8Array } {
+    return {
+      width: this.fogCtrl.canvas.width,
+      height: this.fogCtrl.canvas.height,
+      grid: this.fogCtrl.exploredGrid,
+    };
+  }
+
+  public getActiveWaypoints(): WorldPoint[] {
+    return this.activeWaypoints.map((w) => ({ ...w }));
+  }
+
+  public setMapWaypoint(worldX: number, worldZ: number): WorldPathResult {
+    const res = findWorldPath(
+      this.state.map,
+      { x: this.state.partyX, z: this.state.partyZ },
+      { x: worldX, z: worldZ },
+      this.state.transport,
+      this.state.getPartyClasses(),
+      this.state.gatekeepersDefeated
+    );
+    if (res.reachable && res.waypoints.length > 0) {
+      this.activeWaypoints = res.waypoints;
+      this.updateRoutePreview();
+    }
+    return res;
+  }
+
+  public snapAfterFastTravel(): void {
+    this.activeWaypoints = [];
+    this.fogCtrl.revealAt(this.state.partyX, this.state.partyZ, this.state.getSightRadiusM(), true);
+    if (this.worldReady) {
+      this.snapFormationImmediately();
+    }
+    this.updateRoutePreview();
+    EventBus.emit('save:request', 'Fast Travel');
+  }
+
   public restoreFromSave(save: SavePayloadV1): void {
     this.activeWaypoints = [];
     this.state.applySavedState(save);
@@ -4115,7 +4195,9 @@ export class DioramaScene {
     this.cameraYaw = save.cameraYaw ?? 0;
     this.targetCameraYaw = this.cameraYaw;
     EventBus.emit('camera:yaw', this.cameraYaw);
-    this.snapFormationImmediately();
+    if (this.worldReady) {
+      this.snapFormationImmediately();
+    }
   }
 
   public resetNewExpedition(): void {
@@ -4125,7 +4207,9 @@ export class DioramaScene {
     this.cameraYaw = 0;
     this.targetCameraYaw = 0;
     EventBus.emit('camera:yaw', 0);
-    this.snapFormationImmediately();
+    if (this.worldReady) {
+      this.snapFormationImmediately();
+    }
   }
 
   private snapFormationImmediately(): void {
@@ -4200,7 +4284,7 @@ export class DioramaScene {
     this.audio.destroy();
     this.windGrass?.dispose();
     this.fogCtrl.dispose();
-    this.waterObj.dispose();
+    this.waterObj?.dispose();
     for (const tex of this.ownedTextures) {
       tex.dispose();
     }

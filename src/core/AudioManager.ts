@@ -117,6 +117,12 @@ export interface AudioManagerDeps {
   fetchAudio?: (url: string) => Promise<ArrayBuffer | null>;
 }
 
+const AMBIENCE_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
+const FOOTSTEP_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
+const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
+  (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
+);
+
 interface AmbLoopRuntime {
   buffer: AudioBuffer | null;
   source: AudioBufferSourceNode | null;
@@ -124,6 +130,7 @@ interface AmbLoopRuntime {
   started: boolean;
   targetGain: number;
   currentGain: number;
+  scheduledGain: number;
   targetRate: number;
   currentRate: number;
 }
@@ -139,22 +146,27 @@ export class AudioManager {
   private battleAmbGain: GainNode | null = null;
   private battleAmbFilter: BiquadFilterNode | null = null;
   private battleAmbActive = false;
+  private campFireOverlayActive = false;
   private pendingCombatStartSfx = false;
   private prefetchedRaw = new Map<string, Promise<ArrayBuffer | null>>();
   private currentAudioZone: 'ashenford' | 1 | 2 | 3 = 'ashenford';
   private wolfBuffers = new Map<WolfShotKey, AudioBuffer>();
   private ambLoops = new Map<AmbLoopKey, AmbLoopRuntime>();
-  private loadingBuffers = false;
+  private loadingOverworldBuffers = false;
+  private loadingCombatBuffers = false;
+  private firstInteractiveRendered = false;
   private unlocked = false;
   private paused = false;
   private destroyed = false;
 
-  // Shared Master Dread Bus
-  private masterGain: GainNode | null = null;
+  // Strict 3-Tier Audio Bus:
+  // Tier 1 (per-track GainNode) -> Tier 2 (category buses -> dreadFilter) -> Tier 3 (masterBus)
+  private masterBus: GainNode | null = null;
   private dreadFilter: BiquadFilterNode | null = null;
-  private bgmBusGain: GainNode | null = null;
-  private ambientBusGain: GainNode | null = null;
-  private sfxBusGain: GainNode | null = null;
+  private ambienceBus: GainNode | null = null;
+  private footstepBus: GainNode | null = null;
+  private combatMusicBus: GainNode | null = null;
+  private combatSfxBus: GainNode | null = null;
   private heartbeatGain: GainNode | null = null;
 
   // Single-Bind HTMLAudioElement Tracking
@@ -171,7 +183,8 @@ export class AudioManager {
   private targetDread = 0;
   private currentDread = 0;
   private lastFilterHz = 20000;
-  private lastAmbientScalar = 1;
+  private lastAmbienceBusScalar = AMBIENCE_BUS_NOMINAL;
+  private lastScheduledMasterGain = -1;
   private heartbeatTimerS = 0.2;
   private wolfTimerS = 22 + Math.random() * 23;
   private unsubs: Array<() => void> = [];
@@ -192,11 +205,11 @@ export class AudioManager {
         this.ctx
           .resume()
           .then(() => {
-            if (!this.destroyed && !this.paused) this.syncAllBusAndLoopGains();
+            if (!this.destroyed && !this.paused) this.syncMasterGain(true);
           })
           .catch(() => {});
       }
-      this.syncAllBusAndLoopGains();
+      this.syncMasterGain(true);
       if (this.activeBgmKey) {
         const el = this.bgmEls.get(this.activeBgmKey);
         el?.play().catch(() => {});
@@ -216,6 +229,7 @@ export class AudioManager {
         started: false,
         targetGain: 0,
         currentGain: 0,
+        scheduledGain: 0,
         targetRate: 1.0,
         currentRate: 1.0,
       });
@@ -239,8 +253,47 @@ export class AudioManager {
       EventBus.on('audio:suspended', (paused) => this.setPaused(paused)),
       EventBus.on('toast:show', () => this.playUiClick()),
       EventBus.on('combat:sfx', (kind) => this.playCombatSfx(kind)),
-      EventBus.on('combat:battle-ambience', (active) => this.setCombatAmbienceActive(active))
+      EventBus.on('combat:battle-ambience', (active) => this.setCombatAmbienceActive(active)),
+      EventBus.on('audio:campfire-overlay', (active) => {
+        this.campFireOverlayActive = active;
+      })
     );
+  }
+
+  private rampGainSafe(param: AudioParam | undefined, target: number, durationS: number): void {
+    if (!param || !this.ctx) return;
+    const clamped = Math.max(0, Math.min(2, target));
+    const now = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
+    if (
+      typeof param.cancelScheduledValues === 'function' &&
+      typeof param.setValueAtTime === 'function' &&
+      typeof param.linearRampToValueAtTime === 'function'
+    ) {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+      if (durationS <= 0.005) {
+        param.setValueAtTime(clamped, now);
+      } else {
+        param.linearRampToValueAtTime(clamped, now + durationS);
+      }
+    } else {
+      param.value = clamped;
+    }
+  }
+
+  private syncMasterGain(immediate = false): void {
+    const target = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
+    if (!this.masterBus) return;
+    if (!immediate && Math.abs(target - this.lastScheduledMasterGain) <= 0.001) return;
+    this.lastScheduledMasterGain = target;
+    if (immediate || this.ctx?.state !== 'running') {
+      this.rampGainSafe(this.masterBus.gain, target, 0);
+      if (typeof this.masterBus.gain.cancelScheduledValues !== 'function' || this.ctx?.state !== 'running') {
+        this.masterBus.gain.value = target;
+      }
+    } else {
+      this.rampGainSafe(this.masterBus.gain, target, 0.04);
+    }
   }
 
   public setPaused(paused: boolean): void {
@@ -260,11 +313,12 @@ export class AudioManager {
         this.ctx
           .resume()
           .then(() => {
-            if (!this.destroyed && !this.paused) this.syncAllBusAndLoopGains();
+            if (!this.destroyed && !this.paused) this.syncMasterGain(true);
           })
           .catch(() => {});
       }
-      this.syncAllBusAndLoopGains();
+      // Preserve Tier-1 track gains; only resume AudioContext & confirm Tier-3 masterBus
+      this.syncMasterGain(true);
       if (!this.state.muted && this.activeBgmKey) {
         const el = this.bgmEls.get(this.activeBgmKey);
         if (el) {
@@ -297,9 +351,12 @@ export class AudioManager {
             if (this.battleAmbActive) {
               this.tryStartBattleAmbience();
             }
-            this.syncAllBusAndLoopGains();
+            this.syncMasterGain(true);
             if (!this.state.muted) {
               this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+            }
+            if (this.firstInteractiveRendered) {
+              this.scheduleDeferredCombatAudioPreload();
             }
           }
         })
@@ -310,7 +367,10 @@ export class AudioManager {
     if (this.battleAmbActive) {
       this.tryStartBattleAmbience();
     }
-    this.syncAllBusAndLoopGains();
+    this.syncMasterGain(true);
+    if (this.firstInteractiveRendered) {
+      this.scheduleDeferredCombatAudioPreload();
+    }
 
     if (firstUnlock || !this.activeBgmKey) {
       this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
@@ -319,6 +379,29 @@ export class AudioManager {
       if (activeEl && activeEl.paused) {
         activeEl.play().catch(() => {});
       }
+    }
+  }
+
+  public markFirstInteractiveFrameRendered(): void {
+    this.firstInteractiveRendered = true;
+    if (this.unlocked) {
+      this.scheduleDeferredCombatAudioPreload();
+    }
+  }
+
+  public scheduleDeferredCombatAudioPreload(): void {
+    if (this.destroyed || this.loadingCombatBuffers || !this.ctx) return;
+    if (typeof fetch === 'undefined' && !this.deps.fetchAudio) return;
+    const trigger = () => {
+      if (!this.destroyed) void this.preloadCombatAudioBuffers();
+    };
+    const w = typeof window !== 'undefined' ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }) : undefined;
+    if (w && typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(trigger, { timeout: 1200 });
+    } else if (typeof setTimeout !== 'undefined') {
+      setTimeout(trigger, 650);
+    } else {
+      trigger();
     }
   }
 
@@ -339,7 +422,33 @@ export class AudioManager {
   }
 
   public getAmbientBusGain(): number {
-    return this.lastAmbientScalar;
+    return this.lastAmbienceBusScalar;
+  }
+
+  public getFootstepBusGain(): number {
+    return this.footstepBus?.gain.value ?? FOOTSTEP_BUS_NOMINAL;
+  }
+
+  public getBusStructureSnapshot(): {
+    hasMasterBus: boolean;
+    hasAmbienceBus: boolean;
+    hasFootstepBus: boolean;
+    hasCombatMusicBus: boolean;
+    hasCombatSfxBus: boolean;
+    masterGain: number;
+    ambienceNominal: number;
+    footstepNominal: number;
+  } {
+    return {
+      hasMasterBus: Boolean(this.masterBus),
+      hasAmbienceBus: Boolean(this.ambienceBus),
+      hasFootstepBus: Boolean(this.footstepBus),
+      hasCombatMusicBus: Boolean(this.combatMusicBus),
+      hasCombatSfxBus: Boolean(this.combatSfxBus),
+      masterGain: this.masterBus?.gain.value ?? (this.state.muted ? 0 : this.state.masterVolume),
+      ambienceNominal: AMBIENCE_BUS_NOMINAL,
+      footstepNominal: FOOTSTEP_BUS_NOMINAL,
+    };
   }
 
   public hasCombatSfxBuffered(fileKey: CombatSfxFileKey): boolean {
@@ -368,33 +477,6 @@ export class AudioManager {
       if (entry.source || entry.started) count++;
     }
     return count;
-  }
-
-  private syncAllBusAndLoopGains(): void {
-    if (this.masterGain) {
-      this.masterGain.gain.value = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
-    }
-    if (this.dreadFilter) {
-      this.dreadFilter.frequency.value = this.lastFilterHz;
-    }
-    if (this.ambientBusGain) {
-      this.ambientBusGain.gain.value = this.lastAmbientScalar;
-    }
-    for (const entry of this.ambLoops.values()) {
-      if (entry.gain) {
-        entry.gain.gain.value = Math.max(0, Math.min(1, entry.currentGain));
-      }
-      if (entry.source && entry.source.playbackRate) {
-        entry.source.playbackRate.value = entry.currentRate;
-      }
-    }
-    if (this.battleAmbGain) {
-      this.battleAmbGain.gain.value = this.battleAmbActive ? 0.032 : 0;
-    }
-    for (const [k, gainNode] of this.bgmGains) {
-      const targetVol = this.state.muted ? 0 : (this.bgmTargets.get(k) ?? 0);
-      gainNode.gain.value = Math.max(0, Math.min(1, targetVol));
-    }
   }
 
   private stopAmbienceLoop(key: AmbLoopKey): void {
@@ -458,39 +540,47 @@ export class AudioManager {
       }
     }
 
-    if (!this.loadingBuffers && this.ctx && (typeof fetch !== 'undefined' || Boolean(this.deps.fetchAudio))) {
-      this.loadingBuffers = true;
-      void this.preloadAllAudioBuffers();
+    if (!this.loadingOverworldBuffers && this.ctx && (typeof fetch !== 'undefined' || Boolean(this.deps.fetchAudio))) {
+      this.loadingOverworldBuffers = true;
+      void this.preloadOverworldAudioBuffers();
     }
   }
 
   private initSharedDreadGraph(ctx: AudioContext): void {
-    this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
-    this.masterGain.connect(ctx.destination);
+    // Tier 3: Single Master Bus
+    this.masterBus = ctx.createGain();
+    const initialMaster = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
+    this.masterBus.gain.value = initialMaster;
+    this.lastScheduledMasterGain = initialMaster;
+    this.masterBus.connect(ctx.destination);
 
     this.dreadFilter = ctx.createBiquadFilter();
     this.dreadFilter.type = 'lowpass';
     this.dreadFilter.frequency.value = 20000;
     this.dreadFilter.Q.value = 0.85;
-    this.dreadFilter.connect(this.masterGain);
+    this.dreadFilter.connect(this.masterBus);
 
-    this.bgmBusGain = ctx.createGain();
-    this.bgmBusGain.gain.value = 1;
-    this.bgmBusGain.connect(this.dreadFilter);
+    // Tier 2: Category Buses
+    this.ambienceBus = ctx.createGain();
+    this.ambienceBus.gain.value = AMBIENCE_BUS_NOMINAL;
+    this.ambienceBus.connect(this.dreadFilter);
 
-    this.ambientBusGain = ctx.createGain();
-    this.ambientBusGain.gain.value = 1;
-    this.ambientBusGain.connect(this.dreadFilter);
+    this.footstepBus = ctx.createGain();
+    this.footstepBus.gain.value = FOOTSTEP_BUS_NOMINAL;
+    this.footstepBus.connect(this.dreadFilter);
 
-    this.sfxBusGain = ctx.createGain();
-    this.sfxBusGain.gain.value = 1;
-    this.sfxBusGain.connect(this.dreadFilter);
+    this.combatMusicBus = ctx.createGain();
+    this.combatMusicBus.gain.value = 1.0;
+    this.combatMusicBus.connect(this.dreadFilter);
 
-    // Heartbeat bypasses lowpass muffle so it remains chest-heavy
+    this.combatSfxBus = ctx.createGain();
+    this.combatSfxBus.gain.value = 1.0;
+    this.combatSfxBus.connect(this.dreadFilter);
+
+    // Heartbeat bypasses lowpass muffle so it remains chest-heavy while obeying masterBus
     this.heartbeatGain = ctx.createGain();
     this.heartbeatGain.gain.value = 1;
-    this.heartbeatGain.connect(this.masterGain);
+    this.heartbeatGain.connect(this.masterBus);
   }
 
   /**
@@ -498,7 +588,7 @@ export class AudioManager {
    * Guarded by WeakSet so zone switches never call createMediaElementSource() a second time.
    */
   private initSingleBindBgmElements(ctx: AudioContext): void {
-    if (!this.bgmBusGain) return;
+    if (!this.combatMusicBus) return;
     for (const key of ALL_BGM_KEYS) {
       if (this.bgmEls.has(key)) continue;
       const el = this.createAudioElement(`./assets/audio/${key}.ogg`);
@@ -511,7 +601,7 @@ export class AudioManager {
 
       const gainNode = ctx.createGain();
       gainNode.gain.value = 0;
-      gainNode.connect(this.bgmBusGain);
+      gainNode.connect(this.combatMusicBus);
 
       if (!this.boundElements.has(el)) {
         const src = ctx.createMediaElementSource(el);
@@ -527,19 +617,19 @@ export class AudioManager {
   }
 
   /**
-   * Idempotent starter for a single looping .mp3 ambience track.
-   * Only fires when unlocked === true AND buffer is decoded, guarded by entry.started
-   * so .start() is NEVER invoked twice (preventing InvalidStateError).
+   * Idempotent single-instance starter for a looping .mp3 ambience track.
+   * Always stops & disconnects any stray existing source/gain before creating a new node.
    */
-  private tryStartAmbienceLoop(key: AmbLoopKey): void {
-    if (!this.unlocked || this.destroyed || !this.ctx || !this.ambientBusGain) return;
+  public tryStartAmbienceLoop(key: AmbLoopKey, forceRestart = false): void {
+    if (!this.unlocked || this.destroyed || !this.ctx || !this.ambienceBus) return;
     const entry = this.ambLoops.get(key);
-    if (!entry || !entry.buffer || entry.started || entry.source) return;
+    if (!entry || !entry.buffer) return;
+    if (entry.started && entry.source && !forceRestart) return;
     if (typeof this.ctx.createBufferSource !== 'function') return;
 
-    // Clean any stray inactive gain before binding fresh single source
+    // Single-instance guard: stop & disconnect any prior source before starting
     this.stopAmbienceLoop(key);
-    // Lock guard before invoking AudioBufferSourceNode.start()
+
     entry.started = true;
     const src = this.ctx.createBufferSource();
     src.buffer = entry.buffer;
@@ -550,8 +640,9 @@ export class AudioManager {
 
     const gain = this.ctx.createGain();
     gain.gain.value = Math.max(0, Math.min(1, entry.currentGain));
+    entry.scheduledGain = entry.currentGain;
     src.connect(gain);
-    gain.connect(this.ambientBusGain);
+    gain.connect(this.ambienceBus);
 
     src.start();
     entry.source = src;
@@ -564,29 +655,29 @@ export class AudioManager {
     }
   }
 
-  private async preloadAllAudioBuffers(): Promise<void> {
+  private async decodeAudioSafe(url: string): Promise<AudioBuffer | null> {
+    try {
+      const raw = await this.fetchArrayBuffer(url);
+      if (!raw || !this.ctx || this.destroyed) return null;
+      return await this.ctx.decodeAudioData(raw);
+    } catch {
+      return null;
+    }
+  }
+
+  private async preloadOverworldAudioBuffers(): Promise<void> {
     const sfxKeys: SfxKey[] = ['footstep_grass', 'footstep_dirt', 'footstep_wood', 'footstep_mud', 'ui_click'];
     const wolfKeys: WolfShotKey[] = ['amb_z1_night_wolf1', 'amb_z1_night_wolf2'];
 
-    const decodeSafe = async (url: string): Promise<AudioBuffer | null> => {
-      try {
-        const raw = await this.fetchArrayBuffer(url);
-        if (!raw || !this.ctx || this.destroyed) return null;
-        return await this.ctx.decodeAudioData(raw);
-      } catch {
-        return null;
-      }
-    };
-
     const sfxJobs = sfxKeys.map(async (k) => {
-      const decoded = await decodeSafe(`./assets/audio/${k}.ogg`);
+      const decoded = await this.decodeAudioSafe(`./assets/audio/${k}.ogg`);
       if (decoded && !this.destroyed) {
         this.sfxBuffers.set(k, decoded);
       }
     });
 
     const ambJobs = ALL_AMB_LOOP_KEYS.map(async (k) => {
-      const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
+      const decoded = await this.decodeAudioSafe(`./assets/audio/${k}.mp3`);
       if (!decoded || this.destroyed) return;
       const entry = this.ambLoops.get(k);
       if (entry) {
@@ -596,52 +687,62 @@ export class AudioManager {
     });
 
     const wolfJobs = wolfKeys.map(async (k) => {
-      const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
+      const decoded = await this.decodeAudioSafe(`./assets/audio/${k}.mp3`);
       if (decoded && !this.destroyed) {
         this.wolfBuffers.set(k, decoded);
       }
     });
 
-    const combatStartJob = decodeSafe('./assets/audio/sfx_combat_start.mp3').then((decoded) => {
+    const essentialCombatKeys: CombatSfxFileKey[] = ['sfx_combat_start', 'sfx_monster_roar'];
+    const essentialJobs = essentialCombatKeys.map(async (k) => {
+      const decoded = await this.decodeAudioSafe(`./assets/audio/${k}.mp3`);
       if (decoded && !this.destroyed) {
-        this.combatSfxBuffers.set('sfx_combat_start', decoded);
-        if (this.pendingCombatStartSfx) {
+        this.combatSfxBuffers.set(k, decoded);
+        if (k === 'sfx_combat_start' && this.pendingCombatStartSfx) {
           this.pendingCombatStartSfx = false;
           this.playCombatSfx('combat_start');
         }
       }
     });
 
-    const combatSfxJobs = ALL_COMBAT_SFX_KEYS.filter((k) => k !== 'sfx_combat_start').map(async (k) => {
-      const decoded = await decodeSafe(`./assets/audio/${k}.mp3`);
+    await Promise.all([...essentialJobs, ...sfxJobs, ...ambJobs, ...wolfJobs]);
+    if (this.firstInteractiveRendered) {
+      this.scheduleDeferredCombatAudioPreload();
+    }
+  }
+
+  private async preloadCombatAudioBuffers(): Promise<void> {
+    if (this.loadingCombatBuffers || this.destroyed || !this.ctx) return;
+    this.loadingCombatBuffers = true;
+
+    const combatSfxJobs = DEFERRED_COMBAT_SFX_KEYS.map(async (k) => {
+      if (this.combatSfxBuffers.has(k)) return;
+      const decoded = await this.decodeAudioSafe(`./assets/audio/${k}.mp3`);
       if (decoded && !this.destroyed) {
         this.combatSfxBuffers.set(k, decoded);
       }
     });
 
-    const battleAmbJob = decodeSafe('./assets/audio/sfx_fighting_scene.mp3').then((decoded) => {
-      if (decoded && !this.destroyed) {
-        this.battleAmbBuffer = decoded;
-        if (this.battleAmbActive) {
-          this.tryStartBattleAmbience();
-        }
-      }
-    });
+    const battleAmbJob = this.battleAmbBuffer
+      ? Promise.resolve()
+      : this.decodeAudioSafe('./assets/audio/sfx_fighting_scene.mp3').then((decoded) => {
+          if (decoded && !this.destroyed) {
+            this.battleAmbBuffer = decoded;
+            if (this.battleAmbActive) {
+              this.tryStartBattleAmbience();
+            }
+          }
+        });
 
-    await Promise.all([combatStartJob, ...sfxJobs, ...ambJobs, ...wolfJobs, ...combatSfxJobs, battleAmbJob]);
+    await Promise.all([...combatSfxJobs, battleAmbJob]);
   }
 
-  private applyMasterVolume(volume: number): void {
-    const clamped = Math.max(0, Math.min(1, volume));
-    if (this.masterGain) {
-      this.masterGain.gain.value = this.state.muted ? 0 : clamped;
-    }
+  private applyMasterVolume(_volume: number): void {
+    this.syncMasterGain(true);
   }
 
   private applyMuteState(muted: boolean): void {
-    if (this.masterGain) {
-      this.masterGain.gain.value = muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
-    }
+    this.syncMasterGain(true);
     const hidden = typeof document !== 'undefined' && document.hidden;
     for (const [k, a] of this.bgmEls) {
       a.muted = muted;
@@ -660,6 +761,9 @@ export class AudioManager {
       this.stopBattleAmbience();
       return;
     }
+    if (!this.loadingCombatBuffers) {
+      void this.preloadCombatAudioBuffers();
+    }
     this.tryStartBattleAmbience();
   }
 
@@ -667,14 +771,17 @@ export class AudioManager {
     if (!this.battleAmbActive || !this.unlocked || this.paused || this.destroyed || !this.ctx || !this.battleAmbBuffer) {
       return;
     }
-    if (this.battleAmbSource || typeof this.ctx.createBufferSource !== 'function') return;
+    if (typeof this.ctx.createBufferSource !== 'function') return;
+
+    // Single-instance guard
+    this.stopBattleAmbience();
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.battleAmbBuffer;
     src.loop = true;
     const gain = this.ctx.createGain();
     gain.gain.value = 0.032;
-    const dest = this.sfxBusGain ?? this.ctx.destination;
+    const dest = this.combatSfxBus ?? this.ctx.destination;
     if (typeof this.ctx.createBiquadFilter === 'function') {
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
@@ -723,6 +830,9 @@ export class AudioManager {
 
   public playBattleMusic(enabled = true): void {
     this.inBattleMode = enabled;
+    if (enabled && !this.loadingCombatBuffers) {
+      void this.preloadCombatAudioBuffers();
+    }
     if (!enabled) {
       this.pendingCombatStartSfx = false;
       this.setCombatAmbienceActive(false);
@@ -748,8 +858,14 @@ export class AudioManager {
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
+      // Tier 1 gain depends solely on track role, never masterVolume
       const vol = k === 'bgm_battle' ? 0.21 : 0;
-      this.bgmTargets.set(k, k === target && !this.state.muted ? vol : 0);
+      const gTarget = k === target ? vol : 0;
+      this.bgmTargets.set(k, gTarget);
+      const gNode = this.bgmGains.get(k);
+      if (gNode) {
+        this.rampGainSafe(gNode.gain, gTarget, 0.25);
+      }
     }
 
     if (this.state.muted) return;
@@ -769,15 +885,19 @@ export class AudioManager {
   public playUiClick(): void {
     if (this.destroyed || !this.unlocked || this.state.muted || this.paused) return;
     if (typeof document !== 'undefined' && document.hidden) return;
-    this.playBuffer('ui_click', 0.24, 1.0, false);
+    this.playBuffer('ui_click', 0.24, 1.0, false, this.combatSfxBus);
   }
 
   public playCombatSfx(kind: CombatSfxKind): void {
     if (this.destroyed || !this.unlocked || this.state.muted || this.paused) return;
     if (!this.ctx || this.ctx.state !== 'running') return;
 
+    if (!this.loadingCombatBuffers && kind !== 'combat_start' && kind !== 'monster_roar') {
+      void this.preloadCombatAudioBuffers();
+    }
+
     if (kind === 'vp_hold') {
-      this.playBuffer('ui_click', 0.18, 1.24, false);
+      this.playBuffer('ui_click', 0.18, 1.24, false, this.combatSfxBus);
       return;
     }
 
@@ -797,11 +917,17 @@ export class AudioManager {
     const gain = this.ctx.createGain();
     gain.gain.value = spec.gain;
     src.connect(gain);
-    gain.connect(this.sfxBusGain ?? this.ctx.destination);
+    gain.connect(this.combatSfxBus ?? this.ctx.destination);
     src.start();
   }
 
-  private playBuffer(key: SfxKey, volume: number, rate: number, softLowpass: boolean): void {
+  private playBuffer(
+    key: SfxKey,
+    volume: number,
+    rate: number,
+    softLowpass: boolean,
+    bus: GainNode | null
+  ): void {
     const buf = this.sfxBuffers.get(key);
     if (!buf || !this.ctx || this.ctx.state !== 'running') return;
     const src = this.ctx.createBufferSource();
@@ -810,7 +936,7 @@ export class AudioManager {
     const gain = this.ctx.createGain();
     gain.gain.value = volume;
 
-    const dest: AudioNode = this.sfxBusGain ?? this.ctx.destination;
+    const dest: AudioNode = bus ?? this.dreadFilter ?? this.ctx.destination;
     if (softLowpass) {
       const lp = this.ctx.createBiquadFilter();
       lp.type = 'lowpass';
@@ -869,7 +995,7 @@ export class AudioManager {
 
     const gain = this.ctx.createGain();
     gain.gain.value = 0.14 + Math.random() * 0.10;
-    const dest: AudioNode = this.dreadFilter ?? this.ctx.destination;
+    const dest: AudioNode = this.ambienceBus ?? this.dreadFilter ?? this.ctx.destination;
 
     src.connect(gain);
     if (typeof this.ctx.createStereoPanner === 'function') {
@@ -899,7 +1025,7 @@ export class AudioManager {
     if (this.destroyed || this.paused) return;
     const clampedDt = Math.max(0, Math.min(0.1, dt));
 
-    // Smoothly interpolate Dread State -> lowpass muffle, ambient attenuation, heartbeat
+    // Smoothly interpolate Dread State -> lowpass muffle, ambienceBus attenuation, heartbeat
     const rate = this.targetDread === 0 ? 8.0 : 4.0;
     const dreadStep = Math.min(1, clampedDt * rate);
     this.currentDread += (this.targetDread - this.currentDread) * dreadStep;
@@ -908,13 +1034,13 @@ export class AudioManager {
     // Explicit guard: when dreadLevel === 0, lowpass stays wide open (>= 18000 Hz)
     this.lastFilterHz =
       this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
-    this.lastAmbientScalar = Math.max(0.06, 1 - this.currentDread * 0.92);
+    this.lastAmbienceBusScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92);
 
     if (this.dreadFilter) {
       this.dreadFilter.frequency.value = this.lastFilterHz;
     }
-    if (this.ambientBusGain) {
-      this.ambientBusGain.gain.value = this.lastAmbientScalar;
+    if (this.ambienceBus) {
+      this.ambienceBus.gain.value = this.lastAmbienceBusScalar;
     }
 
     const hourRaw = env.timeHours ?? this.state.time.timeHours;
@@ -955,7 +1081,7 @@ export class AudioManager {
     const craterDist = Math.hypot(this.state.partyX - BOSS_CRATER_POS.x, this.state.partyZ - BOSS_CRATER_POS.z);
     const craterProx = Math.max(0, Math.min(1, 1 - craterDist / 160));
 
-    // Set target gains & playbackRates for each real .mp3 loop
+    // Set Tier-1 target gains & playbackRates (independent of masterVolume)
     const setTarget = (key: AmbLoopKey, gain: number, playbackRate = 1.0) => {
       const entry = this.ambLoops.get(key);
       if (!entry) return;
@@ -979,10 +1105,15 @@ export class AudioManager {
     }
 
     const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
-    const campFireFloor = !this.inBattleMode && !inTownOrGate && env.campFireBoost ? 0.24 : 0;
+    const campFireFloor =
+      !this.inBattleMode && (this.campFireOverlayActive || (!inTownOrGate && env.campFireBoost))
+        ? this.campFireOverlayActive
+          ? 0.30
+          : 0.24
+        : 0;
     setTarget('amb_campfire', Math.max(linFire * linFire * 0.29, campFireFloor), 1.0);
 
-    // Smooth 3.8-4.0s linear zone swell/fade (~0.135/s across 0..0.55)
+    // Ramp-safe Tier-1 crossfades (cancelScheduledValues + setValueAtTime + linearRampToValueAtTime)
     const maxSwellStep = (this.inBattleMode ? 0.9 : 0.135) * clampedDt;
     for (const key of ALL_AMB_LOOP_KEYS) {
       const entry = this.ambLoops.get(key)!;
@@ -1001,8 +1132,17 @@ export class AudioManager {
       }
       entry.currentRate += (entry.targetRate - entry.currentRate) * Math.min(1, clampedDt * 2.5);
 
-      if (entry.gain) {
-        entry.gain.gain.value = entry.currentGain;
+      if (entry.gain && Math.abs(entry.targetGain - entry.scheduledGain) > 0.004) {
+        const rampSec =
+          key === 'amb_campfire'
+            ? 0.25
+            : this.inBattleMode
+              ? 0.25
+              : inTownOrGate && key !== 'amb_ashenford'
+                ? 0.4
+                : 1.2;
+        this.rampGainSafe(entry.gain.gain, entry.targetGain, rampSec);
+        entry.scheduledGain = entry.targetGain;
       }
       if (entry.source && entry.source.playbackRate) {
         entry.source.playbackRate.value = entry.currentRate;
@@ -1026,22 +1166,13 @@ export class AudioManager {
       }
     }
 
-    // Smooth crossfade BGM GainNodes (never calling createMediaElementSource again)
+    // Pause BGM element once faded out
     for (const [k, el] of this.bgmEls) {
-      const gainNode = this.bgmGains.get(k);
-      const targetVol = this.state.muted ? 0 : (this.bgmTargets.get(k) ?? 0);
-      if (gainNode) {
-        const cur = gainNode.gain.value;
-        if (Math.abs(cur - targetVol) > 0.004) {
-          gainNode.gain.value = Math.max(0, Math.min(1, cur + (targetVol - cur) * Math.min(1, clampedDt * 2.8)));
-        } else {
-          gainNode.gain.value = targetVol;
-          if (targetVol === 0 && !el.paused) el.pause();
-        }
-      }
+      const targetVol = this.bgmTargets.get(k) ?? 0;
+      if (targetVol === 0 && !el.paused) el.pause();
     }
 
-    // Natural soft footsteps synced to ~0.42s stride cadence (0.025-0.035 range)
+    // Natural soft footsteps on footstepBus (+5% over Gate 3.3B) synced to ~0.42s stride cadence
     if (movedM > 0.005) {
       this.syncBgmForPosition(this.state.partyX, this.state.partyZ);
       this.strideTimerS -= clampedDt;
@@ -1058,7 +1189,7 @@ export class AudioManager {
                   : 'footstep_grass';
           const rateJitter = 0.94 + Math.random() * 0.12;
           const vol = terrain === 'mud' ? 0.009 : terrain === 'village' ? 0.0072 : 0.0084;
-          this.playBuffer(key, vol, rateJitter, true);
+          this.playBuffer(key, vol, rateJitter, true, this.footstepBus);
         }
       }
     } else {

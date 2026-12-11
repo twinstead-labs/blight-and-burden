@@ -52,6 +52,7 @@ export interface SavePayloadV1 {
   discoveredPois: string[];
   lootedSalvageIds: string[];
   visitedWaystations: string[];
+  discoveredHavens?: string[];
   gatekeepersDefeated: GatekeeperFlags;
   telemetry: CampaignTelemetry;
   activePatrols?: ActivePatrolRecord[];

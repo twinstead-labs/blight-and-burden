@@ -13,6 +13,7 @@ import { CombatHud } from './ui/CombatHud.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InventoryDrawer } from './ui/InventoryDrawer.ts';
 import { VillageModal } from './ui/VillageModal.ts';
+import { WorldMapModal } from './ui/WorldMapModal.ts';
 import { preloadAllUiAssets } from './ui/assetCache.ts';
 
 const gameRoot = document.getElementById('game-root');
@@ -29,6 +30,7 @@ new HudOverlay(hudRoot, state);
 new InventoryDrawer(hudRoot, state);
 new CampModal(hudRoot, state);
 new VillageModal(hudRoot, state);
+new WorldMapModal(hudRoot, state, scene);
 new CombatHud(hudRoot, state);
 
 const saved = loadFromStorage();

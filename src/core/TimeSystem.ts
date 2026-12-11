@@ -13,6 +13,53 @@ export interface TimeStepResult {
   crossedNight: boolean;
 }
 
+export interface ProjectedClock {
+  day: number;
+  timeHours: number;
+  daysCrossed: number;
+  dawnsCrossed: number;
+  crossedNight: boolean;
+  formattedTime: string;
+}
+
+export function formatClockHours(timeHours: number): string {
+  const totalMinutes = Math.floor((((timeHours % 24) + 24) % 24) * 60);
+  const hh = Math.floor(totalMinutes / 60) % 24;
+  const mm = totalMinutes % 60;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export function computeHoursUntilDawn(timeHours: number): number {
+  const h = ((timeHours % 24) + 24) % 24;
+  if (h < 5.95) return Math.max(0.5, 6.0 - h);
+  return 24.0 - h + 6.0;
+}
+
+export function projectTimeAfterHours(
+  startDay: number,
+  startTimeHours: number,
+  hoursToAdd: number
+): ProjectedClock {
+  const safeHours = Math.max(0, hoursToAdd);
+  const hNorm = ((startTimeHours % 24) + 24) % 24;
+  const tStart = (Math.max(1, startDay) - 1) * 24 + hNorm;
+  const tEnd = tStart + safeHours;
+  const endDay = Math.floor(tEnd / 24) + 1;
+  const endHour = ((tEnd % 24) + 24) % 24;
+
+  const dawnsCrossed = Math.max(0, Math.floor((tEnd - 6) / 24) - Math.floor((tStart - 6) / 24));
+  const crossedNight = Math.floor((tEnd - 20) / 24) > Math.floor((tStart - 20) / 24);
+
+  return {
+    day: endDay,
+    timeHours: endHour,
+    daysCrossed: Math.max(0, endDay - Math.max(1, startDay)),
+    dawnsCrossed,
+    crossedNight,
+    formattedTime: formatClockHours(endHour),
+  };
+}
+
 export class TimeSystem {
   public day = 1;
   public timeHours: number = START_TIME_HOURS;
@@ -38,10 +85,7 @@ export class TimeSystem {
   }
 
   public getFormattedTime(): string {
-    const totalMinutes = Math.floor(((this.timeHours % 24) + 24) % 24 * 60);
-    const hh = Math.floor(totalMinutes / 60) % 24;
-    const mm = totalMinutes % 60;
-    return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    return formatClockHours(this.timeHours);
   }
 
   public getVisionMultiplier(): number {
@@ -98,6 +142,17 @@ export class TimeSystem {
       minuteChanged: nextMinute !== prevMinute,
       crossedDawn,
       crossedNight,
+    };
+  }
+
+  public advanceHours(hours: number): { daysCrossed: number; dawnsCrossed: number; crossedNight: boolean } {
+    const projected = projectTimeAfterHours(this.day, this.timeHours, hours);
+    this.day = projected.day;
+    this.timeHours = projected.timeHours;
+    return {
+      daysCrossed: projected.daysCrossed,
+      dawnsCrossed: projected.dawnsCrossed,
+      crossedNight: projected.crossedNight,
     };
   }
 

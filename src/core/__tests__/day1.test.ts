@@ -321,8 +321,11 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
 
   it('idempotently starts .mp3 ambience loops once, preloads sfx_combat_start, mixes Day/Dusk/Night 3.8s swells, campfire <13m & wolf one-shots', async () => {
     const state = new WorldProofState();
-    const sources: Array<{ buffer: AudioBuffer | null; loop: boolean; startCount: number; playbackRate: { value: number } }> = [];
+    const sources: Array<{ buffer: AudioBuffer | null; loop: boolean; startCount: number; stopCount: number; disconnectCount: number; playbackRate: { value: number } }> = [];
     const panNodes: Array<{ pan: { value: number } }> = [];
+    const cancelSpy = vi.fn();
+    const setValueSpy = vi.fn();
+    const rampSpy = vi.fn();
 
     const mockCtx = {
       state: 'running',
@@ -332,11 +335,24 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       resume: vi.fn().mockResolvedValue(undefined),
       suspend: vi.fn().mockResolvedValue(undefined),
       close: vi.fn().mockResolvedValue(undefined),
-      createGain: vi.fn(() => ({
-        gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
-        connect: vi.fn(),
-      })),
-      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() })),
+      createGain: vi.fn(() => {
+        const g = {
+          gain: {
+            value: 0,
+            cancelScheduledValues: (t: number) => cancelSpy(t),
+            setValueAtTime: (v: number, t: number) => {
+              g.gain.value = v;
+              setValueSpy(v, t);
+            },
+            linearRampToValueAtTime: (v: number, t: number) => rampSpy(v, t),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+        };
+        return g;
+      }),
+      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
       createStereoPanner: vi.fn(() => {
         const p = { pan: { value: 0 }, connect: vi.fn() };
         panNodes.push(p);
@@ -350,11 +366,18 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
           loop: false,
           playbackRate: { value: 1 },
           connect: vi.fn(),
+          disconnect: vi.fn(() => {
+            s.disconnectCount++;
+          }),
           startCount: 0,
+          stopCount: 0,
+          disconnectCount: 0,
           start: vi.fn(() => {
             s.startCount++;
           }),
-          stop: vi.fn(),
+          stop: vi.fn(() => {
+            s.stopCount++;
+          }),
         };
         sources.push(s);
         return s;
@@ -388,9 +411,29 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(audio.isAmbienceLoopStarted('amb_z1_day')).toBe(true);
     expect(audio.isAmbienceLoopStarted('amb_campfire')).toBe(true);
     expect(audio.hasCombatSfxBuffered('sfx_combat_start')).toBe(true);
+    // Non-essential combat SFX are deferred until after first interactive frame renders
+    expect(audio.hasCombatSfxBuffered('sfx_sword_hit')).toBe(false);
     expect(sources.every((s) => s.startCount <= 1)).toBe(true);
     const loopSourcesAtStart = sources.length;
     expect(loopSourcesAtStart).toBe(7);
+
+    // 3-Tier Bus +5% Overworld micro-balance
+    const busSnap = audio.getBusStructureSnapshot();
+    expect(busSnap.hasMasterBus).toBe(true);
+    expect(busSnap.hasAmbienceBus).toBe(true);
+    expect(busSnap.hasFootstepBus).toBe(true);
+    expect(busSnap.hasCombatMusicBus).toBe(true);
+    expect(busSnap.hasCombatSfxBus).toBe(true);
+    expect(busSnap.ambienceNominal).toBeCloseTo(1.05, 2);
+    expect(busSnap.footstepNominal).toBeCloseTo(1.05, 2);
+    expect(audio.getAmbientBusGain()).toBeCloseTo(1.05, 2);
+    expect(audio.getFootstepBusGain()).toBeCloseTo(1.05, 2);
+
+    // Triggering combat preload loads deferred combat SFX cleanly
+    audio.playBattleMusic(true);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(audio.hasCombatSfxBuffered('sfx_sword_hit')).toBe(true);
+    audio.playBattleMusic(false);
 
     // Zero dread must keep dreadFilter wide open (>= 18000 Hz) & raise amb_z1_day cleanly (-15% trim -> 0.51)
     state.partyX = START_POS.x;
@@ -461,6 +504,17 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(sources.filter((s) => s.loop).length).toBe(loopSourcesAtStart);
     expect(sources.slice(0, loopSourcesAtStart).every((s) => s.startCount === 1)).toBe(true);
     expect(audio.getAmbienceGain('amb_ashenford')).toBeCloseTo(0.40, 2);
+    // Ramp-safe guard invoked during crossfades
+    expect(cancelSpy).toHaveBeenCalled();
+    expect(setValueSpy).toHaveBeenCalled();
+    expect(rampSpy).toHaveBeenCalled();
+
+    // Force-restarting an active loop MUST stop & disconnect previous source before creating a new one
+    const prevZ1Src = sources[0];
+    audio.tryStartAmbienceLoop('amb_z1_day', true);
+    expect(prevZ1Src.stopCount).toBe(1);
+    expect(prevZ1Src.disconnectCount).toBe(1);
+    expect(audio.getActiveAmbienceSourceCount()).toBe(7);
 
     // Wolf howl triggers a non-looping StereoPannerNode one-shot
     const sourcesBeforeWolf = sources.length;
@@ -493,14 +547,23 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       close: vi.fn().mockResolvedValue(undefined),
       createGain: vi.fn(() => {
         const g = {
-          gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn() },
+          gain: {
+            value: 0,
+            cancelScheduledValues: vi.fn(),
+            setValueAtTime: vi.fn((v: number) => {
+              g.gain.value = v;
+            }),
+            linearRampToValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
           connect: vi.fn(),
+          disconnect: vi.fn(),
         };
         gains.push(g);
         return g;
       }),
-      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn() })),
-      createBufferSource: vi.fn(() => ({ buffer: null, loop: false, playbackRate: { value: 1 }, connect: vi.fn(), start: vi.fn(), stop: vi.fn() })),
+      createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
+      createBufferSource: vi.fn(() => ({ buffer: null, loop: false, playbackRate: { value: 1 }, connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() })),
       createMediaElementSource: vi.fn(() => ({ connect: vi.fn() })),
     };
 

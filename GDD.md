@@ -179,3 +179,13 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **Slim Status Pill (Top-Center):** Zone / Clock (`Day/Night`) / Day Counter / Blight Creep / Silver / Prov / Mute / Transport (`[T]`).
 - **Compact Action Dock (Bottom-Right):** `[I]` Pack, `[C]` Camp, `[M]` Map, `[Space]` Act.
 - **Contextual Battle UI:** Alternating Turn Order ribbon, Valor Point (`0–6`) pips, and 3-skill bar appear **ONLY** during `12 × 9` Battle Mode.
+
+---
+
+## 9. Gate 4.1A Systems Sync (Camp Overhaul, `[M]` World Map & 3-Tier Audio Bus)
+- **Strict 3-Tier Web Audio Bus:** Tier 1 per-track relative mix gains -> Tier 2 category buses (`ambienceBus 1.05`, `footstepBus 1.05`, `combatMusicBus`, `combatSfxBus` -> `dreadFilter`) -> Tier 3 single `masterBus`. Single-instance loop source cleanup (`stop()`/`disconnect()`), ramp-safe `cancelScheduledValues` + `setValueAtTime` + `linearRampToValueAtTime`, and combat SFX decoding deferred until after the first interactive frame renders.
+- **Overworld Camp (`+8h` / `+4h`, Honest Shifts & Half-Time Ambush):**
+  - Wilderness supports `Full Camp (+8h)` (`0p` starvation penalty, `2p` Standard, `4p` Hearty) and `Short Rest (+4h)` (`0p` partial rest with zero HP/Exhausted penalty, `1p` Quick Rations `+50%` Sust, `+3 VP`, `-15%` ambush, half HP recovery). Bramwell Field Cook reduces costs `-1p` floored at `>= 1p`.
+  - Daily Blight Creep (`+4.5%/day` base) and Dawn `MonsterSpawner` refill fire **only when the rest window crosses `06:00` Dawn**.
+  - Wilderness Ambush (`55% / 65% / 75%` base, `-30%` standard Watch, `-40%` Rowan/Pip Watch, `-20%` Pitch Torch, `-15%` Short Rest, clamped `0..85%`) runs a `2.2s` Campfire Progress Overlay, advances half duration pre-combat, and advances the remaining half + recovery **only on Victory**.
+- **Interactive `[M]` Tactical World Map & Haven Fast-Travel:** Parchment/iron command-table `<canvas>` (`800×1120m`) synced live with Fog-of-War (`discoveredHavens[]` initialized to `['ashenford']`, auto-discovering Waystations within `30m`), click-to-march waypoint projection on explored terrain, unexplored/impassable click guard, and discovered Haven Fast-Travel (Gatekeeper-enforced, proportional time with Dawn-crossing check, `75%` road Stam/Sust cost).

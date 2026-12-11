@@ -88,6 +88,7 @@ export class InventoryDrawer {
     } else {
       EventBus.emit('camp:close', undefined);
       EventBus.emit('village:close', undefined);
+      EventBus.emit('map:close', undefined);
       this.render();
     }
   }
@@ -257,13 +258,29 @@ export class InventoryDrawer {
     };
     window.addEventListener('keydown', onKeyDown);
 
+    const onOutsidePointerDown = (e: PointerEvent) => {
+      if (!this.isOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (this.drawerEl.contains(target) || target.closest('#btn-inventory')) return;
+      this.toggle(false);
+    };
+    document.addEventListener('pointerdown', onOutsidePointerDown);
+
     this.unsubs.push(
       () => window.removeEventListener('keydown', onKeyDown),
+      () => document.removeEventListener('pointerdown', onOutsidePointerDown),
       EventBus.on('inventory:toggle', () => this.toggle()),
       EventBus.on('camp:open', () => {
         if (this.isOpen) this.toggle(false);
       }),
       EventBus.on('village:open', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
+      EventBus.on('map:open', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
+      EventBus.on('map:toggle', () => {
         if (this.isOpen) this.toggle(false);
       }),
       EventBus.on('combat:start', () => {
