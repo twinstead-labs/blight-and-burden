@@ -1,4 +1,5 @@
 import { EventBus } from '../core/EventBus.ts';
+import { RECRUIT_DEFS, RECRUIT_IDS } from '../core/RecruitmentSystem.ts';
 import {
   BOSS_CRATER_POS,
   BROKEN_BRIDGE_POS,
@@ -93,6 +94,7 @@ export class WorldMapModal {
     if (this.inCombat) return;
     EventBus.emit('camp:close', undefined);
     EventBus.emit('village:close', undefined);
+    EventBus.emit('recruit:close', undefined);
 
     this.isOpen = true;
     this.hintTone = 'info';
@@ -143,6 +145,12 @@ export class WorldMapModal {
       }),
       EventBus.on('combat:ended', () => {
         this.inCombat = false;
+      }),
+      EventBus.on('recruit:open', () => {
+        if (this.isOpen) this.close();
+      }),
+      EventBus.on('party:recruited', () => {
+        if (this.isOpen) this.render();
       })
     );
   }
@@ -487,6 +495,39 @@ export class WorldMapModal {
         z: lair.z,
         title: lair.name,
         sub: cleared ? `Zone ${lair.zone} · Cleared ✓` : `Zone ${lair.zone} · Active Blight Lair (1.4× XP)`,
+      });
+    }
+
+    // Recruitable Frontier Specialists (Pip in Z1, Tamsin in Z2) once explored and unrecruited
+    for (const rid of RECRUIT_IDS) {
+      if (this.state.isRecruited(rid)) continue;
+      const def = RECRUIT_DEFS[rid];
+      if (!exp(def.worldX, def.worldZ)) continue;
+      const mx = def.worldX / 2;
+      const my = def.worldZ / 2;
+      ctx.save();
+      ctx.fillStyle = '#e7b85e';
+      ctx.strokeStyle = '#181410';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4 - Math.PI / 2;
+        const rad = i % 2 === 0 ? 5.8 : 2.6;
+        const px = mx + Math.cos(ang) * rad;
+        const py = my + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      markers.push({
+        x: def.worldX,
+        z: def.worldZ,
+        title: `${def.name} · ${def.title}`,
+        sub: `Recruitable Specialist · ${def.zoneLabel}`,
       });
     }
 

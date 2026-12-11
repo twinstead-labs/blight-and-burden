@@ -11,7 +11,7 @@ import { getItemDef, ITEM_CATALOG } from '../data/items.ts';
 import { SPECIALISTS } from '../data/specialists.ts';
 import { preloadAllUiAssets, resolveCachedAssetSrc } from './assetCache.ts';
 
-function skillSvg(key: SkillIconKey): string {
+export function skillSvg(key: SkillIconKey): string {
   switch (key) {
     case 'shield':
       return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3 5 6v6c0 4.6 3 7.8 7 9 4-1.2 7-4.4 7-9V6l-7-3Z"/></svg>';
@@ -459,7 +459,7 @@ export class CombatHud {
             <div class="sb-divider bb-divider"></div>
             <div class="crm-badge">${subtitleText}${isVictory && r.antiFarmApplied ? ' · Anti-Low-Zone 0.5×' : ''}</div>
             ${outcomeBannerHtml}
-            <div class="crm-crew-grid">${crewCards}</div>
+            <div class="crm-crew-grid${r.crewOutcomes.length > 4 ? ' crm-grid-6' : ''}">${crewCards}</div>
             ${milestoneStripHtml}
             ${lootTilesHtml}
             ${buttonsHtml}

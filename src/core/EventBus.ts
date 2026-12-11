@@ -1,6 +1,8 @@
+import type { SpecialistId } from '../data/specialists.ts';
 import type { TerrainType } from '../data/terrain.ts';
 import type { CombatEngine, CombatResult } from './CombatEngine.ts';
 import type { WorldPathResult } from './Pathfinder.ts';
+import type { RecruitId } from './RecruitmentSystem.ts';
 import type { ZoneId } from './WorldMap.ts';
 
 export interface WorldHoverPayload {
@@ -97,6 +99,9 @@ export interface EventMap {
   'map:close': undefined;
   'village:open': 'blacksmith' | 'apothecary' | 'stables' | 'wall' | undefined;
   'village:close': undefined;
+  'recruit:open': { recruitId: RecruitId };
+  'recruit:close': undefined;
+  'party:recruited': { recruitId: RecruitId; specialistId: SpecialistId; name: string };
   'village:upgraded': { facilityId: 'blacksmith' | 'apothecary' | 'stables' | 'wall'; level: number };
   'save:request': string;
   'save:load': undefined;

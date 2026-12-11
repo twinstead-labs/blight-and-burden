@@ -3140,3 +3140,327 @@ body,
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Gate 4.1B: 5-6 Crew Scaling (720p Safe) & RecruitmentModal ---------- */
+.hud-companions:not(.collapsed) .party-list {
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.party-mini-strip {
+  flex-wrap: wrap;
+  max-width: 248px;
+}
+
+.inv-crew-row.crew-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  justify-items: stretch;
+}
+
+.inv-crew-row.crew-grid-6 .inv-pouch-card {
+  padding: 4px 6px;
+}
+
+.inv-crew-row.crew-grid-6 .inv-mini-portrait {
+  width: 18px;
+  height: 18px;
+}
+
+.camp-modal.six-crew {
+  width: min(820px, calc(100vw - 24px));
+  padding: 13px 16px;
+  gap: 7px;
+}
+
+.camp-crew-grid.camp-grid-6 {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.camp-modal.six-crew .camp-crew-card {
+  padding: 7px 8px;
+  gap: 4px;
+}
+
+.camp-modal.six-crew .camp-crew-portrait {
+  width: 28px;
+  height: 28px;
+}
+
+.camp-modal.six-crew .camp-role-btn {
+  padding: 3px 5px;
+  font-size: 9.5px;
+}
+
+.combat-result-modal {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.crm-crew-grid.crm-grid-6 {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.recruit-modal {
+  position: relative;
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 18px 20px;
+  background: radial-gradient(circle at 50% 0%, rgba(78, 60, 32, 0.24), rgba(16, 19, 24, 0.98) 65%);
+}
+
+.recruit-modal .bb-unit-s {
+  text-transform: none !important;
+}
+
+.recruit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recruit-head-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.recruit-portrait {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 2px solid #9a7d52;
+  background: #14171c;
+  flex-shrink: 0;
+}
+
+.recruit-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recruit-zone-tag {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b79c6e;
+}
+
+.recruit-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recruit-lv-badge,
+.recruit-perk-badge {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid #4c4335;
+  background: rgba(27, 24, 20, 0.9);
+  color: #e4d8c1;
+}
+
+.recruit-lv-badge {
+  border-color: #9a7d52;
+  color: #f4d68c;
+  font-weight: 700;
+}
+
+.recruit-dialogue {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid #9a7d52;
+  background: rgba(12, 15, 20, 0.72);
+  color: #d8ccb8;
+  font-size: 12px;
+  line-height: 1.48;
+  font-style: italic;
+}
+
+.recruit-section-label {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #cdb68a;
+}
+
+.recruit-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.recruit-skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 9px;
+  border: 1px solid #353b45;
+  background: rgba(15, 19, 25, 0.88);
+  border-radius: 3px;
+}
+
+.recruit-skill-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.recruit-skill-icon {
+  display: inline-flex;
+  color: #e5be75;
+  flex-shrink: 0;
+}
+
+.recruit-skill-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f0e6d2;
+  flex: 1;
+}
+
+.recruit-vp-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid #6e5a38;
+  background: rgba(88, 66, 26, 0.45);
+  color: #f6cf8a;
+}
+
+.recruit-vp-tag.free {
+  border-color: #3e5b48;
+  background: rgba(34, 62, 46, 0.45);
+  color: #9be0b3;
+}
+
+.recruit-skill-desc {
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: #b7bec9;
+}
+
+.recruit-offer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  border: 1px solid #444038;
+  background: rgba(18, 21, 27, 0.92);
+  border-radius: 3px;
+}
+
+.recruit-offer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.recruit-offer-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #cbb489;
+}
+
+.recruit-cost-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recruit-cost-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid #75603e;
+  background: rgba(45, 36, 22, 0.65);
+  color: #f3dfb5;
+}
+
+.recruit-cost-chip img {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+}
+
+.recruit-cost-chip.free {
+  border-color: #3d7b54;
+  background: rgba(24, 64, 41, 0.55);
+  color: #9ef0ba;
+}
+
+.recruit-cost-chip.short {
+  border-color: #8b3333;
+  background: rgba(88, 24, 24, 0.45);
+  color: #f5aaaa;
+}
+
+.recruit-discount-banner {
+  font-size: 11px;
+  color: #cbb489;
+}
+
+.recruit-discount-banner.active {
+  color: #93e4ae;
+  font-weight: 600;
+}
+
+.recruit-missing-warn {
+  font-size: 11px;
+  color: #f09595;
+  font-weight: 600;
+}
+
+.recruit-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.recruit-footer .bb-btn.primary {
+  padding: 7px 14px;
+  font-weight: 700;
+  border-color: #b48a46;
+  background: linear-gradient(180deg, rgba(118, 86, 36, 0.85), rgba(74, 52, 20, 0.92));
+  color: #fff3da;
+}
+
+.recruit-footer .bb-btn.primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  .inv-crew-row.crew-grid-6,
+  .camp-crew-grid.camp-grid-6,
+  .crm-crew-grid.crm-grid-6,
+  .recruit-skills-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

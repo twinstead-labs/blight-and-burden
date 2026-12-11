@@ -18,6 +18,7 @@ import type { CombatResult } from './CombatEngine.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import { GridInventory } from './GridInventory.ts';
 import { MonsterSpawner } from './MonsterSpawner.ts';
+import { SPECIALIST_TO_RECRUIT_KEY, type RecruitId } from './RecruitmentSystem.ts';
 import type { CampaignTelemetry, SavePayloadV1 } from './SaveManager.ts';
 import { TimeSystem } from './TimeSystem.ts';
 import {
@@ -169,6 +170,7 @@ export class WorldProofState {
   public readonly discoveredPois = new Set<string>();
   public readonly lootedSalvageIds = new Set<string>();
   public readonly clearedLairIds = new Set<string>();
+  public readonly recruitedIds = new Set<string>(['torin', 'rowan', 'bramwell', 'oona']);
   public telemetry: CampaignTelemetry = {
     monstersSlain: 0,
     expeditionsFound: 0,
@@ -261,6 +263,27 @@ export class WorldProofState {
 
   public getPartyClasses(): SpecialistId[] {
     return this.party.map((c) => c.id);
+  }
+
+  public isRecruited(id: string): boolean {
+    return this.recruitedIds.has(id);
+  }
+
+  public addRecruitedMember(recruitId: RecruitId, member: CrewMember): void {
+    if (!this.party.some((m) => m.id === member.id)) {
+      this.party.push(member);
+      this.stamDebtPerMember.push(0);
+    }
+    this.recruitedIds.add(recruitId);
+    this.recruitedIds.add(member.id);
+    this.inventory.syncCrewContainers(this.party.map((m) => m.id));
+    this.syncInventoryChanges();
+    EventBus.emit('party:recruited', {
+      recruitId,
+      specialistId: member.id,
+      name: member.name,
+    });
+    EventBus.emit('state:changed', undefined);
   }
 
   public getEffectiveCrewMaxHp(member: CrewMember): number {
@@ -699,6 +722,7 @@ export class WorldProofState {
       activePatrols: spawnerData.activePatrols,
       defeatedPatrolIds: spawnerData.defeatedSlotKeys,
       clearedLairIds: [...this.clearedLairIds],
+      recruitedIds: [...this.recruitedIds],
       villageLevels: { ...this.villageLevels },
       unlockedTransportTier: this.unlockedTransportTier,
       campBuff: this.campBuff ? { ...this.campBuff } : null,
@@ -726,22 +750,48 @@ export class WorldProofState {
     this.gatekeepersDefeated = { ...save.gatekeepersDefeated };
     this.telemetry = { ...save.telemetry };
 
-    for (let i = 0; i < this.party.length && i < save.party.length; i++) {
-      const dst = this.party[i];
-      const src = save.party[i];
-      dst.level = Math.max(1, src.level ?? 1);
-      dst.xp = Math.max(0, src.xp ?? 0);
-      dst.maxHp = getCrewCombatStats(dst.id, dst.level).maxHp;
-      const effectiveMaxHp = this.getEffectiveCrewMaxHp(dst);
-      dst.hp = Math.min(effectiveMaxHp, Math.max(0, src.hp));
-      dst.stamina = src.stamina;
-      dst.maxStamina = src.maxStamina;
-      dst.sustenance = src.sustenance;
-      dst.maxSustenance = src.maxSustenance;
-      dst.blighted = Boolean(src.blighted);
+    const rebuiltParty: CrewMember[] = [];
+    for (const src of save.party) {
+      const bp = SPECIALISTS[src.id as SpecialistId];
+      if (!bp) continue;
+      const lvl = Math.max(1, src.level ?? 1);
+      const baseMaxHp = getCrewCombatStats(bp.id, lvl).maxHp;
+      const member: CrewMember = {
+        id: bp.id,
+        name: bp.primaryName,
+        title: bp.title,
+        tag: bp.tag,
+        portraitPath: bp.portraitPath,
+        spriteKey: bp.spriteKey,
+        level: lvl,
+        xp: Math.max(0, src.xp ?? 0),
+        hp: baseMaxHp,
+        maxHp: baseMaxHp,
+        sustenance: src.sustenance,
+        maxSustenance: src.maxSustenance ?? 100,
+        stamina: src.stamina,
+        maxStamina: src.maxStamina ?? 100,
+        blighted: Boolean(src.blighted),
+      };
+      const effectiveMaxHp = this.getEffectiveCrewMaxHp(member);
+      member.hp = Math.min(effectiveMaxHp, Math.max(0, src.hp));
+      rebuiltParty.push(member);
+    }
+    if (rebuiltParty.length > 0) {
+      this.party.splice(0, this.party.length, ...rebuiltParty);
+    }
+
+    this.recruitedIds.clear();
+    ['torin', 'rowan', 'bramwell', 'oona'].forEach((id) => this.recruitedIds.add(id));
+    (save.recruitedIds ?? []).forEach((id) => this.recruitedIds.add(id));
+    for (const m of this.party) {
+      this.recruitedIds.add(m.id);
+      const rk = SPECIALIST_TO_RECRUIT_KEY[m.id];
+      if (rk) this.recruitedIds.add(rk);
     }
 
     this.inventory.deserialize(save.inventory);
+    this.inventory.syncCrewContainers(this.party.map((m) => m.id));
     this.provisions = this.inventory.getProvisionCount();
 
     this.lootedPois.clear();

@@ -9,6 +9,7 @@ import { CombatEngine, type CombatArenaType } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
+import { RECRUIT_DEFS, RECRUIT_IDS, type RecruitDefinition, type RecruitId } from '../core/RecruitmentSystem.ts';
 import { bindMixamoClips, createWorldGltfLoader, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
 import {
   ASHENFORD_BOUNDS,
@@ -33,6 +34,7 @@ import {
 import type { SavePayloadV1 } from '../core/SaveManager.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { buildEnemySquadForEncounter, MONSTER_PROFILES } from '../data/combatData.ts';
+import type { SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
@@ -64,6 +66,7 @@ interface CullableEntry {
   visRadius: number;
   animRadius: number;
   requireExplored?: boolean;
+  hidden?: boolean;
   eyeMeshes?: THREE.Mesh[];
 }
 
@@ -251,7 +254,13 @@ export class DioramaScene {
   private activeCaravanMixers: THREE.AnimationMixer[] = [];
   private cullableUnits: CullableEntry[] = [];
   private heroUnit!: AnimatedUnit;
-  private followers: Array<{ unit: AnimatedUnit; distM: number; currentSpeedMps: number }> = [];
+  private followers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }> = [];
+  private spawnFollowerUnitFn: ((specId: SpecialistId, x: number, z: number) => AnimatedUnit | null) | null = null;
+  private recruitNpcs = new Map<
+    RecruitId,
+    { def: RecruitDefinition; unit: AnimatedUnit; campProp: THREE.Group; cullEntry: CullableEntry }
+  >();
+  private pendingRecruitClick: RecruitId | null = null;
   private donkeyUnit!: AnimatedUnit;
   private cartRoot!: THREE.Group;
   private cartWheelsInst!: THREE.InstancedMesh;
@@ -2078,33 +2087,74 @@ export class DioramaScene {
 
     this.heroUnit = spawnMixamoUnit(torinGltf.scene, START_POS.x, START_POS.z, ['idle_warior', 'idle'], 1.0, false, 99, 99, 1.0);
 
-    const rowanPt = this.sampleBreadcrumbByDist(1.9);
-    const rowanUnit = spawnMixamoUnit(rowanGltf.scene, rowanPt.x, rowanPt.z, ['idle'], 1.0, false, 99, 99, 0.95);
-    this.followers.push({ unit: rowanUnit, distM: 1.9, currentSpeedMps: 0 });
+    this.spawnFollowerUnitFn = (specId: SpecialistId, fx: number, fz: number): AnimatedUnit | null => {
+      if (specId === 'hunter') {
+        return spawnMixamoUnit(rowanGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.95);
+      }
+      if (specId === 'cook') {
+        const bramUnit = spawnMixamoUnit(bramwellGltf.scene, fx, fz, ['idle_ready', 'idle'], 1.0, false, 99, 99, 1.05);
+        const torchGroup = new THREE.Group();
+        const torchHandle = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.03, 0.035, 0.56, 6),
+          new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.9 })
+        );
+        torchHandle.position.y = 0.24;
+        const torchEmber = new THREE.Mesh(
+          new THREE.SphereGeometry(0.085, 6, 6),
+          new THREE.MeshBasicMaterial({ color: 0xffaa44 })
+        );
+        torchEmber.position.y = 0.54;
+        torchGroup.add(torchHandle, torchEmber);
+        attachPropToBone(bramUnit.root, 'mixamorigRightHand', torchGroup, new THREE.Vector3(-0.02, 0.08, 0.04));
+        return bramUnit;
+      }
+      if (specId === 'herbalist') {
+        return spawnMixamoUnit(oonaGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.92);
+      }
+      if (specId === 'scout') {
+        return spawnMixamoUnit(pipGltf.scene, fx, fz, ['idle_warior', 'idle'], 1.0, false, 99, 99, 0.95);
+      }
+      if (specId === 'tinker') {
+        return spawnMixamoUnit(tamsinGltf.scene, fx, fz, ['idle_ready', 'idle'], 1.0, false, 99, 99, 0.96);
+      }
+      return null;
+    };
+    this.syncPartyFollowers();
 
-    const bramPt = this.sampleBreadcrumbByDist(3.8);
-    const bramUnit = spawnMixamoUnit(bramwellGltf.scene, bramPt.x, bramPt.z, ['idle_ready', 'idle'], 1.0, false, 99, 99, 1.05);
-    const torchGroup = new THREE.Group();
-    const torchHandle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.03, 0.035, 0.56, 6),
-      new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.9 })
-    );
-    torchHandle.position.y = 0.24;
-    const torchEmber = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085, 6, 6),
-      new THREE.MeshBasicMaterial({ color: 0xffaa44 })
-    );
-    torchEmber.position.y = 0.54;
-    torchGroup.add(torchHandle, torchEmber);
-    attachPropToBone(bramUnit.root, 'mixamorigRightHand', torchGroup, new THREE.Vector3(-0.02, 0.08, 0.04));
-    this.followers.push({ unit: bramUnit, distM: 3.8, currentSpeedMps: 0 });
+    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at Z2 Outpost)
+    const recruitStoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5750, roughness: 0.92 });
+    const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff9d3b });
+    for (const rid of RECRUIT_IDS) {
+      const def = RECRUIT_DEFS[rid];
+      const srcScene = rid === 'pip' ? pipGltf.scene : tamsinGltf.scene;
+      const idleAnims = rid === 'pip' ? ['idle_warior', 'idle'] : ['idle_ready', 'idle'];
+      const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, idleAnims, 1.0, true, 58, 42, 0.96, true, false);
+      unit.root.rotation.y = Math.PI;
+      const cullEntry = this.cullableUnits[this.cullableUnits.length - 1];
 
-    const oonaPt = this.sampleBreadcrumbByDist(5.7);
-    const oonaUnit = spawnMixamoUnit(oonaGltf.scene, oonaPt.x, oonaPt.z, ['idle'], 1.0, false, 99, 99, 0.92);
-    this.followers.push({ unit: oonaUnit, distM: 5.7, currentSpeedMps: 0 });
+      const campProp = new THREE.Group();
+      const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 5, 8), recruitStoneMat);
+      ringMesh.rotation.x = Math.PI / 2;
+      ringMesh.position.y = 0.05;
+      ringMesh.castShadow = false;
+      ringMesh.receiveShadow = false;
+      const emberMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), recruitEmberMat);
+      emberMesh.position.y = 0.14;
+      emberMesh.castShadow = false;
+      emberMesh.receiveShadow = false;
+      campProp.add(ringMesh, emberMesh);
+      const fireX = def.worldX + 1.15;
+      const fireZ = def.worldZ + 0.55;
+      campProp.position.set(fireX, this.state.map.getWalkableHeight(fireX, fireZ), fireZ);
+      campProp.visible = false;
+      this.scene.add(campProp);
+
+      this.recruitNpcs.set(rid, { def, unit, campProp, cullEntry });
+    }
+    this.syncRecruitNpcs();
 
     // Donkey + Composite Cart
-    const dPt = this.sampleBreadcrumbByDist(7.6);
+    const dPt = this.sampleBreadcrumbByDist(this.getMuleDist());
     const dRoot = SkeletonUtils.clone(donkeyGltf.scene);
     prepareMatteMaterials(dRoot, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false });
     dRoot.scale.setScalar(0.40);
@@ -2415,7 +2465,7 @@ export class DioramaScene {
     this.updateCartWheelMatrices();
     this.cartRoot.add(this.cartWheelsInst);
 
-    const cPt = this.sampleBreadcrumbByDist(10.0);
+    const cPt = this.sampleBreadcrumbByDist(this.getCartDist());
     const cy0 = this.state.map.getWalkableHeight(cPt.x, cPt.z);
     this.cartRoot.position.set(cPt.x, cy0, cPt.z);
     this.scene.add(this.cartRoot);
@@ -2549,6 +2599,32 @@ export class DioramaScene {
         this.syncDefeatedGatekeepers();
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
+      } else if (k === 'f6') {
+        e.preventDefault();
+        const pipDef = RECRUIT_DEFS.pip;
+        this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
+        this.state.partyX = pipDef.worldX;
+        this.state.partyZ = pipDef.worldZ + 4.8;
+        this.fogCtrl.revealAt(pipDef.worldX, pipDef.worldZ, Math.max(24, this.state.getSightRadiusM()), true);
+        this.snapFormationImmediately();
+        EventBus.emit('toast:show', {
+          text: 'QA: Warped beside Pip (Zone 1 Watchtower) — press [Space] or click Pip',
+          tone: 'amber',
+        });
+      } else if (k === 'f7') {
+        e.preventDefault();
+        const tamsinDef = RECRUIT_DEFS.tamsin;
+        this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
+        this.state.partyX = tamsinDef.worldX;
+        this.state.partyZ = tamsinDef.worldZ + 4.8;
+        this.fogCtrl.revealAt(tamsinDef.worldX, tamsinDef.worldZ, Math.max(24, this.state.getSightRadiusM()), true);
+        this.snapFormationImmediately();
+        EventBus.emit('toast:show', {
+          text: 'QA: Warped beside Tamsin (Zone 2 Sunken Outpost) — press [Space] or click Tamsin',
+          tone: 'amber',
+        });
       } else if (k === 'f8') {
         e.preventDefault();
         const patrol =
@@ -2699,6 +2775,16 @@ export class DioramaScene {
           EventBus.emit('village:open', bestD <= 18 ? bestId : 'blacksmith');
           return;
         }
+        for (const rid of RECRUIT_IDS) {
+          if (this.state.isRecruited(rid)) continue;
+          const def = RECRUIT_DEFS[rid];
+          if (Math.hypot(this.state.partyX - def.worldX, this.state.partyZ - def.worldZ) <= 8.5) {
+            this.activeWaypoints = [];
+            this.pendingRecruitClick = null;
+            EventBus.emit('recruit:open', { recruitId: rid });
+            return;
+          }
+        }
         if (this.state.lootNearbyPoiOrSalvage()) {
           for (const pm of this.poiMarkers) pm.beacon.visible = !pm.poi.looted;
           for (const cache of this.state.map.salvageCaches) {
@@ -2714,6 +2800,13 @@ export class DioramaScene {
       }),
       EventBus.on('camp:close', () => {
         this.isCampModalOpen = false;
+      }),
+      EventBus.on('party:recruited', () => {
+        this.syncPartyFollowers();
+        this.syncRecruitNpcs();
+        if (this.worldReady) {
+          this.snapFormationImmediately();
+        }
       }),
       EventBus.on('village:upgraded', () => {
         this.syncVillageVisuals();
@@ -2814,10 +2907,19 @@ export class DioramaScene {
     const meta = TERRAIN_CATALOG[terrain];
 
     let poiName: string | undefined;
-    for (const sp of this.signpostAnchors) {
-      if (Math.hypot(hit.x - sp.x, hit.z - sp.z) <= 4.5) {
-        poiName = sp.label;
+    for (const [rid, npc] of this.recruitNpcs) {
+      if (this.state.isRecruited(rid) || !npc.unit.root.visible) continue;
+      if (Math.hypot(hit.x - npc.def.worldX, hit.z - npc.def.worldZ) <= 3.8) {
+        poiName = npc.def.hoverLabel;
         break;
+      }
+    }
+    if (!poiName) {
+      for (const sp of this.signpostAnchors) {
+        if (Math.hypot(hit.x - sp.x, hit.z - sp.z) <= 4.5) {
+          poiName = sp.label;
+          break;
+        }
       }
     }
     if (!poiName && Math.hypot(hit.x - CAPITAL_BARRICADE_POS.x, hit.z - CAPITAL_BARRICADE_POS.z) <= 5.5) {
@@ -2889,6 +2991,20 @@ export class DioramaScene {
   private pathToPointer(): void {
     const hit = this.raycastTerrainAnalytical();
     if (!hit) return;
+
+    this.pendingRecruitClick = null;
+    for (const [rid, npc] of this.recruitNpcs) {
+      if (this.state.isRecruited(rid) || !npc.unit.root.visible) continue;
+      if (Math.hypot(hit.x - npc.def.worldX, hit.z - npc.def.worldZ) <= 3.8) {
+        if (Math.hypot(this.state.partyX - npc.def.worldX, this.state.partyZ - npc.def.worldZ) <= 8.5) {
+          this.activeWaypoints = [];
+          EventBus.emit('recruit:open', { recruitId: rid });
+          return;
+        }
+        this.pendingRecruitClick = rid;
+        break;
+      }
+    }
 
     const map = this.state.map;
     if (Math.hypot(hit.x - CAPITAL_SIGNPOST_POS.x, hit.z - CAPITAL_SIGNPOST_POS.z) <= 5.5) {
@@ -3109,7 +3225,7 @@ export class DioramaScene {
     const sightRad = this.state.getSightRadiusM();
     for (let i = 0; i < this.cullableUnits.length; i++) {
       const cu = this.cullableUnits[i];
-      if (cu.root.userData.defeated === true) {
+      if (cu.hidden || cu.root.userData.defeated === true) {
         if (cu.root.visible) {
           cu.root.visible = false;
           this.setContactShadow(cu.shadowIdx, 0, 0, 0, 0, false);
@@ -3138,6 +3254,11 @@ export class DioramaScene {
       if (visible && distSq <= animRadius * animRadius) {
         cu.mixer.update(dt);
       }
+    }
+
+    for (const [rid, npc] of this.recruitNpcs) {
+      const showCamp = !this.state.isRecruited(rid) && !npc.cullEntry.hidden && npc.unit.root.visible;
+      if (npc.campProp.visible !== showCamp) npc.campProp.visible = showCamp;
     }
 
     for (const wf of this.waystationFlames) {
@@ -3283,6 +3404,7 @@ export class DioramaScene {
     let vz = 0;
     if (rawRight !== 0 || rawFwd !== 0) {
       this.activeWaypoints = [];
+      this.pendingRecruitClick = null;
       const len = Math.hypot(rawRight, rawFwd);
       rawRight /= len;
       rawFwd /= len;
@@ -3367,6 +3489,18 @@ export class DioramaScene {
 
         this.fogCtrl.revealAt(nx, nz, this.state.getSightRadiusM());
         this.heroMoving = true;
+
+        if (this.pendingRecruitClick) {
+          const rid = this.pendingRecruitClick;
+          const def = RECRUIT_DEFS[rid];
+          if (!this.state.isRecruited(rid) && Math.hypot(nx - def.worldX, nz - def.worldZ) <= 8.0) {
+            this.pendingRecruitClick = null;
+            this.activeWaypoints = [];
+            this.heroMoving = false;
+            this.heroSprinting = false;
+            EventBus.emit('recruit:open', { recruitId: rid });
+          }
+        }
       } else {
         this.activeWaypoints = [];
         this.heroMoving = false;
@@ -3420,7 +3554,7 @@ export class DioramaScene {
       }
     }
 
-    const muleDist = this.state.transport === 'cart' ? 7.4 : 7.6;
+    const muleDist = this.getMuleDist();
     const dTarget = this.sampleBreadcrumbByDist(muleDist);
     const dCur = this.donkeyUnit.root.position;
     const dnx = dCur.x + (dTarget.x - dCur.x) * posAlpha;
@@ -3444,7 +3578,7 @@ export class DioramaScene {
     }
 
     if (this.state.transport === 'cart') {
-      const cTarget = this.sampleBreadcrumbByDist(10.0);
+      const cTarget = this.sampleBreadcrumbByDist(this.getCartDist());
       const cnx = this.cartRoot.position.x + (cTarget.x - this.cartRoot.position.x) * posAlpha;
       const cnz = this.cartRoot.position.z + (cTarget.z - this.cartRoot.position.z) * posAlpha;
       const moved = Math.hypot(cnx - this.cartRoot.position.x, cnz - this.cartRoot.position.z);
@@ -4212,7 +4346,71 @@ export class DioramaScene {
     }
   }
 
+  private getMuleDist(): number {
+    return Math.max(7.4, this.followers.length * 1.85 + 1.9);
+  }
+
+  private getCartDist(): number {
+    return this.getMuleDist() + 2.4;
+  }
+
+  private syncPartyFollowers(): void {
+    const desiredIds = this.state.party.slice(1).map((m) => m.id);
+    const desiredSet = new Set(desiredIds);
+    const existingById = new Map<SpecialistId, { specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }>();
+
+    for (const f of this.followers) {
+      if (!desiredSet.has(f.specialistId)) {
+        this.scene.remove(f.unit.root);
+        f.unit.mixer.stopAllAction();
+        const mIdx = this.activeCaravanMixers.indexOf(f.unit.mixer);
+        if (mIdx >= 0) this.activeCaravanMixers.splice(mIdx, 1);
+        if (f.unit.shadowIdx >= 0) {
+          this.setContactShadow(f.unit.shadowIdx, 0, -50, 0, 0, false);
+          this.freeShadowIndices.push(f.unit.shadowIdx);
+        }
+      } else {
+        existingById.set(f.specialistId, f);
+      }
+    }
+
+    const nextFollowers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }> = [];
+    desiredIds.forEach((specId, idx) => {
+      const distM = (idx + 1) * 1.85;
+      const existing = existingById.get(specId);
+      if (existing) {
+        existing.distM = distM;
+        nextFollowers.push(existing);
+        return;
+      }
+      if (!this.spawnFollowerUnitFn) return;
+      const pt = this.sampleBreadcrumbByDist(distM);
+      const unit = this.spawnFollowerUnitFn(specId, pt.x, pt.z);
+      if (unit) {
+        nextFollowers.push({ specialistId: specId, unit, distM, currentSpeedMps: 0 });
+      }
+    });
+    this.followers = nextFollowers;
+  }
+
+  private syncRecruitNpcs(): void {
+    for (const [rid, npc] of this.recruitNpcs) {
+      const recruited = this.state.isRecruited(rid);
+      npc.cullEntry.hidden = recruited;
+      if (recruited) {
+        npc.unit.root.visible = false;
+        npc.campProp.visible = false;
+        this.setContactShadow(npc.unit.shadowIdx, 0, -50, 0, 0, false);
+      } else {
+        const explored = this.fogCtrl.getExplored(npc.def.worldX, npc.def.worldZ) >= 0.35;
+        npc.campProp.visible = explored && npc.unit.root.visible;
+      }
+    }
+  }
+
   private snapFormationImmediately(): void {
+    this.syncPartyFollowers();
+    this.syncRecruitNpcs();
     const px = this.state.partyX;
     const pz = this.state.partyZ;
     const pyaw = Math.PI;
@@ -4241,7 +4439,7 @@ export class DioramaScene {
       this.setUnitMode(f.unit, 'idle');
     });
     if (this.donkeyUnit) {
-      const dPt = this.sampleBreadcrumbByDist(this.state.transport === 'cart' ? 7.4 : 7.6);
+      const dPt = this.sampleBreadcrumbByDist(this.getMuleDist());
       const dy = this.state.map.getWalkableHeight(dPt.x, dPt.z);
       this.donkeyUnit.root.position.set(dPt.x, dy, dPt.z);
       this.donkeyUnit.root.rotation.set(0, pyaw, 0);
@@ -4249,7 +4447,7 @@ export class DioramaScene {
       this.setUnitMode(this.donkeyUnit, 'idle');
     }
     if (this.cartRoot) {
-      const cPt = this.sampleBreadcrumbByDist(10.0);
+      const cPt = this.sampleBreadcrumbByDist(this.getCartDist());
       const cy = this.state.map.getWalkableHeight(cPt.x, cPt.z);
       this.cartRoot.position.set(cPt.x, cy, cPt.z);
       this.cartRoot.rotation.set(0, pyaw, 0);

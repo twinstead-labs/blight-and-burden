@@ -91,6 +91,7 @@ export class CampModal {
     }
     EventBus.emit('village:close', undefined);
     EventBus.emit('map:close', undefined);
+    EventBus.emit('recruit:close', undefined);
     this.plan = createDefaultCampPlan(this.state);
     this.isOpen = true;
     this.backdropEl.classList.remove('hidden');
@@ -150,6 +151,12 @@ export class CampModal {
         this.inCombat = false;
       }),
       EventBus.on('inventory:changed', () => {
+        if (this.isOpen && !this.overlayActive) this.render();
+      }),
+      EventBus.on('recruit:open', () => {
+        if (this.isOpen && !this.overlayActive) this.close();
+      }),
+      EventBus.on('party:recruited', () => {
         if (this.isOpen && !this.overlayActive) this.render();
       })
     );
@@ -265,6 +272,7 @@ export class CampModal {
 
   private render(): void {
     if (!this.isOpen || this.overlayActive) return;
+    this.modalEl.classList.toggle('six-crew', this.state.party.length > 4);
     const preview = calculateCampPreview(this.state, this.plan);
     const provDef = ITEM_CATALOG.provisions;
     const torchDef = ITEM_CATALOG.torch;
@@ -495,7 +503,7 @@ export class CampModal {
       <div class="camp-rations-grid${preview.durationMode === 'short_4h' ? ' two-col' : ''}">${rationRowHtml}</div>
       ${torchToggleHtml}
 
-      <div class="camp-crew-grid">${crewCardsHtml}</div>
+      <div class="camp-crew-grid${this.state.party.length > 4 ? ' camp-grid-6' : ''}">${crewCardsHtml}</div>
 
       <div class="bb-divider"></div>
       <div class="camp-footer">

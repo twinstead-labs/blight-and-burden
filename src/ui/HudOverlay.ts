@@ -73,6 +73,7 @@ export class HudOverlay {
 
   private toastTimer?: number;
   private lastHoverPaintMs = 0;
+  private renderedPartySig = '';
   private crewEls: Array<{
     hp: HTMLElement;
     sust: HTMLElement;
@@ -271,48 +272,7 @@ export class HudOverlay {
     this.toastEl = this.root.querySelector('#hud-toast')!;
     this.hoverBadgeEl = this.root.querySelector('#tile-hover-badge')!;
 
-    this.crewEls = [];
-    this.partyListEl.innerHTML = '';
-    this.stripListEl.innerHTML = '';
-    for (const member of this.state.party) {
-      const mini = document.createElement('div');
-      mini.className = 'mini-crew-chip';
-      mini.title = `${member.name} · ${member.title}`;
-      mini.innerHTML = `
-        <img class="mini-portrait" src="${member.portraitPath}" alt="${member.name}" />
-        <div class="mini-bars">
-          <div class="mini-track"><div class="mini-fill hp"></div></div>
-          <div class="mini-track"><div class="mini-fill stam"></div></div>
-        </div>
-      `;
-      this.stripListEl.appendChild(mini);
-
-      const row = document.createElement('div');
-      row.className = 'crew-row';
-      row.innerHTML = `
-        <img class="crew-portrait" src="${member.portraitPath}" alt="${member.name}" />
-        <div class="crew-meta">
-          <div class="crew-head">
-            <span class="crew-name">${member.name}</span>
-            <span class="crew-lvl">Lv.${member.level}</span>
-          </div>
-          <div class="bar-row"><span class="bar-lbl">HP</span><div class="bar-track"><div class="bar-fill hp"></div></div></div>
-          <div class="bar-row"><span class="bar-lbl">SU</span><div class="bar-track"><div class="bar-fill sust"></div></div></div>
-          <div class="bar-row"><span class="bar-lbl">ST</span><div class="bar-track"><div class="bar-fill stam"></div></div></div>
-          <div class="bar-row"><span class="bar-lbl">XP</span><div class="bar-track"><div class="bar-fill xp"></div></div></div>
-        </div>
-      `;
-      this.partyListEl.appendChild(row);
-      this.crewEls.push({
-        hp: row.querySelector('.bar-fill.hp')!,
-        sust: row.querySelector('.bar-fill.sust')!,
-        stam: row.querySelector('.bar-fill.stam')!,
-        xp: row.querySelector('.bar-fill.xp')!,
-        miniHp: mini.querySelector('.mini-fill.hp')!,
-        miniStam: mini.querySelector('.mini-fill.stam')!,
-        lvl: row.querySelector('.crew-lvl')!,
-      });
-    }
+    this.rebuildPartyDom();
 
     this.drawerToggleBtn.addEventListener('click', () => {
       this.companionsCollapsed = !this.companionsCollapsed;
@@ -432,6 +392,7 @@ export class HudOverlay {
       EventBus.emit('camp:close', undefined);
       EventBus.emit('village:close', undefined);
       EventBus.emit('map:close', undefined);
+      EventBus.emit('recruit:close', undefined);
       const invEl = this.root.querySelector('#inventory-drawer');
       if (invEl && !invEl.classList.contains('hidden')) {
         EventBus.emit('inventory:toggle', undefined);
@@ -494,6 +455,11 @@ export class HudOverlay {
         const invEl = this.root.querySelector('#inventory-drawer');
         if (invEl && !invEl.classList.contains('hidden')) {
           EventBus.emit('inventory:toggle', undefined);
+          return;
+        }
+        const recruitEl = this.root.querySelector('#recruit-modal-backdrop');
+        if (recruitEl && !recruitEl.classList.contains('hidden')) {
+          EventBus.emit('recruit:close', undefined);
           return;
         }
         if (!this.scoutBackdropEl.classList.contains('hidden')) {
@@ -659,7 +625,57 @@ export class HudOverlay {
     }
   }
 
+  private rebuildPartyDom(): void {
+    this.renderedPartySig = this.state.party.map((m) => m.id).join(',');
+    this.crewEls = [];
+    this.partyListEl.innerHTML = '';
+    this.stripListEl.innerHTML = '';
+    for (const member of this.state.party) {
+      const mini = document.createElement('div');
+      mini.className = 'mini-crew-chip';
+      mini.title = `${member.name} · ${member.title}`;
+      mini.innerHTML = `
+        <img class="mini-portrait" src="${member.portraitPath}" alt="${member.name}" />
+        <div class="mini-bars">
+          <div class="mini-track"><div class="mini-fill hp"></div></div>
+          <div class="mini-track"><div class="mini-fill stam"></div></div>
+        </div>
+      `;
+      this.stripListEl.appendChild(mini);
+
+      const row = document.createElement('div');
+      row.className = 'crew-row';
+      row.innerHTML = `
+        <img class="crew-portrait" src="${member.portraitPath}" alt="${member.name}" />
+        <div class="crew-meta">
+          <div class="crew-head">
+            <span class="crew-name">${member.name}</span>
+            <span class="crew-lvl">Lv.${member.level}</span>
+          </div>
+          <div class="bar-row"><span class="bar-lbl">HP</span><div class="bar-track"><div class="bar-fill hp"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">SU</span><div class="bar-track"><div class="bar-fill sust"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">ST</span><div class="bar-track"><div class="bar-fill stam"></div></div></div>
+          <div class="bar-row"><span class="bar-lbl">XP</span><div class="bar-track"><div class="bar-fill xp"></div></div></div>
+        </div>
+      `;
+      this.partyListEl.appendChild(row);
+      this.crewEls.push({
+        hp: row.querySelector('.bar-fill.hp')!,
+        sust: row.querySelector('.bar-fill.sust')!,
+        stam: row.querySelector('.bar-fill.stam')!,
+        xp: row.querySelector('.bar-fill.xp')!,
+        miniHp: mini.querySelector('.mini-fill.hp')!,
+        miniStam: mini.querySelector('.mini-fill.stam')!,
+        lvl: row.querySelector('.crew-lvl')!,
+      });
+    }
+  }
+
   private sync(): void {
+    const partySig = this.state.party.map((m) => m.id).join(',');
+    if (partySig !== this.renderedPartySig) {
+      this.rebuildPartyDom();
+    }
     const isNight = this.state.time.isNight();
     const targetSvg = isNight ? MOON_SVG : SUN_SVG;
     if (this.clockIconEl.dataset.night !== String(isNight)) {

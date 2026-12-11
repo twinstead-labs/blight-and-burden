@@ -189,3 +189,13 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   - Daily Blight Creep (`+4.5%/day` base) and Dawn `MonsterSpawner` refill fire **only when the rest window crosses `06:00` Dawn**.
   - Wilderness Ambush (`55% / 65% / 75%` base, `-30%` standard Watch, `-40%` Rowan/Pip Watch, `-20%` Pitch Torch, `-15%` Short Rest, clamped `0..85%`) runs a `2.2s` Campfire Progress Overlay, advances half duration pre-combat, and advances the remaining half + recovery **only on Victory**.
 - **Interactive `[M]` Tactical World Map & Haven Fast-Travel:** Parchment/iron command-table `<canvas>` (`800×1120m`) synced live with Fog-of-War (`discoveredHavens[]` initialized to `['ashenford']`, auto-discovering Waystations within `30m`), click-to-march waypoint projection on explored terrain, unexplored/impassable click guard, and discovered Haven Fast-Travel (Gatekeeper-enforced, proportional time with Dawn-crossing check, `75%` road Stam/Sust cost).
+
+---
+
+## 10. Gate 4.1B Systems Sync (Specialist Recruitment & 5–6 Crew Scaling)
+- **Pip (*Frontier Scout*, Zone 1 — `(501.5, 874.0)` beside *Ruined Watchtower*):** `pip_heraklios.glb` + `./assets/portraits/scout.png`. Costs **`1× Provisions` + `15s`** — or **free (`0s`, `0p`)** if `poi_watchtower` is in `lootedPois`. Joins at `Math.max(1, Math.floor(partyAvgLevel))` with `Lookout (-40% Ambush Risk)` Camp role and a `2×2` personal pouch.
+- **Tamsin (*Siege Sapper*, Zone 2 — `(444.0, 546.5)` beside *Sunken Alchemy Outpost*):** `tamsin_dreyar.glb` + `./assets/portraits/tinker.png`. Costs **`2× War Salvage` + `25s`** — or **`1× War Salvage` (`0s`)** if `poi_outpost` is in `lootedPois`. Joins at `Math.max(3, Math.floor(partyAvgLevel))` with `Tinker (+35% Wheel / 1× War Salvage → Field Bandage)` Camp role and a `2×2` personal pouch.
+- **Full 5–6 Crew Scaling (`1280×720` Safe):**
+  - Overworld breadcrumb caravan scales dynamically (`4`, `5`, or `6` Mixamo followers + dynamic donkey/cart spacing).
+  - HUD `CREW` strip, `InventoryDrawer` (`3×2` pouch row), `CampModal` (`3×2` compact `720p`-safe grid with flat `2p/4p` Full & `1p` Short ration costs unchanged), `WorldMapModal` (brass star markers until recruited), `CombatEngine` (`Rows 6–7` unobstructed deployment), `CombatHud` (`3×2` Victory/Defeat cards), and `SaveManager` (`recruitedIds[]` backward-compatible persistence) all scale seamlessly.
+

@@ -301,8 +301,47 @@ export class CombatEngine {
     const wellFedMoveBonus = this.appliedWellFed ? 1 : 0;
 
     let vpBonus = 0;
-    const crewCols = [3, 5, 6, 8];
-    opts.party.slice(0, 4).forEach((m, idx) => {
+    const partySlice = opts.party.slice(0, 6);
+    const preferredSlots: Array<[number, number]> =
+      partySlice.length <= 4
+        ? [
+            [3, 7],
+            [5, 7],
+            [6, 7],
+            [8, 7],
+          ]
+        : [
+            [2, 7],
+            [4, 7],
+            [7, 7],
+            [9, 7],
+            [5, 6],
+            [6, 6],
+          ];
+    const occupiedCrew = new Set<string>();
+    const pickDeployTile = (idx: number): [number, number] => {
+      const pref = preferredSlots[idx];
+      if (pref) {
+        const [pc, pr] = pref;
+        const pk = `${pc},${pr}`;
+        if (this.obstacles[pr]?.[pc] === 'none' && !occupiedCrew.has(pk)) {
+          occupiedCrew.add(pk);
+          return [pc, pr];
+        }
+      }
+      for (const r of [7, 6]) {
+        for (let c = 0; c < COMBAT_COLS; c++) {
+          const k = `${c},${r}`;
+          if (this.obstacles[r]?.[c] === 'none' && !occupiedCrew.has(k)) {
+            occupiedCrew.add(k);
+            return [c, r];
+          }
+        }
+      }
+      return pref ?? [Math.min(COMBAT_COLS - 1, 2 + idx), 7];
+    };
+
+    partySlice.forEach((m, idx) => {
       const stats = getCrewCombatStats(m.id, m.level);
       vpBonus += stats.r1StartVpBonus;
       const startExhausted = m.stamina <= 0 && !stats.r1ExhaustImmune;
@@ -312,6 +351,7 @@ export class CombatEngine {
       const villageMaxHp = Math.round(stats.maxHp * villageBonuses.maxHpMult);
       const effMaxHp = Math.round(villageMaxHp * wellFedHpMult);
       const scaledHp = this.appliedWellFed ? Math.round(m.hp * 1.1) : m.hp;
+      const [deployCol, deployRow] = pickDeployTile(idx);
 
       this.units.push({
         id: `ally_${m.id}_${idx}`,
@@ -323,8 +363,8 @@ export class CombatEngine {
         isTransport: false,
         level: m.level,
         xp: m.xp,
-        col: crewCols[idx] ?? 2 + idx * 2,
-        row: 7,
+        col: deployCol,
+        row: deployRow,
         facingYaw: Math.PI,
         hp: clamp(scaledHp, 1, effMaxHp),
         maxHp: effMaxHp,
@@ -451,6 +491,7 @@ export class CombatEngine {
       const col = 1 + Math.floor(r() * (COMBAT_COLS - 2));
       const row = 2 + Math.floor(r() * 5); // rows 2..6
       if (grid[row][col] !== 'none') continue;
+      if (row === 6 && (col === 5 || col === 6)) continue;
       if (this.isBossFight && col >= 4 && col <= 7 && row <= 3) continue;
 
       let tooClose = false;

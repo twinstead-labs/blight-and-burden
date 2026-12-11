@@ -58,6 +58,7 @@ export interface SavePayloadV1 {
   activePatrols?: ActivePatrolRecord[];
   defeatedPatrolIds?: string[];
   clearedLairIds?: string[];
+  recruitedIds?: string[];
   villageLevels?: VillageLevels;
   unlockedTransportTier?: TransportTier;
   campBuff?: CampBuffState | null;

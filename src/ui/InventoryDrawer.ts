@@ -89,6 +89,7 @@ export class InventoryDrawer {
       EventBus.emit('camp:close', undefined);
       EventBus.emit('village:close', undefined);
       EventBus.emit('map:close', undefined);
+      EventBus.emit('recruit:close', undefined);
       this.render();
     }
   }
@@ -274,6 +275,12 @@ export class InventoryDrawer {
       EventBus.on('camp:open', () => {
         if (this.isOpen) this.toggle(false);
       }),
+      EventBus.on('recruit:open', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
+      EventBus.on('party:recruited', () => {
+        if (this.isOpen) this.render();
+      }),
       EventBus.on('village:open', () => {
         if (this.isOpen) this.toggle(false);
       }),
@@ -386,7 +393,7 @@ export class InventoryDrawer {
         ${summary.isOverencumbered ? '<span class="inv-over-badge">Overencumbered</span>' : ''}
       </div>
 
-      <div class="inv-crew-row">${crewHtml}</div>
+      <div class="inv-crew-row${this.state.party.length > 4 ? ' crew-grid-6' : ''}">${crewHtml}</div>
 
       <div class="inv-cargo-section">
         <div class="inv-section-lbl">Cargo Hold (${cargoDim.cols}×${cargoDim.rows})${heldDef ? ` · Placing: ${heldDef.name}` : ''}</div>

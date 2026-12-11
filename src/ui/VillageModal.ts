@@ -71,6 +71,7 @@ export class VillageModal {
     }
     EventBus.emit('camp:close', undefined);
     EventBus.emit('map:close', undefined);
+    EventBus.emit('recruit:close', undefined);
     this.isOpen = true;
     this.backdropEl.classList.remove('hidden');
     // Keep Overworld ambience (amb_ashenford.mp3) running cleanly
