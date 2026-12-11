@@ -43,6 +43,13 @@ import { StylizedWindGrass } from './StylizedWindGrass.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import { createBeerLambertWater, type RiverWaterObject } from './WaterShader.ts';
 
+export function isQaHotkeyAllowed(
+  isDev: boolean,
+  e: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
+): boolean {
+  return isDev || (e.ctrlKey && e.shiftKey && e.altKey);
+}
+
 interface AnimatedUnit {
   root: THREE.Object3D;
   shadowIdx: number;
@@ -2586,6 +2593,7 @@ export class DioramaScene {
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
       if (e.shiftKey) this.keysDown.add('shift');
+      const qaAllowed = isQaHotkeyAllowed(Boolean((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV), e);
       if (k === 'z' || k === 'home') {
         const twoPi = Math.PI * 2;
         this.cameraYaw = ((((this.cameraYaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
@@ -2599,7 +2607,7 @@ export class DioramaScene {
         this.syncDefeatedGatekeepers();
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
-      } else if (k === 'f6') {
+      } else if (qaAllowed && k === 'f6') {
         e.preventDefault();
         const pipDef = RECRUIT_DEFS.pip;
         this.activeWaypoints = [];
@@ -2612,7 +2620,7 @@ export class DioramaScene {
           text: 'QA: Warped beside Pip (Zone 1 Watchtower) — press [Space] or click Pip',
           tone: 'amber',
         });
-      } else if (k === 'f7') {
+      } else if (qaAllowed && k === 'f7') {
         e.preventDefault();
         const tamsinDef = RECRUIT_DEFS.tamsin;
         this.activeWaypoints = [];
@@ -2625,7 +2633,7 @@ export class DioramaScene {
           text: 'QA: Warped beside Tamsin (Zone 2 Sunken Outpost) — press [Space] or click Tamsin',
           tone: 'amber',
         });
-      } else if (k === 'f8') {
+      } else if (qaAllowed && k === 'f8') {
         e.preventDefault();
         const patrol =
           this.state.spawner.activePatrols.find((p) => p.zone === 1) ?? this.state.spawner.activePatrols[0];
@@ -2639,7 +2647,7 @@ export class DioramaScene {
             enemies: patrol.members,
           });
         }
-      } else if (k === 'f9') {
+      } else if (qaAllowed && k === 'f9') {
         e.preventDefault();
         this.state.partyX = CHOKEPOINT_1_POS.x;
         this.state.partyZ = CHOKEPOINT_1_POS.z + 11.5;

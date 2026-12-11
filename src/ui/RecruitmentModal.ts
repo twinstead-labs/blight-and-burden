@@ -7,6 +7,7 @@ import {
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { SPECIALIST_COMBAT_KITS } from '../data/combatData.ts';
 import { ITEM_CATALOG } from '../data/items.ts';
+import { hydrateCachedImages, preloadAllUiAssets, resolveCachedAssetSrc } from './assetCache.ts';
 import { skillSvg } from './CombatHud.ts';
 
 function escapeHtml(raw: string): string {
@@ -44,6 +45,7 @@ export class RecruitmentModal {
     this.modalEl.setAttribute('aria-labelledby', 'recruit-modal-title');
     this.backdropEl.appendChild(this.modalEl);
     this.root.appendChild(this.backdropEl);
+    preloadAllUiAssets(this.modalEl);
 
     for (const ev of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'contextmenu']) {
       this.backdropEl.addEventListener(ev, (e) => e.stopPropagation());
@@ -172,24 +174,26 @@ export class RecruitmentModal {
 
     const costChips: string[] = [];
     if (cost.silver === 0 && cost.provisions === 0 && cost.warSalvage === 0) {
-      costChips.push(`<span class="recruit-cost-chip free">FREE (0<span class="bb-unit-s">s</span> · 0p)</span>`);
+      costChips.push(`<span class="recruit-cost-chip free"><span>FREE (0<span class="bb-unit-s">s</span> · 0p)</span></span>`);
     } else {
       if (cost.silver > 0) {
         const ok = evaluation.haveSilver >= cost.silver;
         costChips.push(
-          `<span class="recruit-cost-chip${ok ? '' : ' short'}">${cost.silver}<span class="bb-unit-s">s</span> (Have ${evaluation.haveSilver}<span class="bb-unit-s">s</span>)</span>`
+          `<span class="recruit-cost-chip${ok ? '' : ' short'}"><span>${cost.silver}<span class="bb-unit-s">s</span> (Have ${evaluation.haveSilver}<span class="bb-unit-s">s</span>)</span></span>`
         );
       }
       if (cost.provisions > 0) {
         const ok = evaluation.haveProvisions >= cost.provisions;
+        const pIco = ITEM_CATALOG.provisions.iconPath;
         costChips.push(
-          `<span class="recruit-cost-chip${ok ? '' : ' short'}"><img src="${ITEM_CATALOG.provisions.iconPath}" alt="" /> ${cost.provisions}× Provisions (Have ${evaluation.haveProvisions})</span>`
+          `<span class="recruit-cost-chip${ok ? '' : ' short'}"><img data-asset="${pIco}" src="${resolveCachedAssetSrc(pIco)}" alt="" /><span>${cost.provisions}× Provisions (Have ${evaluation.haveProvisions})</span></span>`
         );
       }
       if (cost.warSalvage > 0) {
         const ok = evaluation.haveWarSalvage >= cost.warSalvage;
+        const wsIco = ITEM_CATALOG.war_salvage.iconPath;
         costChips.push(
-          `<span class="recruit-cost-chip${ok ? '' : ' short'}"><img src="${ITEM_CATALOG.war_salvage.iconPath}" alt="" /> ${cost.warSalvage}× War Salvage (Have ${evaluation.haveWarSalvage})</span>`
+          `<span class="recruit-cost-chip${ok ? '' : ' short'}"><img data-asset="${wsIco}" src="${resolveCachedAssetSrc(wsIco)}" alt="" /><span>${cost.warSalvage}× War Salvage (Have ${evaluation.haveWarSalvage})</span></span>`
         );
       }
     }
@@ -206,7 +210,7 @@ export class RecruitmentModal {
     this.modalEl.innerHTML = `
       <div class="recruit-head">
         <div class="recruit-head-identity">
-          <img class="recruit-portrait" src="${def.portraitPath}" alt="${escapeHtml(def.name)}" />
+          <img class="recruit-portrait" data-asset="${def.portraitPath}" src="${resolveCachedAssetSrc(def.portraitPath)}" alt="${escapeHtml(def.name)}" />
           <div class="recruit-title-block">
             <div class="recruit-zone-tag">${escapeHtml(def.zoneLabel)}</div>
             <h2 class="bb-modal-title" id="recruit-modal-title">${escapeHtml(def.name)} · ${escapeHtml(def.title)}</h2>
@@ -234,7 +238,7 @@ export class RecruitmentModal {
       </div>
 
       <div class="recruit-footer">
-        <button type="button" class="bb-btn subtle" data-recruit-close="true">Leave for Now [Esc]</button>
+        <button type="button" class="bb-btn subtle" data-recruit-close="true">Leave for Now</button>
         <button type="button" class="bb-btn primary" data-recruit-confirm="true" ${
           canRecruit && !alreadyRecruited ? '' : 'disabled'
         } title="${escapeHtml(missingReasons.join(' · ') || `Recruit ${def.name}`)}">
@@ -242,6 +246,7 @@ export class RecruitmentModal {
         </button>
       </div>
     `;
+    hydrateCachedImages(this.modalEl);
   }
 
   public dispose(): void {

@@ -199,3 +199,12 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   - Overworld breadcrumb caravan scales dynamically (`4`, `5`, or `6` Mixamo followers + dynamic donkey/cart spacing).
   - HUD `CREW` strip, `InventoryDrawer` (`3×2` pouch row), `CampModal` (`3×2` compact `720p`-safe grid with flat `2p/4p` Full & `1p` Short ration costs unchanged), `WorldMapModal` (brass star markers until recruited), `CombatEngine` (`Rows 6–7` unobstructed deployment), `CombatHud` (`3×2` Victory/Defeat cards), and `SaveManager` (`recruitedIds[]` backward-compatible persistence) all scale seamlessly.
 
+---
+
+## 11. Gate 4.1C Systems Sync (Combat Feel Overhaul & `5:7` Parchment Map)
+- **Tactical Melee Positioning (`BACKSTAB / PINCER / SURROUNDED`) — Zero Ranged Flank:** Ranged shots NEVER receive melee flanking; melee strikes evaluate rear **`BACKSTAB (+25%)`**, opposite-side **`PINCER (+25%)`**, and adjacent **`SURROUNDED (+15% / +30%)`** (combined cap **`+40%`**), negating Boss `Thick Hide`.
+- **1/Round `FREE STRIKE!` & `OVERWATCH`:** Replaces `"AoO!"`; moving away from an adjacent non-Stunned enemy provokes a Free Strike only while `hasReaction || isOverwatching` (and not using `Quick Dirks` / `Shadow Flank`), immediately consuming both flags (`1` Free Strike max per enemy per round). Enemies holding position without attacking enter `OVERWATCH`.
+- **1-Row 12-Token Combat HUD, Pure-Engine Async Hit-Sync & Universal Hit-React:** Top single-row horizontal Turn-Order ribbon (`12` tokens with clickable mini portraits), streamlined bottom dock, `displayedHp` impact-frame hold during enemy animation playback, universal procedural hit-react (`0.25m` recoil, `120ms` emissive flash, shake, particles), low interior cover props (`<= 1.2m`), free `W/A/S/D` + RMB camera (`[Q]` strictly Supply, `[Z]` recenter, `[Tab]` cycle), and rebalanced combat audio (`+12%` music, `-20%` SFX).
+- **`5:7` Weathered Parchment `[M]` World Map & Production QA Guard:** Tight `5:7` aspect cartography with misty ink-sketch Fog-of-War, feathered color terrain, brass Compass Rose, calibrated click projection, lowercase `Inter` `.bb-unit-s`, and `Ctrl+Shift+Alt+F6/F7/F8` production hotkey guard.
+
+

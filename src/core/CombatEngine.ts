@@ -97,6 +97,8 @@ export interface CombatUnit {
   movedThisTurn: boolean;
   actedThisTurn: boolean;
   actedThisRound: boolean;
+  hasReaction: boolean;
+  isOverwatching: boolean;
   engagedWith: Set<string>;
   statuses: StatusInstance[];
   pendingTell: PendingEnemyTell | null;
@@ -112,12 +114,15 @@ export interface TurnSlot {
 }
 
 export type CombatArenaType = 'canyon_pass' | 'road_ambush' | 'forest_clearing' | 'mire_hollow' | 'ash_crater';
+export type TacticalPositionKind = 'none' | 'backstab' | 'pincer' | 'surrounded';
 
 export interface TargetPreviewEntry {
   enemyId: string;
   col: number;
   row: number;
   status: 'in_range' | 'flank' | 'blocked_los';
+  positionKind?: TacticalPositionKind;
+  positionLabel?: string;
 }
 
 export interface CombatLogEvent {
@@ -151,6 +156,8 @@ export interface CombatLogEvent {
   amount?: number;
   crit?: boolean;
   flank?: boolean;
+  positionKind?: TacticalPositionKind;
+  positionLabel?: string;
   text: string;
 }
 
@@ -378,6 +385,8 @@ export class CombatEngine {
         movedThisTurn: false,
         actedThisTurn: false,
         actedThisRound: false,
+        hasReaction: true,
+        isOverwatching: false,
         engagedWith: new Set(),
         statuses,
         pendingTell: null,
@@ -412,6 +421,8 @@ export class CombatEngine {
         movedThisTurn: true,
         actedThisTurn: true,
         actedThisRound: true,
+        hasReaction: false,
+        isOverwatching: false,
         engagedWith: new Set(),
         statuses: [],
         pendingTell: null,
@@ -458,6 +469,8 @@ export class CombatEngine {
         movedThisTurn: false,
         actedThisTurn: false,
         actedThisRound: false,
+        hasReaction: true,
+        isOverwatching: false,
         engagedWith: new Set(),
         statuses: [],
         pendingTell: null,
@@ -719,6 +732,62 @@ export class CombatEngine {
     return !this.isTileBlockedForMovement(col, row, mover.id);
   }
 
+  /**
+   * Computes true melee positional advantages (BACKSTAB / PINCER / SURROUNDED), capped at +40%.
+   * Ranged attacks never receive melee flank/surrounded bonuses.
+   */
+  public evaluateMeleePositioning(
+    attacker: CombatUnit,
+    defender: CombatUnit,
+    fromCol = attacker.col,
+    fromRow = attacker.row,
+    isRanged = false,
+    forceBackstab = false
+  ): { kind: TacticalPositionKind; bonusMult: number; label: string } {
+    if (defender.isTransport) {
+      return { kind: 'none', bonusMult: 1.0, label: '' };
+    }
+    if (isRanged || (!forceBackstab && manhattan(fromCol, fromRow, defender.col, defender.row) > 1)) {
+      return { kind: 'none', bonusMult: 1.0, label: '' };
+    }
+
+    const fwdX = Math.sin(defender.facingYaw);
+    const fwdZ = Math.cos(defender.facingYaw);
+    const atX = fromCol - defender.col;
+    const atZ = fromRow - defender.row;
+    const isBackstab = forceBackstab || atX * fwdX + atZ * fwdZ < -0.5;
+
+    const adjTeammates = this.units.filter(
+      (u) =>
+        u.hp > 0 &&
+        !u.isTransport &&
+        u.team === attacker.team &&
+        u.id !== attacker.id &&
+        manhattan(u.col, u.row, defender.col, defender.row) === 1
+    );
+
+    const isPincer = adjTeammates.some(
+      (a) => a.col - defender.col === -atX && a.row - defender.row === -atZ
+    );
+
+    if (isBackstab && (isPincer || adjTeammates.length >= 1)) {
+      return { kind: 'backstab', bonusMult: 1.4, label: 'BACKSTAB +40%' };
+    }
+    if (isBackstab) {
+      return { kind: 'backstab', bonusMult: 1.25, label: 'BACKSTAB +25%' };
+    }
+    if (isPincer) {
+      return { kind: 'pincer', bonusMult: 1.25, label: 'PINCER +25%' };
+    }
+    if (adjTeammates.length >= 2) {
+      return { kind: 'surrounded', bonusMult: 1.3, label: 'SURROUNDED +30%' };
+    }
+    if (adjTeammates.length === 1) {
+      return { kind: 'surrounded', bonusMult: 1.15, label: 'SURROUNDED +15%' };
+    }
+    return { kind: 'none', bonusMult: 1.0, label: '' };
+  }
+
   public evaluateTargetPreviewFrom(
     unitId: string,
     fromCol: number,
@@ -730,6 +799,8 @@ export class CombatEngine {
     const skill = SPECIALIST_COMBAT_KITS[unit.specialistId].skills[skillIndex];
     if (skill.targetKind !== 'enemy' && skill.targetKind !== 'tile') return [];
 
+    const isRangedSkill = skill.maxRange > 1 && skill.id !== 'pip_shadow_flank';
+    const forceBackstab = skill.id === 'pip_shadow_flank';
     const out: TargetPreviewEntry[] = [];
     for (const enemy of this.units) {
       if (enemy.team !== 'enemy' || enemy.hp <= 0) continue;
@@ -742,20 +813,15 @@ export class CombatEngine {
         continue;
       }
 
-      const otherAllyEngaged = this.units.some(
-        (a) =>
-          a.hp > 0 &&
-          !a.isTransport &&
-          a.team === 'ally' &&
-          a.id !== unit.id &&
-          manhattan(a.col, a.row, enemy.col, enemy.row) === 1
-      );
-      const isFlank =
-        otherAllyEngaged ||
-        this.hasStatus(enemy, 'marked') ||
-        this.hasStatus(enemy, 'stunned') ||
-        skill.id === 'pip_shadow_flank';
-      out.push({ enemyId: enemy.id, col: enemy.col, row: enemy.row, status: isFlank ? 'flank' : 'in_range' });
+      const pos = this.evaluateMeleePositioning(unit, enemy, fromCol, fromRow, isRangedSkill, forceBackstab);
+      out.push({
+        enemyId: enemy.id,
+        col: enemy.col,
+        row: enemy.row,
+        status: pos.kind !== 'none' ? 'flank' : 'in_range',
+        positionKind: pos.kind,
+        positionLabel: pos.label || undefined,
+      });
     }
     return out;
   }
@@ -797,6 +863,19 @@ export class CombatEngine {
     );
   }
 
+  public canUnitFreeStrike(unit: CombatUnit): boolean {
+    return (
+      unit.hp > 0 &&
+      !unit.isTransport &&
+      !this.hasStatus(unit, 'stunned') &&
+      (unit.hasReaction || unit.isOverwatching)
+    );
+  }
+
+  public getAdjacentFreeStrikers(unit: CombatUnit, col = unit.col, row = unit.row): CombatUnit[] {
+    return this.getAdjacentEnemies(unit, col, row).filter((other) => this.canUnitFreeStrike(other));
+  }
+
   public isEngaged(unit: CombatUnit): boolean {
     return this.getAdjacentEnemies(unit).length > 0 || unit.engagedWith.size > 0;
   }
@@ -825,7 +904,7 @@ export class CombatEngine {
       }
       if (cur.cost >= budget) continue;
 
-      const adjFoes = this.getAdjacentEnemies(unit, cur.col, cur.row);
+      const adjFoes = this.getAdjacentFreeStrikers(unit, cur.col, cur.row);
       for (const [dc, dr] of [
         [1, 0],
         [-1, 0],
@@ -919,7 +998,7 @@ export class CombatEngine {
     let prevR = unit.row;
     for (const step of path) {
       if (!hasFreeDisengage) {
-        const adj = this.getAdjacentEnemies(unit, prevC, prevR);
+        const adj = this.getAdjacentFreeStrikers(unit, prevC, prevR);
         if (adj.some((f) => manhattan(f.col, f.row, step.col, step.row) > 1)) {
           triggersAoO = true;
           break;
@@ -973,12 +1052,15 @@ export class CombatEngine {
 
     for (const step of res.path) {
       if (!hasFreeDisengage) {
-        const adj = this.getAdjacentEnemies(unit, unit.col, unit.row);
+        const adj = this.getAdjacentFreeStrikers(unit, unit.col, unit.row);
         for (const attacker of adj) {
-          if (aooFiredFrom.has(attacker.id)) continue;
+          if (aooFiredFrom.has(attacker.id) || !this.canUnitFreeStrike(attacker)) continue;
           if (manhattan(attacker.col, attacker.row, step.col, step.row) > 1) {
             aooFiredFrom.add(attacker.id);
             aooTriggered = true;
+            attacker.facingYaw = Math.atan2(unit.col - attacker.col, unit.row - attacker.row);
+            attacker.hasReaction = false;
+            attacker.isOverwatching = false;
             this.performStrike(attacker, unit, 1.0, { isAoO: true });
             if (unit.hp <= 0) {
               unit.movedThisTurn = true;
@@ -1229,7 +1311,7 @@ export class CombatEngine {
       if (tgt) {
         const penalty = this.isEngaged(unit) ? 0.75 : 1.0;
         const critAdd = unit.level >= 3 ? 0.15 : 0;
-        this.performStrike(unit, tgt, 1.0 * penalty, { extraCrit: critAdd });
+        this.performStrike(unit, tgt, 1.0 * penalty, { extraCrit: critAdd, isRanged: true });
       }
     } else if (skill.id === 'rowan_vital_snipe') {
       const tgt = enemyTargets[0];
@@ -1237,14 +1319,14 @@ export class CombatEngine {
         const isPrep = this.hasStatus(tgt, 'marked') || this.isEngaged(tgt);
         const bonus = isPrep ? (unit.level >= 5 ? 1.65 : 1.4) : 1.0;
         const wasAlive = tgt.hp > 0;
-        this.performStrike(unit, tgt, 1.4 * bonus);
+        this.performStrike(unit, tgt, 1.4 * bonus, { isRanged: true });
         if (wasAlive && tgt.hp <= 0) {
           this.valorPoints = clamp(this.valorPoints + 1, 0, this.maxValorPoints);
         }
       }
     } else if (skill.id === 'rowan_pinning_volley') {
       for (const foe of enemyTargets) {
-        this.performStrike(unit, foe, 0.9);
+        this.performStrike(unit, foe, 0.9, { isRanged: true });
         if (foe.hp > 0) this.applyStatus(foe, 'slow', 1);
       }
     } else if (skill.id === 'pip_quick_dirks') {
@@ -1260,7 +1342,7 @@ export class CombatEngine {
     } else if (skill.id === 'pip_expose_weakness') {
       const tgt = enemyTargets[0];
       if (tgt) {
-        this.performStrike(unit, tgt, 0.85);
+        this.performStrike(unit, tgt, 0.85, { isRanged: skill.maxRange > 1 });
         this.applyStatus(tgt, 'marked', 2);
         if (unit.level >= 3 && tgt.hp > 0) this.applyStatus(tgt, 'slow', 1);
         this.cancelTellOn(tgt, unit, 'Expose Weakness');
@@ -1275,6 +1357,7 @@ export class CombatEngine {
           unit.facingYaw = Math.atan2(tgt.col - unit.col, tgt.row - unit.row);
         }
         this.performStrike(unit, tgt, 1.45, { forceFlank: true });
+        this.applyStatus(unit, 'free_disengage', 1);
       }
     } else if (skill.id === 'bram_cleaver_sweep') {
       const tgt = enemyTargets[0];
@@ -1287,7 +1370,7 @@ export class CombatEngine {
       const mult = unit.level >= 3 ? 1.1 : 0.9;
       const burnDur = unit.level >= 3 ? 3 : 2;
       for (const foe of enemyTargets) {
-        this.performStrike(unit, foe, mult);
+        this.performStrike(unit, foe, mult, { isRanged: true });
         if (foe.hp > 0) this.applyStatus(foe, 'burn', burnDur);
       }
     } else if (skill.id === 'bram_hearty_rally') {
@@ -1315,12 +1398,12 @@ export class CombatEngine {
       const tgt = enemyTargets[0];
       if (tgt) {
         this.removeStatus(tgt, 'iron_rally');
-        this.performStrike(unit, tgt, 1.35, { defIgnoreRatio: 0.5 });
+        this.performStrike(unit, tgt, 1.35, { defIgnoreRatio: 0.5, isRanged: true });
       }
     } else if (skill.id === 'oona_blight_lancet') {
       const tgt = enemyTargets[0];
       if (tgt) {
-        this.performStrike(unit, tgt, 0.9);
+        this.performStrike(unit, tgt, 0.9, { isRanged: true });
         if (tgt.hp > 0) {
           for (const st of tgt.statuses) {
             if (st.kind === 'burn' || st.kind === 'blighted') {
@@ -1495,6 +1578,8 @@ export class CombatEngine {
         u.movedThisTurn = false;
         u.actedThisTurn = false;
         u.actedThisRound = false;
+        u.hasReaction = true;
+        u.isOverwatching = false;
       }
       this.tickStatusesOnUnit(u);
     }
@@ -1545,7 +1630,7 @@ export class CombatEngine {
       for (const t of tell.tiles) {
         const victim = this.getUnitAt(t.col, t.row);
         if (victim && victim.team === 'ally' && victim.hp > 0) {
-          this.performStrike(enemy, victim, tell.dmgMult, { ignoreEngagedPenalty: true });
+          this.performStrike(enemy, victim, tell.dmgMult, { ignoreEngagedPenalty: true, isRanged: true });
           if (victim.hp > 0 && tell.statusEffect) {
             this.applyStatus(victim, tell.statusEffect, tell.statusRounds ?? 2);
           }
@@ -1565,11 +1650,14 @@ export class CombatEngine {
     if (this.hasStatus(enemy, 'stunned')) {
       enemy.pendingTell = null;
       enemy.actedThisRound = true;
+      enemy.hasReaction = false;
+      enemy.isOverwatching = false;
       this.logs.push({ type: 'status', unitId: enemy.id, text: `${enemy.name} is Stunned and skips turn.` });
       this.advanceTurnCursor();
       return { acted: true, stepsTaken: 0, logSummary: `${enemy.name} stunned` };
     }
 
+    const logsBefore = this.logs.length;
     let steps = 0;
     const summary = this.runEnemyAiBehavior(enemy, (s) => {
       steps = s;
@@ -1578,6 +1666,20 @@ export class CombatEngine {
     enemy.roundCounter++;
     enemy.actedThisRound = true;
     enemy.actedThisTurn = true;
+    enemy.hasReaction = false;
+    const tookOffensiveAction = this.logs
+      .slice(logsBefore)
+      .some((l) => l.type === 'damage' || l.type === 'tell_set' || l.type === 'tell_detonate');
+    if (!tookOffensiveAction && enemy.hp > 0 && !this.hasStatus(enemy, 'stunned')) {
+      enemy.isOverwatching = true;
+      this.logs.push({
+        type: 'status',
+        unitId: enemy.id,
+        text: `${enemy.name} holds OVERWATCH.`,
+      });
+    } else {
+      enemy.isOverwatching = false;
+    }
     this.refreshEngagements();
     this.checkVictoryOrDefeat();
     if (this.outcome === 'active') {
@@ -1919,6 +2021,7 @@ export class CombatEngine {
     opts: {
       isAoO?: boolean;
       forceFlank?: boolean;
+      isRanged?: boolean;
       extraCrit?: number;
       defIgnoreRatio?: number;
       ignoreEngagedPenalty?: boolean;
@@ -1937,20 +2040,16 @@ export class CombatEngine {
       return 0;
     }
 
-    const otherAllyEngaged = this.units.some(
-      (u) =>
-        u.hp > 0 &&
-        !u.isTransport &&
-        u.team === attacker.team &&
-        u.id !== attacker.id &&
-        manhattan(u.col, u.row, defender.col, defender.row) === 1
+    const pos = this.evaluateMeleePositioning(
+      attacker,
+      defender,
+      attacker.col,
+      attacker.row,
+      Boolean(opts.isRanged),
+      Boolean(opts.forceFlank)
     );
-    const isFlank =
-      Boolean(opts.forceFlank) ||
-      otherAllyEngaged ||
-      this.hasStatus(defender, 'marked') ||
-      this.hasStatus(defender, 'stunned');
-    const flankMult = isFlank ? 1.3 : 1.0;
+    const isFlank = pos.kind !== 'none';
+    const flankMult = pos.bonusMult;
 
     let bonusMult = attacker.allSkillDmgMult;
     let bossPassiveMitigated = false;
@@ -2001,9 +2100,11 @@ export class CombatEngine {
       amount: dmg,
       crit: isCrit,
       flank: isFlank,
+      positionKind: pos.kind,
+      positionLabel: pos.label || undefined,
       glancing: isGlancing,
       mitigated: Boolean(bulwarkSt) || bossPassiveMitigated || effDef >= 8,
-      text: `${attacker.name} dealt ${dmg}${isGlancing ? ' GLANCING' : ''}${isCrit ? ' CRIT' : ''}${isFlank ? ' FLANK' : ''} DMG to ${defender.name}.`,
+      text: `${attacker.name} dealt ${dmg}${opts.isAoO ? ' FREE STRIKE!' : ''}${isGlancing ? ' GLANCING' : ''}${isCrit ? ' CRIT' : ''}${pos.label ? ` ${pos.label}` : ''} DMG to ${defender.name}.`,
     });
 
     if (defender.hp <= 0) {

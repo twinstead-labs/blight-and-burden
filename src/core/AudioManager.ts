@@ -119,6 +119,8 @@ export interface AudioManagerDeps {
 
 const AMBIENCE_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
 const FOOTSTEP_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
+export const COMBAT_MUSIC_BUS_NOMINAL = 1.12; // +12% bolder battle music
+export const COMBAT_SFX_BUS_NOMINAL = 0.80; // -20% softer combat SFX blend
 const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
   (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
 );
@@ -438,6 +440,8 @@ export class AudioManager {
     masterGain: number;
     ambienceNominal: number;
     footstepNominal: number;
+    combatMusicNominal: number;
+    combatSfxNominal: number;
   } {
     return {
       hasMasterBus: Boolean(this.masterBus),
@@ -448,6 +452,8 @@ export class AudioManager {
       masterGain: this.masterBus?.gain.value ?? (this.state.muted ? 0 : this.state.masterVolume),
       ambienceNominal: AMBIENCE_BUS_NOMINAL,
       footstepNominal: FOOTSTEP_BUS_NOMINAL,
+      combatMusicNominal: COMBAT_MUSIC_BUS_NOMINAL,
+      combatSfxNominal: COMBAT_SFX_BUS_NOMINAL,
     };
   }
 
@@ -570,11 +576,11 @@ export class AudioManager {
     this.footstepBus.connect(this.dreadFilter);
 
     this.combatMusicBus = ctx.createGain();
-    this.combatMusicBus.gain.value = 1.0;
+    this.combatMusicBus.gain.value = COMBAT_MUSIC_BUS_NOMINAL;
     this.combatMusicBus.connect(this.dreadFilter);
 
     this.combatSfxBus = ctx.createGain();
-    this.combatSfxBus.gain.value = 1.0;
+    this.combatSfxBus.gain.value = COMBAT_SFX_BUS_NOMINAL;
     this.combatSfxBus.connect(this.dreadFilter);
 
     // Heartbeat bypasses lowpass muffle so it remains chest-heavy while obeying masterBus

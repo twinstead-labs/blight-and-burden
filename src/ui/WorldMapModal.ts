@@ -23,8 +23,23 @@ import type { WorldProofState } from '../core/WorldProofState.ts';
 import { TERRAIN_CATALOG } from '../data/terrain.ts';
 import type { DioramaScene } from '../scenes/DioramaScene.ts';
 
-const MAP_W = 400; // 2m per px across 800m
+const MAP_W = 400; // 2m per px across 800m (exact 5:7 aspect)
 const MAP_H = 560; // 2m per px across 1120m
+
+export function mapClientPointToWorld(
+  clientX: number,
+  clientY: number,
+  rect: { left: number; top: number; width: number; height: number }
+): { wx: number; wz: number; relX: number; relY: number } {
+  const u = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  const v = Math.max(0, Math.min(1, (clientY - rect.top) / Math.max(1, rect.height)));
+  return {
+    wx: u * WORLD_WIDTH,
+    wz: v * WORLD_DEPTH,
+    relX: clientX - rect.left,
+    relY: clientY - rect.top,
+  };
+}
 
 interface MarkerHit {
   x: number;
@@ -47,8 +62,10 @@ export class WorldMapModal {
   private hintText = 'Click any explored terrain to march · Click a discovered Haven to Fast-Travel';
   private hintTone: 'info' | 'warn' = 'info';
 
+  private sketchCanvas: HTMLCanvasElement | null = null;
   private staticCanvas: HTMLCanvasElement | null = null;
   private fogCanvas: HTMLCanvasElement | null = null;
+  private revealBufferCanvas: HTMLCanvasElement | null = null;
   private displayCanvas: HTMLCanvasElement | null = null;
   private tooltipEl: HTMLElement | null = null;
   private hintEl: HTMLElement | null = null;
@@ -155,147 +172,273 @@ export class WorldMapModal {
     );
   }
 
-  private ensureStaticBaseMap(): HTMLCanvasElement {
-    if (this.staticCanvas) return this.staticCanvas;
-    const canvas = document.createElement('canvas');
-    canvas.width = MAP_W;
-    canvas.height = MAP_H;
-    const ctx = canvas.getContext('2d')!;
-    const img = ctx.createImageData(MAP_W, MAP_H);
-    const data = img.data;
+  private ensureParchmentAndColorCanvases(): { sketch: HTMLCanvasElement; color: HTMLCanvasElement } {
+    if (this.sketchCanvas && this.staticCanvas) {
+      return { sketch: this.sketchCanvas, color: this.staticCanvas };
+    }
+
+    const sketch = document.createElement('canvas');
+    sketch.width = MAP_W;
+    sketch.height = MAP_H;
+    const sCtx = sketch.getContext('2d')!;
+    const sImg = sCtx.createImageData(MAP_W, MAP_H);
+    const sData = sImg.data;
+
+    const color = document.createElement('canvas');
+    color.width = MAP_W;
+    color.height = MAP_H;
+    const cCtx = color.getContext('2d')!;
+    const cImg = cCtx.createImageData(MAP_W, MAP_H);
+    const cData = cImg.data;
+
     const map = this.state.map;
 
     for (let py = 0; py < MAP_H; py++) {
       const wz = (py + 0.5) * 2;
+      const vNorm = py / MAP_H;
       for (let px = 0; px < MAP_W; px++) {
         const wx = (px + 0.5) * 2;
+        const uNorm = px / MAP_W;
         const bw = map.getBiomeWeights(wx, wz);
         const rInfo = map.riverInfoAt(wx, wz);
         const road = map.getRoadBlend(wx, wz);
         const wsDirt = map.getWaystationDirtBlend(wx, wz);
         const ridge = map.isChokepointRidgeAt(wx, wz);
         const h = map.getHeight(wx, wz);
+        const hEast = px + 1 < MAP_W ? map.getHeight(wx + 2, wz) : h;
+        const hSouth = py + 1 < MAP_H ? map.getHeight(wx, wz + 2) : h;
         const n = map.getNormal(wx, wz);
 
-        // Base parchment biome colors
-        let r = 108 * bw.z1 + 82 * bw.z2 + 78 * bw.z3;
-        let g = 114 * bw.z1 + 92 * bw.z2 + 72 * bw.z3;
-        let b = 79 * bw.z1 + 78 * bw.z2 + 80 * bw.z3;
+        // Deterministic subtle parchment grain & aged radial vignette (#262119 -> #181410)
+        const grain = (((Math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1) + 1) % 1;
+        const rad = Math.min(1, Math.hypot(uNorm - 0.5, vNorm - 0.5) * 1.35);
+        const vig = 1 - rad * 0.32;
+        let sr = (38 + grain * 8) * vig;
+        let sg = (33 + grain * 7) * vig;
+        let sb = (25 + grain * 5) * vig;
+
+        // Topographic elevation contour rings (every 3.5m)
+        const band = Math.floor(h / 3.5);
+        const isContour = Math.floor(hEast / 3.5) !== band || Math.floor(hSouth / 3.5) !== band;
+        if (isContour && h > 1.2) {
+          sr += 14;
+          sg += 11;
+          sb += 6;
+        }
+        // Misty sepia ink silhouettes for ridges & major rivers in unexplored sketch
+        if (ridge || h > 9.5) {
+          const rt = ridge ? 0.35 : Math.min(0.28, (h - 9.5) / 24);
+          sr = sr * (1 - rt) + 64 * rt;
+          sg = sg * (1 - rt) + 54 * rt;
+          sb = sb * (1 - rt) + 42 * rt;
+        }
+        if (rInfo.inRiver) {
+          sr = sr * 0.65 + 48 * 0.35;
+          sg = sg * 0.65 + 56 * 0.35;
+          sb = sb * 0.65 + 62 * 0.35;
+        }
+        if (road > 0.35) {
+          sr += 9;
+          sg += 7;
+          sb += 4;
+        }
+
+        const idx = (py * MAP_W + px) * 4;
+        sData[idx] = Math.max(0, Math.min(255, Math.round(sr)));
+        sData[idx + 1] = Math.max(0, Math.min(255, Math.round(sg)));
+        sData[idx + 2] = Math.max(0, Math.min(255, Math.round(sb)));
+        sData[idx + 3] = 255;
+
+        // Vibrant revealed cartographic terrain colors
+        let cr = 114 * bw.z1 + 78 * bw.z2 + 78 * bw.z3;
+        let cg = 128 * bw.z1 + 104 * bw.z2 + 73 * bw.z3;
+        let cb = 79 * bw.z1 + 92 * bw.z2 + 83 * bw.z3;
 
         if (bw.mud > 0.25) {
-          const mt = Math.min(1, bw.mud) * 0.5;
-          r = r * (1 - mt) + 74 * mt;
-          g = g * (1 - mt) + 64 * mt;
-          b = b * (1 - mt) + 52 * mt;
+          const mt = Math.min(1, bw.mud) * 0.52;
+          cr = cr * (1 - mt) + 74 * mt;
+          cg = cg * (1 - mt) + 65 * mt;
+          cb = cb * (1 - mt) + 52 * mt;
         }
         if (bw.spore > 0.25) {
           const st = Math.min(1, bw.spore) * 0.45;
-          r = r * (1 - st) + 76 * st;
-          g = g * (1 - st) + 66 * st;
-          b = b * (1 - st) + 88 * st;
+          cr = cr * (1 - st) + 76 * st;
+          cg = cg * (1 - st) + 68 * st;
+          cb = cb * (1 - st) + 92 * st;
         }
 
-        // Hillshade contour relief
         const shade = Math.max(-0.22, Math.min(0.24, (-n.x * 0.65 - n.z * 0.55) * 0.55));
-        r += shade * 62;
-        g += shade * 58;
-        b += shade * 50;
+        cr += shade * 64 + grain * 5;
+        cg += shade * 58 + grain * 4;
+        cb += shade * 50 + grain * 3;
+        if (isContour && h > 1.2) {
+          cr -= 16;
+          cg -= 14;
+          cb -= 12;
+        }
 
         if (ridge || h > 9.5) {
-          const rt = ridge ? 0.68 : Math.min(0.65, (h - 9.5) / 14);
-          r = r * (1 - rt) + 46 * rt;
-          g = g * (1 - rt) + 43 * rt;
-          b = b * (1 - rt) + 42 * rt;
+          const rt = ridge ? 0.66 : Math.min(0.62, (h - 9.5) / 14);
+          cr = cr * (1 - rt) + 50 * rt;
+          cg = cg * (1 - rt) + 46 * rt;
+          cb = cb * (1 - rt) + 44 * rt;
         }
 
         if (road > 0.22 || wsDirt > 0.25) {
           const p = Math.min(1, Math.max(road, wsDirt));
-          r = r * (1 - p * 0.72) + 178 * (p * 0.72);
-          g = g * (1 - p * 0.72) + 150 * (p * 0.72);
-          b = b * (1 - p * 0.72) + 106 * (p * 0.72);
+          cr = cr * (1 - p * 0.75) + 188 * (p * 0.75);
+          cg = cg * (1 - p * 0.75) + 158 * (p * 0.75);
+          cb = cb * (1 - p * 0.75) + 109 * (p * 0.75);
         }
 
         if (rInfo.inRiver) {
-          const dt = 0.78 + rInfo.depthFactor * 0.16;
-          r = r * (1 - dt) + 38 * dt;
-          g = g * (1 - dt) + 74 * dt;
-          b = b * (1 - dt) + 98 * dt;
+          const dt = 0.8 + rInfo.depthFactor * 0.16;
+          cr = cr * (1 - dt) + 34 * dt;
+          cg = cg * (1 - dt) + 79 * dt;
+          cb = cb * (1 - dt) + 108 * dt;
         } else if (rInfo.bankDist < 2.2) {
           const bt = (1 - rInfo.bankDist / 2.2) * 0.35;
-          r = r * (1 - bt) + 64 * bt;
-          g = g * (1 - bt) + 78 * bt;
-          b = b * (1 - bt) + 72 * bt;
+          cr = cr * (1 - bt) + 62 * bt;
+          cg = cg * (1 - bt) + 84 * bt;
+          cb = cb * (1 - bt) + 78 * bt;
         }
 
-        const idx = (py * MAP_W + px) * 4;
-        data[idx] = Math.max(0, Math.min(255, Math.round(r)));
-        data[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
-        data[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
-        data[idx + 3] = 255;
+        cData[idx] = Math.max(0, Math.min(255, Math.round(cr)));
+        cData[idx + 1] = Math.max(0, Math.min(255, Math.round(cg)));
+        cData[idx + 2] = Math.max(0, Math.min(255, Math.round(cb)));
+        cData[idx + 3] = 255;
       }
     }
-    ctx.putImageData(img, 0, 0);
+    sCtx.putImageData(sImg, 0, 0);
+    cCtx.putImageData(cImg, 0, 0);
 
-    // Subtle zone contour borders
-    ctx.save();
-    ctx.strokeStyle = 'rgba(214, 182, 124, 0.28)';
-    ctx.setLineDash([4, 4]);
-    ctx.lineWidth = 1;
-    for (const zLine of [ZONE_1_MIN_Z, ZONE_2_MIN_Z]) {
-      const py = zLine / 2;
-      ctx.beginPath();
-      ctx.moveTo(0, py);
-      ctx.lineTo(MAP_W, py);
-      ctx.stroke();
-    }
-    ctx.restore();
-
-    // Bridges & Broken Bridge
-    for (const br of map.bridges) {
+    // Subtle zone contour borders & brass border ticks on BOTH layers
+    for (const ctx of [sCtx, cCtx]) {
       ctx.save();
-      ctx.translate(br.x / 2, br.z / 2);
-      ctx.rotate(-br.yaw);
-      if (br.broken) {
-        ctx.fillStyle = '#5f4832';
-        ctx.fillRect(-3, 2, 6, 4);
-        ctx.fillRect(-3, -6, 6, 4);
-        ctx.strokeStyle = '#d65a4f';
-        ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(206, 174, 118, 0.26)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      for (const zLine of [ZONE_1_MIN_Z, ZONE_2_MIN_Z]) {
+        const py = zLine / 2;
         ctx.beginPath();
-        ctx.moveTo(-4, -3);
-        ctx.lineTo(4, 3);
-        ctx.moveTo(4, -3);
-        ctx.lineTo(-4, 3);
+        ctx.moveTo(0, py);
+        ctx.lineTo(MAP_W, py);
         ctx.stroke();
-      } else {
-        ctx.fillStyle = '#c49658';
-        ctx.strokeStyle = '#382716';
-        ctx.lineWidth = 1;
-        ctx.fillRect(-3.5, -5.5, 7, 11);
-        ctx.strokeRect(-3.5, -5.5, 7, 11);
+      }
+      ctx.setLineDash([]);
+      // Fine brass latitude/longitude border ticks
+      ctx.strokeStyle = 'rgba(182, 149, 96, 0.42)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(3.5, 3.5, MAP_W - 7, MAP_H - 7);
+      for (let x = 20; x < MAP_W; x += 20) {
+        ctx.beginPath();
+        ctx.moveTo(x, 3.5);
+        ctx.lineTo(x, 7.5);
+        ctx.moveTo(x, MAP_H - 7.5);
+        ctx.lineTo(x, MAP_H - 3.5);
+        ctx.stroke();
+      }
+      for (let y = 20; y < MAP_H; y += 20) {
+        ctx.beginPath();
+        ctx.moveTo(3.5, y);
+        ctx.lineTo(7.5, y);
+        ctx.moveTo(MAP_W - 7.5, y);
+        ctx.lineTo(MAP_W - 3.5, y);
+        ctx.stroke();
       }
       ctx.restore();
     }
 
-    // Ashenford stone walls box
-    ctx.strokeStyle = '#cbb389';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
+    // Bridges & Ashenford walls on color canvas
+    for (const br of map.bridges) {
+      cCtx.save();
+      cCtx.translate(br.x / 2, br.z / 2);
+      cCtx.rotate(-br.yaw);
+      if (br.broken) {
+        cCtx.fillStyle = '#5f4832';
+        cCtx.fillRect(-3, 2, 6, 4);
+        cCtx.fillRect(-3, -6, 6, 4);
+        cCtx.strokeStyle = '#d65a4f';
+        cCtx.lineWidth = 1.6;
+        cCtx.beginPath();
+        cCtx.moveTo(-4, -3);
+        cCtx.lineTo(4, 3);
+        cCtx.moveTo(4, -3);
+        cCtx.lineTo(-4, 3);
+        cCtx.stroke();
+      } else {
+        cCtx.fillStyle = '#c49658';
+        cCtx.strokeStyle = '#382716';
+        cCtx.lineWidth = 1;
+        cCtx.fillRect(-3.5, -5.5, 7, 11);
+        cCtx.strokeRect(-3.5, -5.5, 7, 11);
+      }
+      cCtx.restore();
+    }
 
-    // Southwestern Valenhold (Cut Off) cartographic label
-    ctx.fillStyle = 'rgba(229, 209, 173, 0.72)';
-    ctx.font = '600 9px Georgia, serif';
-    ctx.fillText('← Valenhold (Cut Off)', 18, CAPITAL_BARRICADE_POS.z / 2 + 12);
+    cCtx.strokeStyle = '#d7be92';
+    cCtx.lineWidth = 1.6;
+    cCtx.strokeRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
 
-    // Zone cartographic titles on parchment margins
-    ctx.fillStyle = 'rgba(240, 224, 190, 0.56)';
-    ctx.font = '600 9px Georgia, serif';
-    ctx.fillText('ZONE III · ASH SCAR', 10, 20);
-    ctx.fillText('ZONE II · SPORE MIRE', 10, ZONE_2_MIN_Z / 2 + 16);
-    ctx.fillText('ZONE I · MOSSY FRINGE', 10, ZONE_1_MIN_Z / 2 + 16);
+    // Serif zone calligraphy labels & Valenhold label on BOTH sketch & color canvases
+    for (const [ctx, alpha] of [
+      [sCtx, 0.42],
+      [cCtx, 0.72],
+    ] as const) {
+      ctx.save();
+      ctx.fillStyle = `rgba(229, 209, 173, ${alpha})`;
+      ctx.font = '600 9px Georgia, serif';
+      ctx.fillText('← Valenhold (Cut Off)', 18, CAPITAL_BARRICADE_POS.z / 2 + 12);
+      ctx.font = '700 9.5px Georgia, serif';
+      ctx.fillText('ZONE III · ASH SCAR', 12, 22);
+      ctx.fillText('ZONE II · SPORE MIRE', 12, ZONE_2_MIN_Z / 2 + 16);
+      ctx.fillText('ZONE I · MOSSY FRINGE', 12, ZONE_1_MIN_Z / 2 + 16);
+      ctx.restore();
+    }
 
-    this.staticCanvas = canvas;
-    return canvas;
+    this.sketchCanvas = sketch;
+    this.staticCanvas = color;
+    return { sketch, color };
+  }
+
+  private drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = 'rgba(18, 15, 11, 0.78)';
+    ctx.strokeStyle = 'rgba(196, 162, 103, 0.72)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // 4-point brass star
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 2);
+      ctx.fillStyle = i === 0 ? '#f0c66c' : '#b29158';
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(3.2, 0);
+      ctx.lineTo(0, -2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#6f5834';
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(-3.2, 0);
+      ctx.lineTo(0, -2.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#f3d99c';
+    ctx.font = '700 7.5px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', 0, -20.5);
+    ctx.restore();
   }
 
   private computeZoneExplorationStats(grid: Uint8Array): { z1Pct: number; z2Pct: number; z3Pct: number } {
@@ -329,16 +472,23 @@ export class WorldMapModal {
     const canvas = this.displayCanvas;
     if (!canvas) return;
     const ctx = canvas.getContext('2d')!;
-    const base = this.ensureStaticBaseMap();
+    const { sketch, color } = this.ensureParchmentAndColorCanvases();
     ctx.clearRect(0, 0, MAP_W, MAP_H);
-    ctx.drawImage(base, 0, 0);
 
-    // 1. Live Fog-of-War shroud (#14181e dark shroud over unexplored cells)
+    // Layer 1: Weathered misty parchment ink-sketch across the whole frontier
+    ctx.drawImage(sketch, 0, 0);
+
+    // Layer 2: Composite vibrant discovered terrain masked softly by FogOfWar exploration
     const snap = this.scene.getFogGridSnapshot();
     if (!this.fogCanvas) {
       this.fogCanvas = document.createElement('canvas');
       this.fogCanvas.width = MAP_W;
       this.fogCanvas.height = MAP_H;
+    }
+    if (!this.revealBufferCanvas) {
+      this.revealBufferCanvas = document.createElement('canvas');
+      this.revealBufferCanvas.width = MAP_W;
+      this.revealBufferCanvas.height = MAP_H;
     }
     const fCtx = this.fogCanvas.getContext('2d')!;
     const fImg = fCtx.createImageData(MAP_W, MAP_H);
@@ -347,16 +497,23 @@ export class WorldMapModal {
     const len = Math.min(grid.length, MAP_W * MAP_H);
     for (let i = 0; i < len; i++) {
       const val = grid[i];
-      // Unexplored -> solid #14181e dark shroud; Explored -> transparent reveal
-      const shroudAlpha = val >= 190 ? 0 : val <= 45 ? 245 : Math.round(((190 - val) / 145) * 245);
+      const revealAlpha = val >= 190 ? 255 : val <= 45 ? 0 : Math.round(((val - 45) / 145) * 255);
       const o = i * 4;
-      fData[o] = 20;
-      fData[o + 1] = 24;
-      fData[o + 2] = 30;
-      fData[o + 3] = shroudAlpha;
+      fData[o] = 255;
+      fData[o + 1] = 255;
+      fData[o + 2] = 255;
+      fData[o + 3] = revealAlpha;
     }
     fCtx.putImageData(fImg, 0, 0);
-    ctx.drawImage(this.fogCanvas, 0, 0);
+
+    const rCtx = this.revealBufferCanvas.getContext('2d')!;
+    rCtx.clearRect(0, 0, MAP_W, MAP_H);
+    rCtx.globalCompositeOperation = 'source-over';
+    rCtx.drawImage(color, 0, 0);
+    rCtx.globalCompositeOperation = 'destination-in';
+    rCtx.drawImage(this.fogCanvas, 0, 0);
+    rCtx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(this.revealBufferCanvas, 0, 0);
 
     // 2. Dotted brass active waypoint route if marching
     const wps = this.scene.getActiveWaypoints();
@@ -606,6 +763,9 @@ export class WorldMapModal {
     ctx.stroke();
     ctx.restore();
 
+    // 5. Decorative Brass Compass Rose (Bottom-Right Corner)
+    this.drawCompassRose(ctx, MAP_W - 30, MAP_H - 30);
+
     this.markers = markers;
   }
 
@@ -694,8 +854,10 @@ export class WorldMapModal {
               <div><span class="leg-dot caravan"></span> Caravan Position</div>
               <div><span class="leg-dot haven"></span> Haven (Click to Fast-Travel)</div>
               <div><span class="leg-dot poi"></span> Lore POI / Scavenged ✓</div>
+              <div><span class="leg-dot recruit"></span> Recruitable Specialist</div>
               <div><span class="leg-dot lair"></span> Blight Lair (1.4× XP)</div>
               <div><span class="leg-dot gk"></span> Gatekeeper / Open Pass</div>
+              <div><span class="leg-dot crater"></span> Boss Crater (Northern Source)</div>
             </div>
           </div>
 
@@ -749,17 +911,8 @@ export class WorldMapModal {
 
     const canvas = this.displayCanvas;
     if (canvas) {
-      const toWorldCoords = (ev: MouseEvent): { wx: number; wz: number; relX: number; relY: number } => {
-        const rect = canvas.getBoundingClientRect();
-        const u = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
-        const v = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
-        return {
-          wx: u * WORLD_WIDTH,
-          wz: v * WORLD_DEPTH,
-          relX: ev.clientX - rect.left,
-          relY: ev.clientY - rect.top,
-        };
-      };
+      const toWorldCoords = (ev: MouseEvent): { wx: number; wz: number; relX: number; relY: number } =>
+        mapClientPointToWorld(ev.clientX, ev.clientY, canvas.getBoundingClientRect());
 
       canvas.addEventListener('mousemove', (ev) => {
         const { wx, wz, relX, relY } = toWorldCoords(ev);

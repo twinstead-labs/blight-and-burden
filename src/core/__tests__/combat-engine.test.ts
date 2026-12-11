@@ -6,9 +6,12 @@ import {
   SPECIALIST_COMBAT_KITS,
   XP_TO_NEXT_LEVEL,
 } from '../../data/combatData.ts';
+import { AudioManager } from '../AudioManager.ts';
 import { CombatEngine } from '../CombatEngine.ts';
 import { GridInventory } from '../GridInventory.ts';
 import { WorldProofState } from '../WorldProofState.ts';
+import { isQaHotkeyAllowed } from '../../scenes/DioramaScene.ts';
+import { mapClientPointToWorld } from '../../ui/WorldMapModal.ts';
 
 function makeParty(level = 1, stamina = 100) {
   return [
@@ -94,13 +97,12 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
       engine.executeEnemyTurn(slotAfterTorin.enemyId);
     }
 
-    // Flank (+30%) because Torin is adjacent to enemy when Rowan shoots!
-    const hpBeforeFlank = enemy.hp;
+    // Ranged bow shot NEVER receives melee flanking bonus even with Torin adjacent
+    const hpBeforeBow = enemy.hp;
     expect(engine.selectAlly(rowan.id)).toBe(true);
     const arrowRes = engine.executeSkill(rowan.id, 0, enemy.col, enemy.row);
     expect(arrowRes.ok).toBe(true);
-    // Rowan ATK 16 * 1.0 * 1.3 (Flank) - 4*0.6 = 20.8 - 2.4 = 18.4 -> 18
-    expect(hpBeforeFlank - enemy.hp).toBe(Math.max(2, Math.round(16 * 1.0 * 1.3 - 4 * 0.6)));
+    expect(hpBeforeBow - enemy.hp).toBe(Math.max(2, Math.round(16 * 1.0 - 4 * 0.6)));
 
     // Exhausted applies -25% DMG & -1 Move when party stamina is 0
     const exhEngine = new CombatEngine({
@@ -549,8 +551,14 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     prevEngine.obstacles[4][5] = 'tree';
     // From (5, 7) Rowan is blocked by tree at (5,4)
     expect(prevEngine.evaluateTargetPreviewFrom(pRowan.id, 5, 7, 0)[0]?.status).toBe('blocked_los');
-    // From (7, 3) Rowan has clear LOS and Torin adjacent -> 'flank'
-    expect(prevEngine.evaluateTargetPreviewFrom(pRowan.id, 7, 3, 0)[0]?.status).toBe('flank');
+    // From (7, 3) Rowan's ranged bow shot has clear LOS -> 'in_range' (ranged never gets melee flank!)
+    expect(prevEngine.evaluateTargetPreviewFrom(pRowan.id, 7, 3, 0)[0]?.status).toBe('in_range');
+    // Melee Bramwell on opposite tile (6, 3) gets PINCER +25% against pFoe (5, 3) with Torin at (4, 3)
+    const pBram = prevEngine.units.find((u) => u.specialistId === 'cook')!;
+    const meleePrev = prevEngine.evaluateTargetPreviewFrom(pBram.id, 6, 3, 0)[0];
+    expect(meleePrev?.status).toBe('flank');
+    expect(meleePrev?.positionKind).toBe('pincer');
+    expect(meleePrev?.positionLabel).toBe('PINCER +25%');
 
     // Downed ally (0 HP) revives at 15% Max HP after victory + Bait preserves remaining Provisions stack
     const state = new WorldProofState();
@@ -748,5 +756,199 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     expect(lairEngine.lastResult!.xpMultiplier).toBeCloseTo(1.4, 2);
     expect(lairEngine.lastResult!.silverReward).toBe(25);
     expect(lairEngine.lastResult!.lootItems).toContainEqual({ itemId: 'war_salvage', qty: 2 });
+  });
+
+  it('Gate 4.1C: enforces BACKSTAB/PINCER/SURROUNDED, 1/round FREE STRIKE! + OVERWATCH, QA hotkey guard, 5:7 map projection, and combat audio mix', () => {
+    // 1. Melee positioning: BACKSTAB (+25%), PINCER (+25%), SURROUNDED (+15% / +30%), +40% cap, Boss Thick Hide negation
+    const posEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'Positioning Rules',
+      enemies: ['boss_maw'],
+      party: [
+        { id: 'vanguard', name: 'Torin', level: 3, xp: 0, hp: 130, maxHp: 130, stamina: 100, blighted: false },
+        { id: 'cook', name: 'Bramwell', level: 3, xp: 0, hp: 110, maxHp: 110, stamina: 100, blighted: false },
+        { id: 'scout', name: 'Pip', level: 3, xp: 0, hp: 90, maxHp: 90, stamina: 100, blighted: false },
+        { id: 'hunter', name: 'Rowan', level: 3, xp: 0, hp: 90, maxHp: 90, stamina: 100, blighted: false },
+      ],
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) posEngine.obstacles[r][c] = 'none';
+
+    const torin = posEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const bram = posEngine.units.find((u) => u.specialistId === 'cook')!;
+    const pip = posEngine.units.find((u) => u.specialistId === 'scout')!;
+    const rowan = posEngine.units.find((u) => u.specialistId === 'hunter')!;
+    const maw = posEngine.units.find((u) => u.monsterKind === 'boss_maw')!;
+    maw.col = 5;
+    maw.row = 4;
+    maw.facingYaw = 0; // Facing South (+Z, toward Row 8)
+
+    // Front & side tiles have NO backstab
+    torin.col = 5;
+    torin.row = 5; // South (in front of maw)
+    rowan.col = 7;
+    rowan.row = 6; // Ranged
+    expect(posEngine.evaluateMeleePositioning(torin, maw).kind).toBe('none');
+    expect(posEngine.evaluateMeleePositioning(rowan, maw, rowan.col, rowan.row, true).kind).toBe('none');
+
+    // Move allies off adjacent tiles to test solo rear (North, (5,3)) -> BACKSTAB +25%
+    torin.col = 0;
+    torin.row = 6;
+    bram.col = 0;
+    bram.row = 7;
+    pip.col = 1;
+    pip.row = 7;
+    expect(posEngine.evaluateMeleePositioning(pip, maw, 5, 3)).toEqual({
+      kind: 'backstab',
+      bonusMult: 1.25,
+      label: 'BACKSTAB +25%',
+    });
+
+    // Side vs opposite side without rear: Torin West (4,4), Bram East (6,4) -> PINCER +25%
+    torin.col = 4;
+    torin.row = 4;
+    bram.col = 6;
+    bram.row = 4;
+    expect(posEngine.evaluateMeleePositioning(bram, maw)).toEqual({
+      kind: 'pincer',
+      bonusMult: 1.25,
+      label: 'PINCER +25%',
+    });
+
+    // Non-opposite adjacent allies: Torin West (4,4), Pip South (5,5) -> SURROUNDED +15%
+    torin.col = 4;
+    torin.row = 4;
+    bram.col = 5;
+    bram.row = 5;
+    expect(posEngine.evaluateMeleePositioning(bram, maw)).toEqual({
+      kind: 'surrounded',
+      bonusMult: 1.15,
+      label: 'SURROUNDED +15%',
+    });
+
+    // Rear + ally adjacent -> BACKSTAB +40% (combined cap)
+    pip.col = 5;
+    pip.row = 3;
+    expect(posEngine.evaluateMeleePositioning(pip, maw)).toEqual({
+      kind: 'backstab',
+      bonusMult: 1.4,
+      label: 'BACKSTAB +40%',
+    });
+
+    // Execute Pip rear backstab vs Maw: Thick Hide negated & log records BACKSTAB +40%
+    const hpBeforeBackstab = maw.hp;
+    expect(posEngine.selectAlly(pip.id)).toBe(true);
+    expect(posEngine.executeSkill(pip.id, 0, maw.col, maw.row).ok).toBe(true);
+    expect(hpBeforeBackstab - maw.hp).toBeGreaterThan(0);
+    const dmgLog = [...posEngine.logs].reverse().find((l) => l.type === 'damage');
+    expect(dmgLog?.positionKind).toBe('backstab');
+    expect(dmgLog?.positionLabel).toBe('BACKSTAB +40%');
+
+    // 2. FREE STRIKE! Reaction & Overwatch rules (1/round limit)
+    const fsEngine = new CombatEngine({
+      zone: 1,
+      riskTier: 'road',
+      encounterTitle: 'Free Strike Rules',
+      enemies: ['romero'],
+      party: [
+        { id: 'vanguard', name: 'Torin', level: 2, xp: 0, hp: 120, maxHp: 120, stamina: 100, blighted: false },
+        { id: 'cook', name: 'Bramwell', level: 2, xp: 0, hp: 100, maxHp: 100, stamina: 100, blighted: false },
+        { id: 'scout', name: 'Pip', level: 2, xp: 0, hp: 85, maxHp: 85, stamina: 100, blighted: false },
+      ],
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) fsEngine.obstacles[r][c] = 'none';
+
+    const fTorin = fsEngine.units.find((u) => u.specialistId === 'vanguard')!;
+    const fBram = fsEngine.units.find((u) => u.specialistId === 'cook')!;
+    const fPip = fsEngine.units.find((u) => u.specialistId === 'scout')!;
+    const rom = fsEngine.units.find((u) => u.team === 'enemy')!;
+    rom.col = 5;
+    rom.row = 4;
+    fTorin.col = 4;
+    fTorin.row = 4;
+    fBram.col = 6;
+    fBram.row = 4;
+    fPip.col = 5;
+    fPip.row = 5;
+
+    // Enemy has not acted yet -> hasReaction === true. Pip Quick Dirks gives free_disengage -> NO Free Strike!
+    expect(rom.hasReaction).toBe(true);
+    fsEngine.selectAlly(fPip.id);
+    expect(fsEngine.executeSkill(fPip.id, 0, rom.col, rom.row).ok).toBe(true);
+    const pipHp = fPip.hp;
+    const pipMv = fsEngine.moveUnit(fPip.id, 5, 7);
+    expect(pipMv.moved).toBe(true);
+    expect(pipMv.aooTriggered).toBe(false);
+    expect(fPip.hp).toBe(pipHp);
+
+    // Torin disengages WITHOUT free_disengage -> provokes FREE STRIKE! AND immediately consumes rom.hasReaction!
+    const torinHp = fTorin.hp;
+    const torinMv = fsEngine.moveUnit(fTorin.id, 2, 4);
+    expect(torinMv.moved).toBe(true);
+    expect(torinMv.aooTriggered).toBe(true);
+    expect(fTorin.hp).toBeLessThan(torinHp);
+    expect(rom.hasReaction).toBe(false);
+    expect(rom.isOverwatching).toBe(false);
+
+    // 2nd ally (Bramwell) moving away in the SAME round does NOT get struck!
+    const bramHp = fBram.hp;
+    const bramMv = fsEngine.moveUnit(fBram.id, 8, 4);
+    expect(bramMv.moved).toBe(true);
+    expect(bramMv.aooTriggered).toBe(false);
+    expect(fBram.hp).toBe(bramHp);
+
+    // Acted enemy that holds position (cannot reach target) enters OVERWATCH and CAN Free Strike once;
+    // acted enemy that ALREADY attacked does NOT hold Overwatch and CANNOT Free Strike.
+    rom.hasReaction = false;
+    rom.isOverwatching = false;
+    rom.col = 1;
+    rom.row = 1;
+    fTorin.col = 8;
+    fTorin.row = 7;
+    fBram.col = 10;
+    fBram.row = 7;
+    fPip.col = 11;
+    fPip.row = 7;
+    fsEngine.turnSlots = [{ team: 'enemy', enemyId: rom.id }, { team: 'ally' }];
+    fsEngine.turnCursor = 0;
+    fsEngine.executeEnemyTurn(rom.id);
+    expect(rom.hasReaction).toBe(false);
+    expect(rom.isOverwatching).toBe(true);
+    fTorin.col = rom.col + 1;
+    fTorin.row = rom.row;
+    fTorin.movedThisTurn = false;
+    fTorin.actedThisRound = false;
+    expect(fsEngine.getMovePath(fTorin.id, rom.col + 3, rom.row)?.triggersAoO).toBe(true);
+
+    // 3. QA Hotkey Production Guard
+    expect(isQaHotkeyAllowed(false, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(false);
+    expect(isQaHotkeyAllowed(false, { ctrlKey: true, shiftKey: true, altKey: true })).toBe(true);
+    expect(isQaHotkeyAllowed(true, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(true);
+
+    // 4. WorldMapModal 5:7 Coordinate Mapping Calibration
+    const rect = { left: 100, top: 50, width: 350, height: 490 }; // exact 5:7 aspect
+    const mid = mapClientPointToWorld(275, 295, rect);
+    expect(mid.wx).toBeCloseTo(400, 1);
+    expect(mid.wz).toBeCloseTo(560, 1);
+    const br = mapClientPointToWorld(450, 540, rect);
+    expect(br.wx).toBeCloseTo(800, 1);
+    expect(br.wz).toBeCloseTo(1120, 1);
+
+    // 5. AudioManager combat bus levels (+12% music, -20% sfx)
+    const am = new AudioManager(new WorldProofState());
+    const snap = am.getBusStructureSnapshot();
+    expect(snap.combatMusicNominal).toBeCloseTo(1.12, 2);
+    expect(snap.combatSfxNominal).toBeCloseTo(0.80, 2);
+    am.destroy();
   });
 });

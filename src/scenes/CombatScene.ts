@@ -58,13 +58,21 @@ interface ArenaUnitVisual {
   targetX: number;
   targetZ: number;
   pathQueue: Array<{ x: number; z: number }>;
+  displayedHp: number;
   deadPlayed: boolean;
   hasDeathClip: boolean;
+  hasHitClip: boolean;
   deathAgeMs: number;
   hitFlashTimerMs: number;
+  recoilTimerMs: number;
+  recoilDirX: number;
+  recoilDirZ: number;
+  shakeTimerMs: number;
+  emissiveMats: THREE.MeshStandardMaterial[];
   barEl: HTMLElement;
   hpFillEl: HTMLElement;
   statusEl: HTMLElement;
+  reactionEl: HTMLElement;
 }
 
 function renderStatusBadgeHtml(st: StatusInstance): string {
@@ -135,10 +143,14 @@ export class CombatScene {
 
   private readonly arenaCenterX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
   private readonly arenaCenterZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5;
+  private camFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
+  private camFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 - 1.2;
+  private targetCamFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
+  private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 - 1.2;
   private cameraYaw = 0;
   private targetCameraYaw = 0;
-  private cameraDist = 28;
-  private targetCameraDist = 28;
+  private cameraDist = 32.5;
+  private targetCameraDist = 32.5;
   private isRightDragging = false;
   private rmbPrevX = 0;
   private keysDown = new Set<string>();
@@ -148,10 +160,15 @@ export class CombatScene {
   private hoveredTile: { col: number; row: number } | null = null;
   public selectedSkillIndex: 0 | 1 | 2 | null = null;
 
-  // Anti-softlock Enemy Turn runner
-  private enemyStepState: 'idle' | 'executing' | 'cooldown' = 'idle';
-  private enemyStepElapsedMs = 0;
+  // Sequential Async Enemy Turn Runner (keeps CombatEngine pure & synchronous)
+  private isAnimatingAction = false;
   private processedLogCount = 0;
+
+  // Single-Draw-Call Hit Impact Particle Burst Pool
+  private impactPoints!: THREE.Points;
+  private impactPosAttr!: THREE.BufferAttribute;
+  private impactVel = new Float32Array(24 * 3);
+  private impactAgeMs = 9999;
 
   // Dynamic Visuals & Disposable Pools
   private unitVisuals = new Map<string, ArenaUnitVisual>();
@@ -235,16 +252,19 @@ export class CombatScene {
       controller: {
         selectSkill: (idx) => this.selectSkill(idx),
         selectAlly: (unitId) => {
-          if (this.enemyStepState === 'idle' && this.engine.selectAlly(unitId)) {
+          if (!this.isAnimatingAction && this.engine.selectAlly(unitId)) {
             this.selectedSkillIndex = null;
             this.rebuildTacticalIndicators();
             EventBus.emit('combat:ui-sync', undefined);
           }
         },
+        cycleNextAlly: () => this.cycleNextAlly(),
         triggerEndTurn: () => this.triggerEndTurn(),
         triggerDropBait: () => this.triggerDropBait(),
         triggerUseSupply: (itemId, targetId) => this.triggerUseSupply(itemId, targetId),
         finalizeResult: (action) => this.finalizeResult(action),
+        isAnimating: () => this.isAnimatingAction,
+        getDisplayedHp: (unitId) => this.unitVisuals.get(unitId)?.displayedHp ?? this.engine.getUnit(unitId)?.hp ?? 0,
       },
     });
     EventBus.emit('combat:ui-sync', undefined);
@@ -518,22 +538,45 @@ export class CombatScene {
       this.addInstancedBackdrop(bd.palisadeStakes, stakeMats);
     }
 
-    // Nature Obstacles (Rocks, Trees, Ruins)
+    // Low Tactical Cover Obstacles inside 12x9 grid (height <= 1.2m; zero tall trees obstructing unit sightlines)
+    const stumpBarkMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.94, metalness: 0.02 });
+    const stumpMossMat = new THREE.MeshStandardMaterial({ color: 0x4c6038, roughness: 0.92, metalness: 0.02 });
+    const stumpGeo = new THREE.CylinderGeometry(0.32, 0.44, 0.72, 7);
+    const logGeo = new THREE.CylinderGeometry(0.18, 0.21, 1.24, 6);
+    logGeo.rotateZ(Math.PI / 2);
+    const mossCapGeo = new THREE.CylinderGeometry(0.30, 0.32, 0.10, 7);
+    this.localMaterials.push(stumpBarkMat, stumpMossMat);
+    this.localGeometries.push(stumpGeo, logGeo, mossCapGeo);
+
     for (let r = 0; r < COMBAT_ROWS; r++) {
       for (let c = 0; c < COMBAT_COLS; c++) {
         const obs = this.engine.obstacles[r][c];
         if (obs === 'none') continue;
-        const src =
-          obs === 'tree'
-            ? this.assets.obstacleScenes.tree
-            : obs === 'ruin'
-              ? this.assets.obstacleScenes.ruin
-              : this.assets.obstacleScenes.rock;
+        const yaw = ((c * 7 + r * 13) % 6) * 0.9;
+        if (obs === 'tree') {
+          const grp = new THREE.Group();
+          const stump = new THREE.Mesh(stumpGeo, stumpBarkMat);
+          stump.position.set(-0.22, 0.36, -0.14);
+          const cap = new THREE.Mesh(mossCapGeo, stumpMossMat);
+          cap.position.set(-0.22, 0.73, -0.14);
+          const log = new THREE.Mesh(logGeo, stumpBarkMat);
+          log.position.set(0.24, 0.18, 0.26);
+          log.rotation.y = 0.55;
+          grp.add(stump, cap, log);
+          grp.position.set(tileToWorldX(c), 0, tileToWorldZ(r));
+          grp.rotation.y = yaw;
+          this.scene.add(grp);
+          continue;
+        }
+        const src = obs === 'ruin' ? this.assets.obstacleScenes.ruin : this.assets.obstacleScenes.rock;
         const prop = src.clone();
-        const sc = obs === 'tree' ? 0.62 : obs === 'ruin' ? 0.55 : 0.78;
-        prop.position.set(tileToWorldX(c), 0, tileToWorldZ(r));
-        prop.rotation.y = ((c * 7 + r * 13) % 6) * 0.9;
-        prop.scale.setScalar(sc);
+        prop.position.set(tileToWorldX(c), obs === 'rock' ? -0.06 : 0, tileToWorldZ(r));
+        prop.rotation.y = yaw;
+        if (obs === 'ruin') {
+          prop.scale.set(0.42, 0.34, 0.42);
+        } else {
+          prop.scale.setScalar(0.62);
+        }
         prop.traverse((obj) => {
           const m = obj as THREE.Mesh;
           if (m.isMesh) {
@@ -557,8 +600,27 @@ export class CombatScene {
   }
 
   private buildTacticalTileOverlays(): void {
+    // Subtle translucent brass-stone 12x9 tile grid lines
+    const gridPts: number[] = [];
+    const S = COMBAT_TILE_SIZE_M;
+    const totalW = COMBAT_COLS * S;
+    const totalD = COMBAT_ROWS * S;
+    for (let c = 0; c <= COMBAT_COLS; c++) {
+      gridPts.push(c * S, 0.024, 0, c * S, 0.024, totalD);
+    }
+    for (let r = 0; r <= COMBAT_ROWS; r++) {
+      gridPts.push(0, 0.024, r * S, totalW, 0.024, r * S);
+    }
+    const gridGeo = new THREE.BufferGeometry();
+    gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+    const gridMat = new THREE.LineBasicMaterial({ color: 0xa89470, transparent: true, opacity: 0.27 });
+    const gridLines = new THREE.LineSegments(gridGeo, gridMat);
+    this.scene.add(gridLines);
+    this.localGeometries.push(gridGeo);
+    this.localMaterials.push(gridMat);
+
     const bfsGeo = new THREE.BufferGeometry();
-    const bfsMat = new THREE.LineBasicMaterial({ color: 0xf4f7fa, transparent: true, opacity: 0.92 });
+    const bfsMat = new THREE.LineBasicMaterial({ color: 0xdcc79f, transparent: true, opacity: 0.72 });
     this.bfsOutlineLine = new THREE.LineSegments(bfsGeo, bfsMat);
     this.bfsOutlineLine.position.y = 0.05;
     this.scene.add(this.bfsOutlineLine);
@@ -643,6 +705,18 @@ export class CombatScene {
     this.scene.add(this.trapMarkersGroup);
     this.localGeometries.push(quadGeo, shadowGeo);
     this.localMaterials.push(aoeMat, tellMat, shadowMat);
+
+    // Single-draw-call impact particle burst pool
+    const pGeo = new THREE.BufferGeometry();
+    const pArr = new Float32Array(24 * 3);
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
+    const pMat = new THREE.PointsMaterial({ color: 0xe3554f, size: 0.22, transparent: true, opacity: 0.0, depthWrite: false });
+    this.impactPoints = new THREE.Points(pGeo, pMat);
+    this.impactPoints.frustumCulled = false;
+    this.impactPosAttr = pGeo.getAttribute('position') as THREE.BufferAttribute;
+    this.scene.add(this.impactPoints);
+    this.localGeometries.push(pGeo);
+    this.localMaterials.push(pMat);
   }
 
   private spawnAllUnits(): void {
@@ -651,6 +725,7 @@ export class CombatScene {
       let mixer: THREE.AnimationMixer | null = null;
       const actions = new Map<string, THREE.AnimationAction>();
       let idleAction: THREE.AnimationAction | null = null;
+      let hasHitClip = false;
 
       if (u.isTransport && u.rigId === 'cart') {
         root = this.assets.cartPropScene.clone();
@@ -671,6 +746,7 @@ export class CombatScene {
         const idleClip = this.assets.wolfGltf.animations.find((c) => /idle/i.test(c.name)) ?? this.assets.wolfGltf.animations[0];
         const walkClip = this.assets.wolfGltf.animations.find((c) => /run|walk|gallop/i.test(c.name));
         const atkClip = this.assets.wolfGltf.animations.find((c) => /attack|bite/i.test(c.name));
+        const hitClip = this.assets.wolfGltf.animations.find((c) => /hit|hurt/i.test(c.name));
         const deathClip = this.assets.wolfGltf.animations.find((c) => /death|die/i.test(c.name));
         if (idleClip) {
           idleAction = mixer.clipAction(idleClip);
@@ -679,6 +755,10 @@ export class CombatScene {
         }
         if (walkClip) actions.set('walk', mixer.clipAction(walkClip));
         if (atkClip) actions.set('attack', mixer.clipAction(atkClip));
+        if (hitClip) {
+          actions.set('hit_react_small_form_front', mixer.clipAction(hitClip));
+          hasHitClip = true;
+        }
         if (deathClip) actions.set('death', mixer.clipAction(deathClip));
       } else {
         const tmpl = this.assets.characterScenes[u.rigId] ?? this.assets.characterScenes['mob_romero'];
@@ -687,6 +767,8 @@ export class CombatScene {
         const bound: BoundMixamoRig = bindMixamoClips(root, this.assets.mixamoClips);
         mixer = bound.mixer;
         for (const [k, a] of bound.actions) actions.set(k, a);
+        const hitClip = resolveMixamoClip(this.assets.mixamoClips, 'hit_react');
+        hasHitClip = Boolean(hitClip && (bound.matchedTrackRatio[hitClip.name] ?? 0) >= 0.3);
         const idlePref = u.team === 'ally' ? 'idle_warior' : 'idle_1';
         const idleClip = resolveMixamoClip(this.assets.mixamoClips, idlePref) ?? resolveMixamoClip(this.assets.mixamoClips, 'idle');
         if (idleClip) {
@@ -695,11 +777,28 @@ export class CombatScene {
         }
       }
 
+      const emissiveMats: THREE.MeshStandardMaterial[] = [];
       root.traverse((obj) => {
         const m = obj as THREE.Mesh;
         if (m.isMesh) {
           m.castShadow = false;
           m.receiveShadow = false;
+          if (Array.isArray(m.material)) {
+            m.material = m.material.map((mat) => {
+              if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                const c = mat.clone() as THREE.MeshStandardMaterial;
+                emissiveMats.push(c);
+                this.localMaterials.push(c);
+                return c;
+              }
+              return mat;
+            });
+          } else if (m.material && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+            const c = m.material.clone() as THREE.MeshStandardMaterial;
+            emissiveMats.push(c);
+            this.localMaterials.push(c);
+            m.material = c;
+          }
         }
       });
 
@@ -709,10 +808,14 @@ export class CombatScene {
       root.rotation.y = u.facingYaw;
       this.scene.add(root);
 
+      const canReact = u.team === 'enemy' && this.engine.canUnitFreeStrike(u);
       const barEl = document.createElement('div');
       barEl.className = `combat-unit-bar ${u.team}${u.isBoss ? ' boss' : ''}${u.isTransport ? ' transport' : ''}`;
       barEl.innerHTML = `
-        <div class="cub-name">${u.name}</div>
+        <div class="cub-top-row">
+          <span class="cub-name">${u.name}</span>
+          <span class="cub-reaction-pip${canReact ? '' : ' hidden'}" title="Reaction Ready (Free Strike)">⚔</span>
+        </div>
         <div class="cub-track"><div class="cub-fill" style="width:${Math.round((u.hp / u.maxHp) * 100)}%"></div></div>
         <div class="cub-statuses"></div>
       `;
@@ -731,13 +834,21 @@ export class CombatScene {
         targetX: wx,
         targetZ: wz,
         pathQueue: [],
+        displayedHp: u.hp,
         deadPlayed: false,
         hasDeathClip,
+        hasHitClip,
         deathAgeMs: 0,
         hitFlashTimerMs: 0,
+        recoilTimerMs: 0,
+        recoilDirX: 0,
+        recoilDirZ: 0,
+        shakeTimerMs: 0,
+        emissiveMats,
         barEl,
         hpFillEl: barEl.querySelector('.cub-fill')!,
         statusEl: barEl.querySelector('.cub-statuses')!,
+        reactionEl: barEl.querySelector('.cub-reaction-pip')!,
       });
     }
   }
@@ -770,15 +881,32 @@ export class CombatScene {
   }
 
   public selectSkill(idx: 0 | 1 | 2 | null): void {
-    if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
     this.selectedSkillIndex = this.selectedSkillIndex === idx ? null : idx;
     this.rebuildTacticalIndicators();
     this.rebuildHoverOverlay();
     EventBus.emit('combat:ui-sync', undefined);
   }
 
+  public cycleNextAlly(): void {
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
+    const slot = this.engine.getCurrentTurnSlot();
+    if (!slot || slot.team !== 'ally') return;
+    const readyAllies = this.engine.units.filter(
+      (u) => u.team === 'ally' && !u.isTransport && u.hp > 0 && !u.actedThisRound
+    );
+    if (readyAllies.length <= 1) return;
+    const curIdx = readyAllies.findIndex((u) => u.id === this.engine.activeAllyId);
+    const next = readyAllies[(curIdx + 1) % readyAllies.length];
+    if (next && this.engine.selectAlly(next.id)) {
+      this.selectedSkillIndex = null;
+      this.rebuildTacticalIndicators();
+      EventBus.emit('combat:ui-sync', undefined);
+    }
+  }
+
   public triggerEndTurn(): void {
-    if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
     const slot = this.engine.getCurrentTurnSlot();
     if (!slot || slot.team !== 'ally') return;
     this.selectedSkillIndex = null;
@@ -787,7 +915,7 @@ export class CombatScene {
   }
 
   public triggerDropBait(): void {
-    if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
     const res = this.engine.dropQuartermasterBait();
     if (!res.ok) {
       EventBus.emit('toast:show', { text: res.reason ?? 'Cannot drop bait', tone: 'info' });
@@ -799,7 +927,7 @@ export class CombatScene {
   }
 
   public triggerUseSupply(itemId: 'field_bandage' | 'blight_antidote' | 'waterskin', targetAllyId?: string): void {
-    if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
     const res = this.engine.useQuartermasterSupply(itemId, targetAllyId);
     if (!res.ok) {
       EventBus.emit('toast:show', { text: res.reason ?? 'Cannot use supply', tone: 'info' });
@@ -863,7 +991,7 @@ export class CombatScene {
         this.rmbPrevX = e.clientX;
         return;
       }
-      if (e.button !== 0 || this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+      if (e.button !== 0 || this.isAnimatingAction || this.engine.outcome !== 'active') return;
       const slot = this.engine.getCurrentTurnSlot();
       if (!slot || slot.team !== 'ally') return;
 
@@ -926,11 +1054,21 @@ export class CombatScene {
       if (this.destroyed) return;
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
-      if (this.enemyStepState !== 'idle' || this.engine.outcome !== 'active') return;
+      if (k === 'z' || k === 'home') {
+        const sel = this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
+        this.targetCamFocusX = sel ? tileToWorldX(sel.col) : this.arenaCenterX;
+        this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) - 1.0 : this.arenaCenterZ - 1.2;
+        this.targetCameraYaw = 0;
+        this.targetCameraDist = 32.5;
+      }
+      if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
       if (k === '1') this.selectSkill(0);
       else if (k === '2') this.selectSkill(1);
       else if (k === '3') this.selectSkill(2);
-      else if (e.code === 'Space') {
+      else if (k === 'tab') {
+        e.preventDefault();
+        this.cycleNextAlly();
+      } else if (e.code === 'Space') {
         e.preventDefault();
         this.triggerEndTurn();
       } else if (k === 'b') {
@@ -965,9 +1103,9 @@ export class CombatScene {
     );
   }
 
-  private syncAfterEngineMutation(): void {
+  private syncUnitVisualsAndDeaths(releaseHp: boolean): void {
     this.overlayLayerEl.style.display = this.engine.outcome === 'active' ? '' : 'none';
-    if (this.engine.outcome !== 'active' && !this.outcomeAudioDispatched) {
+    if (releaseHp && this.engine.outcome !== 'active' && !this.outcomeAudioDispatched) {
       this.outcomeAudioDispatched = true;
       EventBus.emit('combat:battle-ambience', false);
       if (this.engine.outcome === 'victory') EventBus.emit('combat:sfx', 'victory');
@@ -980,9 +1118,14 @@ export class CombatScene {
       vis.targetX = tileToWorldX(u.col);
       vis.targetZ = tileToWorldZ(u.row);
       vis.root.rotation.y = u.facingYaw;
-      vis.hpFillEl.style.width = `${Math.max(0, Math.round((u.hp / u.maxHp) * 100))}%`;
 
-      if (u.hp <= 0 && !vis.deadPlayed) {
+      if (releaseHp) {
+        vis.displayedHp = u.hp;
+      }
+      const shownHp = vis.displayedHp;
+      vis.hpFillEl.style.width = `${Math.max(0, Math.round((shownHp / u.maxHp) * 100))}%`;
+
+      if (releaseHp && u.hp <= 0 && !vis.deadPlayed) {
         vis.deadPlayed = true;
         vis.deathAgeMs = 0;
         vis.barEl.classList.add('dead');
@@ -1008,7 +1151,13 @@ export class CombatScene {
 
       const badgesHtml = u.statuses.map(renderStatusBadgeHtml).join('');
       if (vis.statusEl.innerHTML !== badgesHtml) vis.statusEl.innerHTML = badgesHtml;
+      const showReact = u.team === 'enemy' && this.engine.canUnitFreeStrike(u);
+      vis.reactionEl.classList.toggle('hidden', !showReact);
     }
+  }
+
+  private syncAfterEngineMutation(): void {
+    this.syncUnitVisualsAndDeaths(true);
 
     while (this.processedLogCount < this.engine.logs.length) {
       const log = this.engine.logs[this.processedLogCount++];
@@ -1018,6 +1167,41 @@ export class CombatScene {
     this.rebuildTacticalIndicators();
     this.rebuildHoverOverlay();
     EventBus.emit('combat:ui-sync', undefined);
+  }
+
+  private spawnImpactParticles(x: number, y: number, z: number): void {
+    const arr = this.impactPosAttr.array as Float32Array;
+    for (let i = 0; i < 24; i++) {
+      arr[i * 3] = x + (Math.random() - 0.5) * 0.25;
+      arr[i * 3 + 1] = y + (Math.random() - 0.5) * 0.25;
+      arr[i * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
+      const ang = (i / 24) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 1.6 + Math.random() * 2.4;
+      this.impactVel[i * 3] = Math.cos(ang) * spd;
+      this.impactVel[i * 3 + 1] = 1.2 + Math.random() * 2.2;
+      this.impactVel[i * 3 + 2] = Math.sin(ang) * spd;
+    }
+    this.impactPosAttr.needsUpdate = true;
+    this.impactAgeMs = 0;
+    (this.impactPoints.material as THREE.PointsMaterial).opacity = 0.95;
+  }
+
+  private triggerTargetHitReact(vis: ArenaUnitVisual, attackerPos?: { x: number; z: number }, alive = true): void {
+    vis.hitFlashTimerMs = 120;
+    this.spawnImpactParticles(vis.posX, 1.05, vis.posZ);
+
+    const dx = attackerPos ? vis.posX - attackerPos.x : 0;
+    const dz = attackerPos ? vis.posZ - attackerPos.z : 1;
+    const len = Math.max(0.01, Math.hypot(dx, dz));
+    vis.recoilDirX = dx / len;
+    vis.recoilDirZ = dz / len;
+
+    if (alive && vis.hasHitClip) {
+      this.playOneShot(vis, ['hit_react_small_form_front', 'hit_react_large_form_front'], 0.35);
+    } else if (alive) {
+      vis.recoilTimerMs = 180;
+      vis.shakeTimerMs = 180;
+    }
   }
 
   private handleCombatLogFeedback(log: CombatLogEvent): void {
@@ -1057,7 +1241,8 @@ export class CombatScene {
       const vis = this.unitVisuals.get(log.targetId);
       if (target && vis) {
         if (log.type !== 'heal') {
-          if (target.hp > 0) this.playOneShot(vis, ['hit_react_small_form_front', 'hit_react_large_form_front'], 0.35);
+          const atkVis = log.unitId ? this.unitVisuals.get(log.unitId) : undefined;
+          this.triggerTargetHitReact(vis, atkVis ? { x: atkVis.posX, z: atkVis.posZ } : undefined, target.hp > 0);
           if (target.team === 'ally') {
             EventBus.emit('combat:sfx', log.mitigated ? 'shield_block' : 'hit_flesh_player_men');
           } else if (target.isBoss || attacker?.isBoss) {
@@ -1072,15 +1257,17 @@ export class CombatScene {
         } else {
           EventBus.emit('combat:sfx', 'heal_potion');
         }
+        const posSuffix = log.positionLabel ? ` ${log.positionLabel}` : '';
+        const freeSuffix = log.type === 'aoo' ? ' FREE STRIKE!' : '';
         const label =
           log.type === 'heal'
             ? `+${log.amount}`
             : log.glancing
               ? `-${log.amount} GLANCING!`
-              : `-${log.amount}${log.crit ? ' CRIT!' : log.flank ? ' FLANK!' : ''}`;
+              : `-${log.amount}${freeSuffix}${log.crit ? ' CRIT!' : ''}${posSuffix}`;
         this.spawnFloatingPopup(
           vis.posX,
-          2.0,
+          2.05,
           vis.posZ,
           label,
           log.type === 'heal'
@@ -1212,7 +1399,7 @@ export class CombatScene {
       this.localMaterials.push(m);
       this.unitTileBordersGroup.add(new THREE.LineSegments(g, m));
     };
-    pushLineSeg(allyPts, 0xe8edf2);
+    pushLineSeg(allyPts, 0xd8ccb4);
     pushLineSeg(enemyPts, 0xd94343);
     pushLineSeg(activePts, 0xf2b144);
 
@@ -1337,7 +1524,13 @@ export class CombatScene {
         const targetEnemy = this.engine.getUnit(ent.enemyId);
         if (ent.status === 'flank') {
           appendCurvedRibbon(goldTris, fx, fz, tx, tz, 1.35, 0.105);
-          this.pushHoverBadgeAtWorld(tx, targetEnemy?.isBoss ? 3.55 : 2.95, tz, 'FLANK +30%', 'flank');
+          this.pushHoverBadgeAtWorld(
+            tx,
+            targetEnemy?.isBoss ? 3.85 : 3.25,
+            tz,
+            ent.positionLabel ?? 'BACKSTAB +25%',
+            'flank'
+          );
         } else if (ent.status === 'in_range') {
           appendCurvedRibbon(redTris, fx, fz, tx, tz, 1.15, 0.095);
         } else {
@@ -1392,7 +1585,7 @@ export class CombatScene {
             }
             (this.pathLine.material as THREE.LineBasicMaterial).color.setHex(mp.triggersAoO ? 0xeb4b4b : 0xf0a848);
             if (mp.triggersAoO) {
-              this.pushHoverBadgeAtWorld(tileToWorldX(h.col), 1.65, tileToWorldZ(h.row), 'AoO!', 'aoo');
+              this.pushHoverBadgeAtWorld(tileToWorldX(h.col), 1.65, tileToWorldZ(h.row), 'FREE STRIKE!', 'aoo');
             }
             emitPreviewFromTile(h.col, h.row, 0);
           }
@@ -1470,6 +1663,23 @@ export class CombatScene {
           }
         }
         vis.root.position.set(vis.posX, yPos, vis.posZ);
+        if (vis.recoilTimerMs > 0) {
+          vis.recoilTimerMs = Math.max(0, vis.recoilTimerMs - rawDeltaMs);
+          const p = vis.recoilTimerMs / 180;
+          const rec = Math.sin(p * Math.PI) * 0.25;
+          const sh = vis.shakeTimerMs > 0 ? Math.sin(vis.shakeTimerMs * 0.12) * 0.08 * p : 0;
+          vis.shakeTimerMs = Math.max(0, vis.shakeTimerMs - rawDeltaMs);
+          vis.root.position.x += vis.recoilDirX * rec - vis.recoilDirZ * sh;
+          vis.root.position.z += vis.recoilDirZ * rec + vis.recoilDirX * sh;
+        }
+        if (vis.hitFlashTimerMs > 0) {
+          vis.hitFlashTimerMs = Math.max(0, vis.hitFlashTimerMs - rawDeltaMs);
+          const flash = vis.hitFlashTimerMs > 0 ? (vis.hitFlashTimerMs / 120) * 0.85 : 0;
+          for (const em of vis.emissiveMats) {
+            em.emissive.setHex(0xff3b2f);
+            em.emissiveIntensity = flash;
+          }
+        }
 
         vis.mixer?.update(dt);
 
@@ -1496,32 +1706,24 @@ export class CombatScene {
         this.targetRingInst.instanceMatrix.needsUpdate = true;
       }
 
-      // Anti-Softlock Sequential Enemy Turn Runner (550ms max fallback per step)
-      const slot = this.engine.getCurrentTurnSlot();
-      if (this.engine.outcome === 'active' && slot && slot.team === 'enemy') {
-        if (this.enemyStepState === 'idle') {
-          this.enemyStepState = 'executing';
-          this.enemyStepElapsedMs = 0;
-          const enemy = slot.enemyId ? this.engine.getUnit(slot.enemyId) : undefined;
-          const ev = enemy ? this.unitVisuals.get(enemy.id) : undefined;
-          this.engine.executeEnemyTurn(slot.enemyId);
-          if (ev && enemy && enemy.hp > 0) {
-            this.playOneShot(ev, ['mob_swiping_attack', 'mob_punch', 'attack', 'mob_roaring'], 0.45);
-          }
-          this.syncAfterEngineMutation();
-          this.enemyStepState = 'cooldown';
-        } else {
-          this.enemyStepElapsedMs += rawDeltaMs;
-          if (this.enemyStepElapsedMs >= 520) {
-            this.enemyStepState = 'idle';
-            this.enemyStepElapsedMs = 0;
-            this.rebuildTacticalIndicators();
-            EventBus.emit('combat:ui-sync', undefined);
-          }
+      // Impact particle burst step
+      if (this.impactAgeMs < 360) {
+        this.impactAgeMs += rawDeltaMs;
+        const arr = this.impactPosAttr.array as Float32Array;
+        for (let i = 0; i < 24; i++) {
+          arr[i * 3] += this.impactVel[i * 3] * dt;
+          arr[i * 3 + 1] += this.impactVel[i * 3 + 1] * dt;
+          arr[i * 3 + 2] += this.impactVel[i * 3 + 2] * dt;
+          this.impactVel[i * 3 + 1] -= 7.5 * dt;
         }
-      } else {
-        this.enemyStepState = 'idle';
-        this.enemyStepElapsedMs = 0;
+        this.impactPosAttr.needsUpdate = true;
+        (this.impactPoints.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - this.impactAgeMs / 360);
+      }
+
+      // Pure-Engine Async Enemy Turn Runner (Hold displayedHp until impact frame)
+      const slot = this.engine.getCurrentTurnSlot();
+      if (this.engine.outcome === 'active' && slot && slot.team === 'enemy' && !this.isAnimatingAction) {
+        void this.runEnemyTurnSequence(slot.enemyId ?? '');
       }
     }
 
@@ -1530,11 +1732,135 @@ export class CombatScene {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private delayMs(ms: number): Promise<void> {
+    return new Promise((resolve) => window.setTimeout(resolve, ms));
+  }
+
+  private waitForPathArrival(vis: ArenaUnitVisual, maxWaitMs: number): Promise<void> {
+    return new Promise((resolve) => {
+      const start = performance.now();
+      const check = () => {
+        if (this.destroyed) {
+          resolve();
+          return;
+        }
+        const atTarget =
+          vis.pathQueue.length === 0 && Math.hypot(vis.targetX - vis.posX, vis.targetZ - vis.posZ) < 0.08;
+        if (atTarget || performance.now() - start >= maxWaitMs) {
+          resolve();
+          return;
+        }
+        window.setTimeout(check, 24);
+      };
+      check();
+    });
+  }
+
+  private async runEnemyTurnSequence(enemyId: string): Promise<void> {
+    this.isAnimatingAction = true;
+    EventBus.emit('combat:ui-sync', undefined);
+    try {
+      const enemy = this.engine.getUnit(enemyId);
+      const enemyVis = enemy ? this.unitVisuals.get(enemy.id) : undefined;
+      const logStart = this.engine.logs.length;
+
+      this.engine.executeEnemyTurn(enemyId);
+      const newLogs = this.engine.logs.slice(logStart);
+      this.processedLogCount = this.engine.logs.length;
+
+      // Sync statuses/overwatch & path targets WITHOUT dropping pre-attack displayedHp yet
+      this.syncUnitVisualsAndDeaths(false);
+
+      const moveLogs = newLogs.filter((l) => l.type === 'move');
+      const combatLogs = newLogs.filter((l) => l.type !== 'move');
+
+      // Step 1: Animate movement to adjacent tile and await arrival
+      for (const ml of moveLogs) {
+        this.handleCombatLogFeedback(ml);
+      }
+      if (enemyVis && moveLogs.length > 0 && enemy && enemy.hp > 0) {
+        const walkAct = enemyVis.actions.get('walk') ?? enemyVis.actions.get('run');
+        if (walkAct && enemyVis.activeAction !== walkAct) {
+          walkAct.reset().setLoop(THREE.LoopRepeat, Infinity);
+          enemyVis.activeAction?.crossFadeTo(walkAct, 0.08, false);
+          walkAct.play();
+          enemyVis.activeAction = walkAct;
+        }
+        await this.waitForPathArrival(enemyVis, 1500);
+        if (this.destroyed) return;
+        if (enemyVis.idleAction && enemyVis.activeAction !== enemyVis.idleAction) {
+          enemyVis.idleAction.reset().crossFadeFrom(enemyVis.activeAction ?? enemyVis.idleAction, 0.1, false).play();
+          enemyVis.activeAction = enemyVis.idleAction;
+        }
+      }
+
+      // Step 2: Face target & start attack swing, wait for impact frame (~320ms)
+      const hitLog = combatLogs.find((l) => l.type === 'damage' || l.type === 'aoo' || l.type === 'tell_detonate');
+      if (enemyVis && enemy && enemy.hp > 0 && hitLog) {
+        const tgtVis = hitLog.targetId ? this.unitVisuals.get(hitLog.targetId) : undefined;
+        if (tgtVis) {
+          enemyVis.root.rotation.y = Math.atan2(tgtVis.posX - enemyVis.posX, tgtVis.posZ - enemyVis.posZ);
+        }
+        this.playOneShot(enemyVis, ['mob_swiping_attack', 'mob_punch', 'attack', 'mob_roaring'], 0.45);
+        await this.delayMs(320);
+        if (this.destroyed) return;
+      }
+
+      // Step 3: Impact frame resolves — release displayedHp, popups, SFX & recoil
+      this.syncUnitVisualsAndDeaths(true);
+      for (const cl of combatLogs) {
+        if (cl.type === 'status' && cl.text.includes('OVERWATCH') && cl.unitId) {
+          const ov = this.unitVisuals.get(cl.unitId);
+          if (ov) this.spawnFloatingPopup(ov.posX, 2.35, ov.posZ, 'OVERWATCH', 'flank');
+          continue;
+        }
+        this.handleCombatLogFeedback(cl);
+      }
+      EventBus.emit('combat:ui-sync', undefined);
+
+      await this.delayMs(240);
+    } finally {
+      if (!this.destroyed) {
+        this.syncUnitVisualsAndDeaths(true);
+        this.isAnimatingAction = false;
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
+        EventBus.emit('combat:ui-sync', undefined);
+      }
+    }
+  }
+
   private updateCamera(dt: number): void {
-    if (this.keysDown.has('q')) this.targetCameraYaw += 1.5 * dt;
-    if (this.keysDown.has('e')) this.targetCameraYaw -= 1.5 * dt;
-    this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * Math.min(1, Math.max(0.25, dt * 10));
-    this.cameraDist += (this.targetCameraDist - this.cameraDist) * Math.min(1, dt * 10);
+    // Free W/A/S/D panning relative to camera yaw + RMB drag orbit (bare Q/E NEVER rotate camera so [Q] stays Supply!)
+    let rawRight = 0;
+    let rawFwd = 0;
+    if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) rawRight -= 1;
+    if (this.keysDown.has('d') || this.keysDown.has('arrowright')) rawRight += 1;
+    if (this.keysDown.has('w') || this.keysDown.has('arrowup')) rawFwd += 1;
+    if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) rawFwd -= 1;
+
+    if (rawRight !== 0 || rawFwd !== 0) {
+      const len = Math.hypot(rawRight, rawFwd);
+      rawRight /= len;
+      rawFwd /= len;
+      const cosY = Math.cos(this.cameraYaw);
+      const sinY = Math.sin(this.cameraYaw);
+      const panSpd = 14.0 * dt;
+      this.targetCamFocusX = Math.max(
+        2,
+        Math.min(COMBAT_COLS * COMBAT_TILE_SIZE_M - 2, this.targetCamFocusX + (rawRight * cosY - rawFwd * sinY) * panSpd)
+      );
+      this.targetCamFocusZ = Math.max(
+        1,
+        Math.min(COMBAT_ROWS * COMBAT_TILE_SIZE_M - 1, this.targetCamFocusZ + (-rawRight * sinY - rawFwd * cosY) * panSpd)
+      );
+    }
+
+    const lerpA = Math.min(1, Math.max(0.25, dt * 10));
+    this.camFocusX += (this.targetCamFocusX - this.camFocusX) * lerpA;
+    this.camFocusZ += (this.targetCamFocusZ - this.camFocusZ) * lerpA;
+    this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * lerpA;
+    this.cameraDist += (this.targetCameraDist - this.cameraDist) * lerpA;
 
     const pitchRad = (46 * Math.PI) / 180;
     const offY = Math.sin(pitchRad) * this.cameraDist;
@@ -1544,11 +1870,11 @@ export class CombatScene {
     this.shakeAmp *= Math.max(0, 1 - dt * 12);
 
     this.camera.position.set(
-      this.arenaCenterX + Math.sin(this.cameraYaw) * horiz + shakeX,
+      this.camFocusX + Math.sin(this.cameraYaw) * horiz + shakeX,
       offY,
-      this.arenaCenterZ + Math.cos(this.cameraYaw) * horiz + shakeZ
+      this.camFocusZ + Math.cos(this.cameraYaw) * horiz + shakeZ
     );
-    this.camera.lookAt(this.arenaCenterX, 0.8, this.arenaCenterZ);
+    this.camera.lookAt(this.camFocusX, 0.8, this.camFocusZ);
   }
 
   private projectUnitOverlay(rawDeltaMs: number): void {
@@ -1576,16 +1902,16 @@ export class CombatScene {
         continue;
       }
       const sx = Math.round((v.x * 0.5 + 0.5) * w);
-      const sy = Math.round((-v.y * 0.5 + 0.5) * h);
+      const sy = Math.max(118, Math.round((-v.y * 0.5 + 0.5) * h));
       placed.push({ barEl: vis.barEl, sx, sy });
     }
 
-    // Overlap nudge pass: push colliding horizontal labels apart vertically
+    // Overlap nudge pass: push colliding horizontal labels apart vertically while staying safely below top HUD
     placed.sort((a, b) => a.sy - b.sy);
     for (let i = 0; i < placed.length; i++) {
       for (let j = 0; j < i; j++) {
-        if (Math.abs(placed[i].sx - placed[j].sx) < 92 && Math.abs(placed[i].sy - placed[j].sy) < 18) {
-          placed[i].sy = placed[j].sy - 20;
+        if (Math.abs(placed[i].sx - placed[j].sx) < 92 && Math.abs(placed[i].sy - placed[j].sy) < 22) {
+          placed[i].sy = placed[j].sy - 22 >= 118 ? placed[j].sy - 22 : placed[j].sy + 22;
         }
       }
       placed[i].barEl.style.display = 'flex';

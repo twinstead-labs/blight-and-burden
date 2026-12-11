@@ -9,7 +9,7 @@ import {
 } from '../data/combatData.ts';
 import { getItemDef, ITEM_CATALOG } from '../data/items.ts';
 import { SPECIALISTS } from '../data/specialists.ts';
-import { preloadAllUiAssets, resolveCachedAssetSrc } from './assetCache.ts';
+import { preloadAllUiAssets, resolveCachedAssetSrc, hydrateCachedImages } from './assetCache.ts';
 
 export function skillSvg(key: SkillIconKey): string {
   switch (key) {
@@ -127,7 +127,7 @@ export class CombatHud {
     preloadAllUiAssets(this.contentEl);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!this.engine || !this.controller || this.engine.outcome !== 'active') return;
+      if (!this.engine || !this.controller || this.engine.outcome !== 'active' || this.controller.isAnimating()) return;
       if (e.key.toLowerCase() === 'q') {
         this.supplyMenuOpen = !this.supplyMenuOpen;
         this.render();
@@ -176,50 +176,58 @@ export class CombatHud {
     if (!engine || !ctrl) return;
 
     const slot = engine.getCurrentTurnSlot();
-    const isEnemyTurn = slot?.team === 'enemy';
+    const isAnim = ctrl.isAnimating();
+    const isEnemyTurn = slot?.team === 'enemy' || isAnim;
     const activeAlly =
       (engine.activeAllyId ? engine.getUnit(engine.activeAllyId) : null) ??
       engine.units.find((u) => u.team === 'ally' && !u.isTransport && u.hp > 0);
 
-    // 1. Top Encounter Banner
-    const bannerHtml = `
-      <div class="combat-top-banner bb-hud-strip">
-        <span class="cb-title">${engine.encounterTitle}</span>
-        <span class="cb-div"></span>
-        <span class="cb-round">Round ${engine.round}</span>
-        <span class="cb-div"></span>
-        <span class="cb-turn-pill bb-badge ${isEnemyTurn ? 'enemy' : 'ally'}">${isEnemyTurn ? 'Enemy Turn…' : 'Your Turn · Free-Pick'}</span>
-      </div>
-    `;
+    // Build ordered unacted allies (activeAlly first) so every ally slot in the top 1-row ribbon displays a real mini portrait
+    const unactedAllies = engine.units.filter(
+      (u) => u.team === 'ally' && !u.isTransport && u.hp > 0 && !u.actedThisRound
+    );
+    const orderedAllies = activeAlly && !activeAlly.actedThisRound
+      ? [activeAlly, ...unactedAllies.filter((a) => a.id !== activeAlly.id)]
+      : unactedAllies;
 
-    // 2. Bottom-Left Turn Order Strip
-    const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 7);
-    const turnHtml = `
-      <div class="combat-turn-strip bb-hud-strip">
-        <div class="cts-hdr">Turn Order</div>
-        <div class="cts-pills">
-          ${upcoming
-            .map((s, idx) => {
-              if (s.team === 'enemy') {
-                const eu = engine.getUnit(s.enemyId ?? '');
-                if (!eu || eu.hp <= 0) return '';
-                return `<span class="cts-pill enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}">${SVG_ENEMY_SKULL}<span>${shortTurnLabel(eu)}</span></span>`;
-              }
-              return `<span class="cts-pill ally${idx === 0 ? ' active' : ''}">Ally</span>`;
-            })
-            .join('')}
+    const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 12);
+    let allyTokenCursor = 0;
+    const ribbonTokensHtml = upcoming
+      .map((s, idx) => {
+        if (s.team === 'enemy') {
+          const eu = engine.getUnit(s.enemyId ?? '');
+          if (!eu || eu.hp <= 0) return '';
+          return `<span class="ctr-token enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}">${SVG_ENEMY_SKULL}<span>${shortTurnLabel(eu)}</span></span>`;
+        }
+        const au = orderedAllies[allyTokenCursor++];
+        if (!au) {
+          return `<span class="ctr-token ally${idx === 0 ? ' active' : ''}"><span>Ally</span></span>`;
+        }
+        const sp = au.specialistId ? SPECIALISTS[au.specialistId] : undefined;
+        const isCur = activeAlly?.id === au.id;
+        const portraitHtml = sp
+          ? `<img class="ctr-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${au.name}" />`
+          : '';
+        return `<button type="button" class="ctr-token ally${isCur ? ' selected' : ''}${idx === 0 ? ' active' : ''}" data-pick-ally="${au.id}" ${isEnemyTurn ? 'disabled' : ''} title="${au.name} · Lv.${au.level} (${au.hp}/${au.maxHp} HP) — Click to select">${portraitHtml}<span>${au.name.split(' ')[0]}</span></button>`;
+      })
+      .join('');
+
+    // 1. Unified Top Encounter + Single-Row 12-Token Turn Ribbon
+    const bannerHtml = `
+      <div class="combat-top-stack">
+        <div class="combat-top-banner bb-hud-strip">
+          <span class="cb-title">${engine.encounterTitle}</span>
+          <span class="cb-div"></span>
+          <span class="cb-round">Round ${engine.round}</span>
+          <span class="cb-div"></span>
+          <span class="cb-turn-pill bb-badge ${isEnemyTurn ? 'enemy' : 'ally'}">${isEnemyTurn ? 'Enemy Turn…' : 'Your Turn · Free-Pick'}</span>
         </div>
-        <div class="cts-crew-picks">
-          ${engine.units
-            .filter((u) => u.team === 'ally' && !u.isTransport && u.hp > 0)
-            .map((u) => {
-              const isCur = activeAlly?.id === u.id;
-              return `<button type="button" class="cts-pick-btn bb-btn${isCur ? ' selected' : ''}${u.actedThisRound ? ' spent' : ''}" data-pick-ally="${u.id}" ${u.actedThisRound || isEnemyTurn ? 'disabled' : ''}>${u.name.split(' ')[0]}</button>`;
-            })
-            .join('')}
+        <div class="combat-turn-ribbon bb-hud-strip" aria-label="Turn Order">
+          ${ribbonTokensHtml}
         </div>
       </div>
     `;
+    const turnHtml = '';
 
     // 3. Bottom-Center Active Crew Action Bar
     let actionBarHtml = '';
@@ -293,6 +301,9 @@ export class CombatHud {
         `
         : '';
 
+      const shownHp = Math.max(0, Math.round(ctrl.getDisplayedHp(activeAlly.id)));
+      const hpPct = Math.max(0, Math.min(100, Math.round((shownHp / Math.max(1, activeAlly.maxHp)) * 100)));
+
       actionBarHtml = `
         <div class="combat-bottom-bar bb-hud-strip">
           <div class="cbb-unit-card">
@@ -301,14 +312,18 @@ export class CombatHud {
               <div class="cbb-name-row">
                 <strong>${activeAlly.name}</strong>
                 <span class="cbb-lv">Lv.${activeAlly.level}</span>
+                <button type="button" class="cbb-tab-btn bb-btn" id="btn-combat-next-ally" ${unactedAllies.length <= 1 || isEnemyTurn ? 'disabled' : ''} title="Cycle Ready Specialist [Tab]">[Tab]</button>
               </div>
-              <div class="cbb-xp-track" title="XP ${activeAlly.xp}${xpReq > 0 ? '/' + xpReq : ' MAX'}"><div class="cbb-xp-fill" style="width:${xpPct}%"></div></div>
+              <div class="cbb-hp-row">
+                <div class="cbb-hp-track"><div class="cbb-hp-fill${hpPct <= 35 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
+                <span class="cbb-hp-num">${shownHp}/${activeAlly.maxHp}</span>
+              </div>
               <div class="cbb-nums">
-                <span class="hp">HP ${activeAlly.hp}/${activeAlly.maxHp}</span>
                 <span>ATK ${Math.round(engine.getEffectiveAtk(activeAlly))}</span>
                 <span>DEF ${Math.round(engine.getEffectiveDef(activeAlly))}</span>
                 <span>MV ${moveEff}</span>
               </div>
+              <div class="cbb-xp-track" title="XP ${activeAlly.xp}${xpReq > 0 ? '/' + xpReq : ' MAX'}"><div class="cbb-xp-fill" style="width:${xpPct}%"></div></div>
               ${activeAlly.exhausted ? '<div class="cbb-warn">Exhausted (-25% DMG, -1 MV)</div>' : ''}
             </div>
           </div>
@@ -318,16 +333,18 @@ export class CombatHud {
               <span class="cbb-vp-lbl">VALOR POINTS ${engine.valorPoints}/${engine.maxValorPoints}</span>
               <div class="cbb-vp-pips">${vpPips}</div>
             </div>
-            <div class="cbb-skills-row">${skillsHtml}</div>
+            <div class="cbb-skills-wrap">
+              <div class="cbb-skills-row">${skillsHtml}</div>
+              <div class="cbb-supply-wrap">
+                ${supplyPopover}
+                <button type="button" class="cbb-supply-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
+                  ${SVG_SUPPLY}<span>[Q] Supply</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           <div class="cbb-qm-col">
-            <div class="cbb-supply-wrap">
-              ${supplyPopover}
-              <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
-                ${SVG_SUPPLY}<span>[Q] Supply</span>
-              </button>
-            </div>
             <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
               ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
             </button>
@@ -469,8 +486,13 @@ export class CombatHud {
     }
 
     this.contentEl.innerHTML = `${bannerHtml}${turnHtml}${actionBarHtml}${resultHtml}`;
+    hydrateCachedImages(this.contentEl);
 
     // Wire events cleanly
+    this.contentEl.querySelector('#btn-combat-next-ally')?.addEventListener('click', () => {
+      this.selectedSkillIdx = null;
+      ctrl.cycleNextAlly();
+    });
     this.contentEl.querySelectorAll<HTMLButtonElement>('[data-pick-ally]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.pickAlly;

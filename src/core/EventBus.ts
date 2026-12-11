@@ -48,10 +48,13 @@ export interface ToastPayload {
 export interface CombatController {
   selectSkill: (idx: 0 | 1 | 2 | null) => void;
   selectAlly: (unitId: string) => void;
+  cycleNextAlly: () => void;
   triggerEndTurn: () => void;
   triggerDropBait: () => void;
   triggerUseSupply: (itemId: 'field_bandage' | 'blight_antidote' | 'waterskin', targetAllyId?: string) => void;
   finalizeResult: (recoveryAction?: 'respawn' | 'load') => void;
+  isAnimating: () => boolean;
+  getDisplayedHp: (unitId: string) => number;
 }
 
 export type CombatSfxKind =
