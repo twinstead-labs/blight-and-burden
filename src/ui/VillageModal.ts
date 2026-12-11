@@ -3,8 +3,11 @@ import {
   buyShopItem,
   FACILITY_CONFIGS,
   garrisonRest,
+  getLeadPartitionOffer,
   getShopItemPrice,
+  installLeadLinedPartition,
   isShopItemUnlocked,
+  LEAD_PARTITION_STANDARD_COST,
   SELL_PRICES,
   sellSalvageOrRelic,
   SHOP_CATALOG,
@@ -203,8 +206,18 @@ export class VillageModal {
         })
         .join('');
 
+      const lpOffer = getLeadPartitionOffer(this.state);
+      const lpTitle = lpOffer.installed
+        ? 'Installed ✓ · Cargo Bay (2×2)'
+        : lpOffer.schematicFound
+          ? 'Schematic Discount (-55%)'
+          : 'Requires Blacksmith Lv.1+ & Stables Lv.1+';
+      const lpCostLabel = lpOffer.installed
+        ? 'Installed ✓'
+        : `${lpOffer.silverCost}${silverUnit} + ${lpOffer.salvageCost}× Salvage`;
+
       contextualHtml = `
-        <div class="vm-section-title">Forge Outfitting</div>
+        <div class="vm-section-title">Forge Outfitting &amp; Blight Containment</div>
         <div class="vm-trade-row${!torchUnlocked ? ' locked' : ''}">
           <div class="vm-trade-item">
             ${this.itemImgHtml('torch')}
@@ -215,6 +228,18 @@ export class VillageModal {
           </div>
           <button type="button" class="bb-btn-primary vm-action-btn" data-buy="torch" ${!torchUnlocked || this.state.silver < torchPrice ? 'disabled' : ''}>
             ${torchUnlocked ? `Buy ${torchPrice}${silverUnit}` : 'Locked (Lv.1)'}
+          </button>
+        </div>
+        <div class="vm-trade-row${!lpOffer.prereqMet && !lpOffer.installed ? ' locked' : ''}${lpOffer.installed ? ' installed' : ''}" style="margin-top:6px;">
+          <div class="vm-trade-item">
+            ${this.itemImgHtml('blight_core')}
+            <div>
+              <div class="vm-ti-name">Lead-Lined Partition (2×2) <span class="vm-ti-owned">(${lpTitle})</span></div>
+              <div class="vm-ti-desc">Shielded Cargo Containment Bay — neutralizes 2×2 Blight Core radiation.${lpOffer.schematicFound && !lpOffer.installed ? ` <em>(${LEAD_PARTITION_STANDARD_COST.silver}${silverUnit}+${LEAD_PARTITION_STANDARD_COST.salvage} halved via Outpost Schematic!)</em>` : ''}</div>
+            </div>
+          </div>
+          <button type="button" class="${lpOffer.installed ? 'bb-btn' : 'bb-btn-primary'} vm-action-btn" id="btn-install-lead-bay" ${!lpOffer.canInstall ? 'disabled' : ''} title="${lpOffer.reason ?? 'Install 2×2 Containment Bay in Cargo'}">
+            ${lpOffer.installed ? 'Installed ✓' : `Forge ${lpCostLabel}`}
           </button>
         </div>
         <div class="vm-section-title">Salvage & Relic Buyer</div>
@@ -375,6 +400,17 @@ export class VillageModal {
       if (!id) return;
       const res = upgradeFacility(this.state, id);
       if (res.ok) {
+        EventBus.emit('toast:show', { text: res.message, tone: 'amber' });
+        this.render();
+      } else {
+        EventBus.emit('toast:show', { text: res.message, tone: 'blight' });
+      }
+    });
+
+    this.modalEl.querySelector('#btn-install-lead-bay')?.addEventListener('click', () => {
+      const res = installLeadLinedPartition(this.state);
+      if (res.ok) {
+        EventBus.emit('combat:sfx', 'vp_hold');
         EventBus.emit('toast:show', { text: res.message, tone: 'amber' });
         this.render();
       } else {

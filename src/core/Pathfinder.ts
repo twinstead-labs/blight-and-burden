@@ -55,6 +55,46 @@ const DIRS: ReadonlyArray<{ dx: number; dz: number; dist: number }> = [
   { dx: -1, dz: -1, dist: NAV_CELL_SIZE * Math.SQRT2 },
 ];
 
+export function findNearestNavigablePoint(
+  map: WorldMap,
+  worldX: number,
+  worldZ: number,
+  transport: TransportTier,
+  gatekeepers: GatekeeperFlags = { z1: false, z2: false },
+  maxRadiusCells = 3
+): WorldPoint | null {
+  const clampedX = Math.max(8, Math.min(WORLD_WIDTH - 8, worldX));
+  const clampedZ = Math.max(8, Math.min(WORLD_DEPTH - 8, worldZ));
+  const baseCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(clampedX / NAV_CELL_SIZE)));
+  const baseCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(clampedZ / NAV_CELL_SIZE)));
+
+  if (
+    map.isNavigableCell(baseCx, baseCz, transport, gatekeepers) &&
+    !map.isSolidAt(clampedX, clampedZ, 0.25, gatekeepers)
+  ) {
+    return { x: clampedX, z: clampedZ };
+  }
+
+  let best: WorldPoint | null = null;
+  let bestDistSq = Infinity;
+  for (let dz = -maxRadiusCells; dz <= maxRadiusCells; dz++) {
+    for (let dx = -maxRadiusCells; dx <= maxRadiusCells; dx++) {
+      const cx = baseCx + dx;
+      const cz = baseCz + dz;
+      if (!map.isNavigableCell(cx, cz, transport, gatekeepers)) continue;
+      const px = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+      const pz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
+      if (map.isSolidAt(px, pz, 0.25, gatekeepers)) continue;
+      const dSq = (px - clampedX) * (px - clampedX) + (pz - clampedZ) * (pz - clampedZ);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = { x: px, z: pz };
+      }
+    }
+  }
+  return best;
+}
+
 function findSegmentPath(
   map: WorldMap,
   start: WorldPoint,
@@ -101,11 +141,16 @@ function findSegmentPath(
 
   const startCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(start.x / NAV_CELL_SIZE)));
   const startCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(start.z / NAV_CELL_SIZE)));
-  const goalCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(effectiveGoal.x / NAV_CELL_SIZE)));
-  const goalCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(effectiveGoal.z / NAV_CELL_SIZE)));
+  let goalCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(effectiveGoal.x / NAV_CELL_SIZE)));
+  let goalCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(effectiveGoal.z / NAV_CELL_SIZE)));
 
   if (!map.isNavigableCell(goalCx, goalCz, transport, gatekeepers)) {
-    return fail(goalRate.reason ?? 'Blocked');
+    const snapped = findNearestNavigablePoint(map, effectiveGoal.x, effectiveGoal.z, transport, gatekeepers, 2);
+    if (!snapped) {
+      return fail(goalRate.reason ?? 'Blocked');
+    }
+    goalCx = Math.max(0, Math.min(NAV_COLS - 1, Math.floor(snapped.x / NAV_CELL_SIZE)));
+    goalCz = Math.max(0, Math.min(NAV_ROWS - 1, Math.floor(snapped.z / NAV_CELL_SIZE)));
   }
 
   const totalCells = NAV_COLS * NAV_ROWS;
@@ -304,12 +349,35 @@ export function findWorldPath(
   };
   let redirectedByGatekeeper: 'z1' | 'z2' | undefined;
 
-  if (!gatekeepers.z1 && start.z >= CHOKEPOINT_1_POS.z && effectiveGoal.z < CHOKEPOINT_1_POS.z) {
+  const rStartRaw = classifyRegion(map, start.x, start.z);
+  const rGoalRaw = classifyRegion(map, effectiveGoal.x, effectiveGoal.z);
+
+  if (!gatekeepers.z1 && rStartRaw < 2 && rGoalRaw >= 2) {
     effectiveGoal = { x: CHOKEPOINT_1_POS.x - 5, z: CHOKEPOINT_1_POS.z + 18 };
     redirectedByGatekeeper = 'z1';
-  } else if (!gatekeepers.z2 && start.z >= CHOKEPOINT_2_POS.z && effectiveGoal.z < CHOKEPOINT_2_POS.z) {
+  } else if (!gatekeepers.z1 && rStartRaw >= 2 && rGoalRaw < 2) {
+    return {
+      reachable: false,
+      blockedReason: 'Route blocked by undefeated Gatekeeper (Bridge of Thorns)',
+      waypoints: [],
+      totalDistanceM: 0,
+      estimatedStam: 0,
+      estimatedSust: 0,
+      estimatedWheelDelta: 0,
+    };
+  } else if (!gatekeepers.z2 && rStartRaw < 4 && rGoalRaw >= 4) {
     effectiveGoal = { x: CHOKEPOINT_2_POS.x + 5, z: CHOKEPOINT_2_POS.z + 18 };
     redirectedByGatekeeper = 'z2';
+  } else if (!gatekeepers.z2 && rStartRaw >= 4 && rGoalRaw < 4) {
+    return {
+      reachable: false,
+      blockedReason: 'Route blocked by undefeated Gatekeeper (Ash-Gate Crossing)',
+      waypoints: [],
+      totalDistanceM: 0,
+      estimatedStam: 0,
+      estimatedSust: 0,
+      estimatedWheelDelta: 0,
+    };
   }
 
   const rStart = classifyRegion(map, start.x, start.z);

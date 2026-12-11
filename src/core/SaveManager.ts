@@ -62,6 +62,9 @@ export interface SavePayloadV1 {
   villageLevels?: VillageLevels;
   unlockedTransportTier?: TransportTier;
   campBuff?: CampBuffState | null;
+  leadLinedPartitionInstalled?: boolean;
+  leadLiningSchematicFound?: boolean;
+  waterskinBuffDistRemainingM?: number;
 }
 
 export interface StorageLike {

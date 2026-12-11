@@ -1260,6 +1260,32 @@ body,
   cursor: pointer;
 }
 
+.inv-cell.lead-bay {
+  background: rgba(182, 138, 66, 0.14);
+}
+
+.inv-lead-bay-frame {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid #c99b49;
+  box-shadow: inset 0 0 12px rgba(212, 166, 86, 0.24);
+  box-sizing: border-box;
+  z-index: 1;
+}
+
+.inv-lead-bay-tag {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #f3c87b;
+  background: rgba(20, 16, 11, 0.85);
+  padding: 0 3px;
+  border: 1px solid rgba(201, 155, 73, 0.55);
+}
+
 .inv-cell.preview-ok {
   background: rgba(94, 184, 108, 0.34);
 }
@@ -1566,15 +1592,17 @@ body,
 .ctr-token {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex: 0 0 auto;
-  padding: 2px 6px;
+  height: 26px;
+  padding: 2px 7px;
   font-size: 9.5px;
   font-weight: 700;
   white-space: nowrap;
   border: 1px solid var(--border-iron);
   background: #1a2026;
   color: var(--text-parchment);
+  box-sizing: border-box;
 }
 
 button.ctr-token.ally {
@@ -1597,13 +1625,33 @@ button.ctr-token.ally:disabled {
   background: #2b2319;
 }
 
-.ctr-portrait {
-  width: 18px;
-  height: 18px;
+.ctr-portrait,
+.ctr-enemy-emblem {
+  width: 20px;
+  height: 20px;
   border-radius: 2px;
-  object-fit: cover;
   border: 1px solid var(--border-brass);
   flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.ctr-portrait {
+  object-fit: cover;
+}
+
+.ctr-enemy-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(66, 24, 24, 0.92);
+  border-color: #9e4b45;
+  color: #f4a49c;
+}
+
+.ctr-token.enemy.boss .ctr-enemy-emblem {
+  background: rgba(84, 42, 18, 0.95);
+  border-color: #d9822b;
+  color: #ffd088;
 }
 
 .ctr-token.enemy {
@@ -1622,17 +1670,19 @@ button.ctr-token.ally:disabled {
 }
 
 .cbb-tab-btn {
-  padding: 1px 5px;
+  padding: 2px 6px;
   font-size: 8.5px;
   font-weight: 700;
-  margin-left: auto;
+  margin-left: 6px;
+  flex-shrink: 0;
   cursor: pointer;
 }
 
 .cbb-hp-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  margin-top: 2px;
 }
 
 .cbb-hp-track {
@@ -1668,13 +1718,11 @@ button.ctr-token.ally:disabled {
 
 .cbb-supply-btn {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  height: 100%;
-  min-width: 68px;
-  padding: 5px 7px;
+  gap: 5px;
+  width: 100%;
+  padding: 5px 8px;
   font-size: 9.5px;
   font-weight: 700;
   cursor: pointer;
@@ -1713,10 +1761,10 @@ button.ctr-token.ally:disabled {
 .cbb-unit-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-right: 10px;
+  gap: 9px;
+  padding-right: 12px;
   border-right: 1px solid var(--border-iron);
-  min-width: 175px;
+  min-width: 198px;
 }
 
 .cbb-portrait {
@@ -1736,9 +1784,10 @@ button.ctr-token.ally:disabled {
 
 .cbb-name-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
+  margin-bottom: 1px;
   font-size: 11.5px;
   color: var(--text-parchment);
 }
@@ -1885,7 +1934,7 @@ button.ctr-token.ally:disabled {
   gap: 4px;
   padding-left: 10px;
   border-left: 1px solid var(--border-iron);
-  min-width: 118px;
+  min-width: 126px;
 }
 
 .cbb-supply-wrap {
@@ -3521,20 +3570,27 @@ button.ctr-token.ally:disabled {
 }
 
 .recruit-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
-  justify-content: flex-end;
   gap: 10px;
 }
 
-.recruit-footer .bb-btn.primary {
-  padding: 7px 14px;
+.recruit-footer .bb-btn,
+.recruit-footer .bb-btn-primary {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  font-size: 11px;
   font-weight: 700;
-  border-color: #b48a46;
-  background: linear-gradient(180deg, rgba(118, 86, 36, 0.85), rgba(74, 52, 20, 0.92));
-  color: #fff3da;
+  letter-spacing: 0.04em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
 }
 
+.recruit-footer .bb-btn-primary:disabled,
 .recruit-footer .bb-btn.primary:disabled {
   opacity: 0.45;
   cursor: not-allowed;

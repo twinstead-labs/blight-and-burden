@@ -17,6 +17,7 @@ export class InventoryDrawer {
   private readonly drawerEl: HTMLElement;
 
   private isOpen = false;
+  private inCombat = false;
   private dirty = false;
 
   private heldUid: string | null = null;
@@ -58,6 +59,7 @@ export class InventoryDrawer {
     const overflowSig = inv.overflow.map((o) => `${o.uid}:${o.itemId}:${o.qty}`).join('|');
     return [
       inv.transportTier,
+      inv.leadPartitionRect ? 'lp1' : 'lp0',
       summary.totalWeightKg.toFixed(2),
       summary.maxWeightKg,
       this.heldUid ?? '',
@@ -75,6 +77,7 @@ export class InventoryDrawer {
 
   public toggle(force?: boolean): void {
     const next = force !== undefined ? force : !this.isOpen;
+    if (this.inCombat && next) return;
     if (next === this.isOpen) return;
     this.isOpen = next;
     this.drawerEl.classList.toggle('hidden', !next);
@@ -185,6 +188,9 @@ export class InventoryDrawer {
 
     const res = this.state.inventory.useConsumable(uid, target);
     if (res.used) {
+      if (def.useEffect.refreshed) {
+        this.state.activateWaterskinBuff(140);
+      }
       if (this.heldUid === uid && !this.findHeldEntry()) {
         this.clearSelection();
       }
@@ -291,7 +297,11 @@ export class InventoryDrawer {
         if (this.isOpen) this.toggle(false);
       }),
       EventBus.on('combat:start', () => {
+        this.inCombat = true;
         if (this.isOpen) this.toggle(false);
+      }),
+      EventBus.on('combat:ended', () => {
+        this.inCombat = false;
       }),
       EventBus.on('inventory:changed', () => {
         if (this.isOpen) this.render();
@@ -428,10 +438,15 @@ export class InventoryDrawer {
           })()
         : null;
 
+    const lp = containerId === 'cargo' ? this.state.inventory.leadPartitionRect : null;
+
     const cells: string[] = [];
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         let cls = 'inv-cell';
+        if (lp && x >= lp.x && x < lp.x + lp.w && y >= lp.y && y < lp.y + lp.h) {
+          cls += ' lead-bay';
+        }
         if (
           previewSize &&
           x >= previewSize.x &&
@@ -441,9 +456,16 @@ export class InventoryDrawer {
         ) {
           cls += previewSize.ok ? ' preview-ok' : ' preview-bad';
         }
-        cells.push(`<div class="${cls}" data-cid="${containerId}" data-cx="${x}" data-cy="${y}"></div>`);
+        const cellTitle = lp && x >= lp.x && x < lp.x + lp.w && y >= lp.y && y < lp.y + lp.h
+          ? ' title="Lead-Lined Containment Bay — Neutralizes Blight Core radiation"'
+          : '';
+        cells.push(`<div class="${cls}" data-cid="${containerId}" data-cx="${x}" data-cy="${y}"${cellTitle}></div>`);
       }
     }
+
+    const leadBayOverlay = lp
+      ? `<div class="inv-lead-bay-frame" style="left:${lp.x * CELL_PX}px;top:${lp.y * CELL_PX}px;width:${lp.w * CELL_PX}px;height:${lp.h * CELL_PX}px;" title="Lead-Lined Containment Bay — Neutralizes Blight Core radiation"><span class="inv-lead-bay-tag">LEAD 2×2</span></div>`
+      : '';
 
     const itemsHtml = items
       .map((it) => {
@@ -476,6 +498,7 @@ export class InventoryDrawer {
     return `
       <div class="inv-grid" data-grid="${containerId}" style="width:${cols * CELL_PX}px;height:${rows * CELL_PX}px;grid-template-columns:repeat(${cols},${CELL_PX}px);grid-template-rows:repeat(${rows},${CELL_PX}px);">
         ${cells.join('')}
+        ${leadBayOverlay}
         ${itemsHtml}
       </div>
     `;

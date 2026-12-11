@@ -119,8 +119,8 @@ export interface AudioManagerDeps {
 
 const AMBIENCE_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
 const FOOTSTEP_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
-export const COMBAT_MUSIC_BUS_NOMINAL = 1.12; // +12% bolder battle music
-export const COMBAT_SFX_BUS_NOMINAL = 0.80; // -20% softer combat SFX blend
+export const COMBAT_MUSIC_BUS_NOMINAL = 1.29; // +15% bolder battle score (Gate 4.2A)
+export const COMBAT_SFX_BUS_NOMINAL = 0.68; // -15% softer combat SFX blend beneath music (Gate 4.2A)
 const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
   (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
 );

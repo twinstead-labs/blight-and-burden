@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   applyCrewXpToState,
@@ -6,9 +8,13 @@ import {
   SPECIALIST_COMBAT_KITS,
   XP_TO_NEXT_LEVEL,
 } from '../../data/combatData.ts';
+import { getItemDef } from '../../data/items.ts';
 import { AudioManager } from '../AudioManager.ts';
 import { CombatEngine } from '../CombatEngine.ts';
 import { GridInventory } from '../GridInventory.ts';
+import { findWorldPath } from '../Pathfinder.ts';
+import { getLeadPartitionOffer, installLeadLinedPartition } from '../VillageEconomy.ts';
+import { evaluateMapClick } from '../WorldMapTravel.ts';
 import { WorldProofState } from '../WorldProofState.ts';
 import { isQaHotkeyAllowed } from '../../scenes/DioramaScene.ts';
 import { mapClientPointToWorld } from '../../ui/WorldMapModal.ts';
@@ -944,11 +950,178 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     expect(br.wx).toBeCloseTo(800, 1);
     expect(br.wz).toBeCloseTo(1120, 1);
 
-    // 5. AudioManager combat bus levels (+12% music, -20% sfx)
+    // 5. AudioManager combat bus levels (+15% music, -15% sfx in Gate 4.2A)
     const am = new AudioManager(new WorldProofState());
     const snap = am.getBusStructureSnapshot();
-    expect(snap.combatMusicNominal).toBeCloseTo(1.12, 2);
-    expect(snap.combatSfxNominal).toBeCloseTo(0.80, 2);
+    expect(snap.combatMusicNominal).toBeCloseTo(1.29, 2);
+    expect(snap.combatSfxNominal).toBeCloseTo(0.68, 2);
     am.destroy();
+  });
+
+  it('Gate 4.2A: verifies 18 renamed medieval skills with preserved IDs, canonical 2x2 Blight Core, Lead-Lined Partition, Zone 3 Ash Scar burn, Lair relic loot & [M] Map routing', () => {
+    // 1. All 18 medieval skill display names & preserved internal IDs
+    expect(SPECIALIST_COMBAT_KITS.vanguard.skills.map((s) => [s.id, s.name])).toEqual([
+      ['torin_shield_strike', 'Shield Bash'],
+      ['torin_bulwark', 'Iron Bulwark'],
+      ['torin_ramming_cleave', 'Sundering Cleave'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.hunter.skills.map((s) => [s.id, s.name])).toEqual([
+      ['rowan_longbow_shot', 'Bodkin Shot'],
+      ['rowan_vital_snipe', 'Heartseeker'],
+      ['rowan_pinning_volley', 'Pinning Volley'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.scout.skills.map((s) => [s.id, s.name])).toEqual([
+      ['pip_quick_dirks', 'Twin Dirks'],
+      ['pip_expose_weakness', 'Mark Prey'],
+      ['pip_shadow_flank', 'Shadowstep'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.cook.skills.map((s) => [s.id, s.name])).toEqual([
+      ['bram_cleaver_sweep', 'Cleaver Hew'],
+      ['bram_pitch_oil_flare', 'Hearth Brew'],
+      ['bram_hearty_rally', 'Bonebreaker'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.herbalist.skills.map((s) => [s.id, s.name])).toEqual([
+      ['oona_blight_lancet', 'Bitterthorn'],
+      ['oona_field_triage', 'Field Poultice'],
+      ['oona_bitterleaf_mist', 'Purging Censer'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.tinker.skills.map((s) => [s.id, s.name])).toEqual([
+      ['tamsin_wrench_smash', "Sapper's Maul"],
+      ['tamsin_shrapnel_trap', 'Iron Snare'],
+      ['tamsin_breaching_charge', 'Powder Keg'],
+    ]);
+    expect(SPECIALIST_COMBAT_KITS.tinker.skills[1].summary.toLowerCase()).toContain('spiked snare');
+    expect(SPECIALIST_COMBAT_KITS.tinker.skills[1].summary.toLowerCase()).not.toContain('mine');
+
+    // 2. Canonical 2x2 Blight Core definition + icon on disk
+    const core = getItemDef('blight_core')!;
+    expect(core.w).toBe(2);
+    expect(core.h).toBe(2);
+    expect(core.weightKg).toBe(14);
+    expect(core.category).toBe('quest');
+    expect(core.contagious).toBe(true);
+    const coreIconDisk = path.resolve(process.cwd(), 'public', core.iconPath.replace(/^\.\//, ''));
+    expect(existsSync(coreIconDisk), `Missing icon ${coreIconDisk}`).toBe(true);
+
+    // 3. Lead-Lined Partition prerequisites, Outpost Schematic discount (55s+3 -> 25s+1), SaveManager backward compatibility
+    const vState = new WorldProofState();
+    vState.silver = 100;
+    vState.inventory.addItem('war_salvage', 5);
+    expect(getLeadPartitionOffer(vState).prereqMet).toBe(false);
+    expect(installLeadLinedPartition(vState).ok).toBe(false);
+
+    vState.villageLevels.blacksmith = 1;
+    vState.villageLevels.stables = 1;
+    vState.transport = 'mule';
+    vState.inventory.setTransportTier('mule');
+
+    const stdOffer = getLeadPartitionOffer(vState);
+    expect(stdOffer.prereqMet).toBe(true);
+    expect(stdOffer.silverCost).toBe(55);
+    expect(stdOffer.salvageCost).toBe(3);
+
+    // Scavenge existing Zone 2 POI Sunken Alchemy Outpost (450, 555) -> unlocks Lead-Lining Schematic
+    const outpostPoi = vState.map.pois.find((p) => p.id === 'poi_outpost')!;
+    expect(outpostPoi).toBeTruthy();
+    expect(vState.lootNearbyPoiOrSalvage(outpostPoi.x, outpostPoi.z)).toBe(true);
+    expect(vState.leadLiningSchematicFound).toBe(true);
+
+    const discOffer = getLeadPartitionOffer(vState);
+    expect(discOffer.schematicFound).toBe(true);
+    expect(discOffer.silverCost).toBe(25);
+    expect(discOffer.salvageCost).toBe(1);
+
+    const silverBeforeInstall = vState.silver;
+    const salvageBeforeInstall = vState.inventory.countItem('war_salvage');
+    const instRes = installLeadLinedPartition(vState);
+    expect(instRes.ok).toBe(true);
+    expect(vState.leadLinedPartitionInstalled).toBe(true);
+    expect(vState.silver).toBe(silverBeforeInstall - 25);
+    expect(vState.inventory.countItem('war_salvage')).toBe(salvageBeforeInstall - 1);
+    expect(vState.inventory.leadPartitionRect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+
+    // Preserved across transport switches and SaveManager round-trip
+    vState.cycleTransport(true);
+    expect(vState.inventory.leadPartitionRect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+    const saved = vState.buildSavePayload('');
+    expect(saved.leadLinedPartitionInstalled).toBe(true);
+    expect(saved.leadLiningSchematicFound).toBe(true);
+
+    const loaded = new WorldProofState();
+    loaded.applySavedState(saved);
+    expect(loaded.leadLinedPartitionInstalled).toBe(true);
+    expect(loaded.leadLiningSchematicFound).toBe(true);
+    expect(loaded.inventory.leadPartitionRect).toEqual({ x: 0, y: 0, w: 2, h: 2 });
+
+    // Legacy save without partition/schematic fields defaults safely to false
+    const legacy = new WorldProofState().buildSavePayload('');
+    delete legacy.leadLinedPartitionInstalled;
+    delete legacy.leadLiningSchematicFound;
+    loaded.applySavedState(legacy);
+    expect(loaded.leadLinedPartitionInstalled).toBe(false);
+    expect(loaded.leadLiningSchematicFound).toBe(false);
+    expect(loaded.inventory.leadPartitionRect).toBeNull();
+
+    // 4. Zone 3 Ash Scar +15% Sustenance burn (protected by Apothecary Lv.2 or Waterskin Refreshed)
+    const runZ3March = (apothecaryLv: number, useWaterskin: boolean) => {
+      const st = new WorldProofState();
+      st.villageLevels.apothecary = apothecaryLv;
+      if (useWaterskin) st.activateWaterskinBuff(140);
+      st.partyX = 260;
+      st.partyZ = 220;
+      st.advanceMovement(260, 140, false); // 80m march along Z3 road
+      return st.party[0].sustenance;
+    };
+    const unprotectedSust = runZ3March(0, false);
+    const apothecarySust = runZ3March(2, false);
+    const waterskinSust = runZ3March(0, true);
+    expect(unprotectedSust).toBeLessThan(apothecarySust);
+    expect(waterskinSust).toBe(apothecarySust);
+
+    // 5. Zone 2 & 3 Blight Lairs drop Broken Grand Relic (+80s)
+    const z2Lair = new CombatEngine({
+      zone: 2,
+      riskTier: 'lair',
+      lairId: 'lair_z2_1',
+      encounterTitle: 'Spore Den',
+      enemies: ['parasite'],
+      party: makeParty(4, 100),
+      valorPoints: 6,
+      transportTier: 'backpack',
+      wheelIntegrity: 100,
+      muleCalmness: 100,
+      rng: () => 0.99,
+    });
+    const lairEnemy = z2Lair.units.find((u) => u.team === 'enemy')!;
+    const lairTorin = z2Lair.units.find((u) => u.specialistId === 'vanguard')!;
+    lairTorin.col = lairEnemy.col - 1;
+    lairTorin.row = lairEnemy.row;
+    lairEnemy.hp = 2;
+    z2Lair.selectAlly(lairTorin.id);
+    z2Lair.executeSkill(lairTorin.id, 0, lairEnemy.col, lairEnemy.row);
+    expect(z2Lair.outcome).toBe('victory');
+    expect(z2Lair.lastResult?.lootItems.some((i) => i.itemId === 'broken_grand_relic')).toBe(true);
+
+    // 6. [M] World Map Zone 2 click-to-march & Gatekeeper-blocked feedback
+    const mapState = new WorldProofState();
+    mapState.gatekeepersDefeated = { z1: true, z2: false };
+    mapState.partyX = 485;
+    mapState.partyZ = 520;
+    const z2Click = evaluateMapClick(mapState, () => 1.0, 354, 428);
+    expect(z2Click.kind).toBe('waypoint');
+    if (z2Click.kind === 'waypoint') {
+      const z2Path = findWorldPath(
+        mapState.map,
+        { x: mapState.partyX, z: mapState.partyZ },
+        { x: z2Click.x, z: z2Click.z },
+        mapState.transport,
+        mapState.getPartyClasses(),
+        mapState.gatekeepersDefeated
+      );
+      expect(z2Path.reachable).toBe(true);
+      expect(z2Path.waypoints.length).toBeGreaterThan(0);
+    }
+    expect(evaluateMapClick(mapState, () => 0.0, 485, 520).kind).toBe('unexplored');
+    expect(evaluateMapClick(mapState, () => 1.0, 140, 356).kind).toBe('blocked_gatekeeper');
   });
 });

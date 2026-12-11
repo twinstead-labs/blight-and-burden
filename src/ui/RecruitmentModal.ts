@@ -239,7 +239,7 @@ export class RecruitmentModal {
 
       <div class="recruit-footer">
         <button type="button" class="bb-btn subtle" data-recruit-close="true">Leave for Now</button>
-        <button type="button" class="bb-btn primary" data-recruit-confirm="true" ${
+        <button type="button" class="bb-btn-primary primary" data-recruit-confirm="true" ${
           canRecruit && !alreadyRecruited ? '' : 'disabled'
         } title="${escapeHtml(missingReasons.join(' · ') || `Recruit ${def.name}`)}">
           Recruit ${escapeHtml(def.name)} · Lv.${joinLevel}

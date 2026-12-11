@@ -61,6 +61,82 @@ export const SELL_PRICES: Record<'war_salvage' | 'broken_relic' | 'broken_grand_
   broken_grand_relic: 80,
 };
 
+export const LEAD_PARTITION_STANDARD_COST = { silver: 55, salvage: 3 } as const;
+export const LEAD_PARTITION_SCHEMATIC_COST = { silver: 25, salvage: 1 } as const;
+
+export interface LeadPartitionOffer {
+  installed: boolean;
+  prereqMet: boolean;
+  schematicFound: boolean;
+  silverCost: number;
+  salvageCost: number;
+  canInstall: boolean;
+  reason?: string;
+}
+
+export function getLeadPartitionOffer(state: WorldProofState): LeadPartitionOffer {
+  const installed = state.leadLinedPartitionInstalled;
+  const prereqMet = state.villageLevels.blacksmith >= 1 && state.villageLevels.stables >= 1;
+  const schematicFound = state.leadLiningSchematicFound;
+  const cost = schematicFound ? LEAD_PARTITION_SCHEMATIC_COST : LEAD_PARTITION_STANDARD_COST;
+  const salvageCount = state.inventory.countItem('war_salvage');
+
+  let reason: string | undefined;
+  if (installed) reason = 'Installed in Cargo Bay (2×2)';
+  else if (!prereqMet) reason = 'Requires Blacksmith Lv.1+ & Stables Lv.1+ (Pack Mule or Cart)';
+  else if (state.silver < cost.silver) reason = `Need ${cost.silver}s Silver`;
+  else if (salvageCount < cost.salvage) reason = `Need ${cost.salvage}× War Salvage`;
+
+  return {
+    installed,
+    prereqMet,
+    schematicFound,
+    silverCost: cost.silver,
+    salvageCost: cost.salvage,
+    canInstall: !installed && prereqMet && state.silver >= cost.silver && salvageCount >= cost.salvage,
+    reason,
+  };
+}
+
+export function installLeadLinedPartition(state: WorldProofState): VillageTxResult {
+  const offer = getLeadPartitionOffer(state);
+  if (offer.installed) {
+    return { ok: false, reason: 'max_level', message: 'Lead-Lined Partition (2×2) is already installed in Cargo.' };
+  }
+  if (!offer.prereqMet) {
+    return { ok: false, reason: 'locked', message: offer.reason ?? 'Requires Blacksmith Lv.1+ & Stables Lv.1+.' };
+  }
+  if (state.silver < offer.silverCost) {
+    return {
+      ok: false,
+      reason: 'insufficient_silver',
+      message: `Need ${offer.silverCost}s Silver to forge Lead-Lined Partition.`,
+    };
+  }
+  if (state.inventory.countItem('war_salvage') < offer.salvageCost) {
+    return {
+      ok: false,
+      reason: 'insufficient_salvage',
+      message: `Need ${offer.salvageCost}× War Salvage to forge Lead-Lined Partition.`,
+    };
+  }
+
+  state.silver -= offer.silverCost;
+  for (let i = 0; i < offer.salvageCost; i++) {
+    state.inventory.consumeOneItem('war_salvage');
+  }
+  state.leadLinedPartitionInstalled = true;
+  state.inventory.leadPartitionRect = { x: 0, y: 0, w: 2, h: 2 };
+  state.syncInventoryChanges();
+  EventBus.emit('save:request', 'Lead-Lined Partition Installed');
+
+  return {
+    ok: true,
+    price: offer.silverCost,
+    message: 'Lead-Lined Partition (2×2) installed in Caravan Cargo! Neutralizes Blight Core radiation.',
+  };
+}
+
 export const FACILITY_CONFIGS: Record<VillageFacilityId, FacilityConfig> = {
   blacksmith: {
     id: 'blacksmith',

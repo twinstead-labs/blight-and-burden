@@ -162,6 +162,9 @@ export class WorldProofState {
   public unlockedTransportTier: TransportTier = 'backpack';
   public campBuff: CampBuffState | null = null;
   public pendingCampRecovery: PendingCampRecovery | null = null;
+  public leadLinedPartitionInstalled = false;
+  public leadLiningSchematicFound = false;
+  public waterskinBuffDistRemainingM = 0;
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
@@ -221,8 +224,15 @@ export class WorldProofState {
 
   public syncInventoryChanges(): void {
     this.provisions = this.inventory.countItem('provisions');
+    if (this.leadLinedPartitionInstalled && !this.inventory.leadPartitionRect) {
+      this.inventory.leadPartitionRect = { x: 0, y: 0, w: 2, h: 2 };
+    }
     EventBus.emit('inventory:changed', undefined);
     EventBus.emit('state:changed', undefined);
+  }
+
+  public activateWaterskinBuff(meters = 140): void {
+    this.waterskinBuffDistRemainingM = Math.max(this.waterskinBuffDistRemainingM, meters);
   }
 
   public refillValorPointsIfLow(): boolean {
@@ -412,7 +422,13 @@ export class WorldProofState {
       const rate = computeTerrainRates(terrain, this.transport, this.getPartyClasses());
       const stamSprintFactor = (isSprinting ? SPRINT_STAM_MULT : 1.0) * (this.isOverencumbered() ? 1.25 : 1.0);
       const baseStamDelta = ((rate.stamPer20M * stamSprintFactor) * dist) / COST_UNIT_M;
-      this.sustDebt += (rate.sustPer20M * dist) / COST_UNIT_M;
+      const inAshScar = zoneForWorldZ(newZ) === 3;
+      const ashHeatMult =
+        inAshScar && this.villageLevels.apothecary < 2 && this.waterskinBuffDistRemainingM <= 0 ? 1.15 : 1.0;
+      this.sustDebt += ((rate.sustPer20M * ashHeatMult) * dist) / COST_UNIT_M;
+      if (this.waterskinBuffDistRemainingM > 0) {
+        this.waterskinBuffDistRemainingM = Math.max(0, this.waterskinBuffDistRemainingM - dist);
+      }
       if (rate.wheelPer20M < 0) {
         this.wheelDebt += (Math.abs(rate.wheelPer20M) * dist) / COST_UNIT_M;
       }
@@ -591,7 +607,11 @@ export class WorldProofState {
           totalOverflow += this.inventory.addItem('wild_herbs', 2).overflowed;
           totalOverflow += this.inventory.addItem('blight_antidote', 1).overflowed;
           totalOverflow += this.inventory.addItem('field_bandage', 1).overflowed;
-          lootDesc = '+16s, 2× Bitterleaf, Antidote, Bandage';
+          const gotSchematic = !this.leadLiningSchematicFound;
+          this.leadLiningSchematicFound = true;
+          lootDesc = gotSchematic
+            ? '+16s, 2× Bitterleaf, Antidote, Bandage, Lead-Lining Schematic (Halves Partition Cost!)'
+            : '+16s, 2× Bitterleaf, Antidote, Bandage';
         } else {
           this.silver += 20;
           totalOverflow += this.inventory.addItem('war_salvage', 2).overflowed;
@@ -726,6 +746,9 @@ export class WorldProofState {
       villageLevels: { ...this.villageLevels },
       unlockedTransportTier: this.unlockedTransportTier,
       campBuff: this.campBuff ? { ...this.campBuff } : null,
+      leadLinedPartitionInstalled: this.leadLinedPartitionInstalled,
+      leadLiningSchematicFound: this.leadLiningSchematicFound,
+      waterskinBuffDistRemainingM: this.waterskinBuffDistRemainingM,
     };
   }
 
@@ -744,6 +767,9 @@ export class WorldProofState {
       save.unlockedTransportTier ?? getUnlockedTransportFromStables(this.villageLevels.stables);
     this.campBuff = save.campBuff?.wellFed ? { wellFed: true } : null;
     this.pendingCampRecovery = null;
+    this.leadLinedPartitionInstalled = Boolean(save.leadLinedPartitionInstalled);
+    this.leadLiningSchematicFound = Boolean(save.leadLiningSchematicFound);
+    this.waterskinBuffDistRemainingM = Math.max(0, Number(save.waterskinBuffDistRemainingM ?? 0) || 0);
     this.transport = save.transportTier ?? 'backpack';
     this.wheelIntegrity = save.wheelIntegrity ?? 100;
     this.muleCalmness = save.muleCalmness ?? 100;
@@ -791,6 +817,7 @@ export class WorldProofState {
     }
 
     this.inventory.deserialize(save.inventory);
+    this.inventory.leadPartitionRect = this.leadLinedPartitionInstalled ? { x: 0, y: 0, w: 2, h: 2 } : null;
     this.inventory.syncCrewContainers(this.party.map((m) => m.id));
     this.provisions = this.inventory.getProvisionCount();
 

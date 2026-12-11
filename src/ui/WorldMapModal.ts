@@ -64,6 +64,11 @@ export class WorldMapModal {
 
   private sketchCanvas: HTMLCanvasElement | null = null;
   private staticCanvas: HTMLCanvasElement | null = null;
+  private prebakeSketchImg: ImageData | null = null;
+  private prebakeColorImg: ImageData | null = null;
+  private prebakeRowCursor = 0;
+  private prebakeFinalized = false;
+  private prebakeTimerId: number | undefined;
   private fogCanvas: HTMLCanvasElement | null = null;
   private revealBufferCanvas: HTMLCanvasElement | null = null;
   private displayCanvas: HTMLCanvasElement | null = null;
@@ -95,6 +100,7 @@ export class WorldMapModal {
     this.root.appendChild(this.backdropEl);
 
     this.bindEvents();
+    this.scheduleBackgroundPrebake();
   }
 
   public getIsOpen(): boolean {
@@ -172,28 +178,35 @@ export class WorldMapModal {
     );
   }
 
-  private ensureParchmentAndColorCanvases(): { sketch: HTMLCanvasElement; color: HTMLCanvasElement } {
-    if (this.sketchCanvas && this.staticCanvas) {
-      return { sketch: this.sketchCanvas, color: this.staticCanvas };
-    }
-
+  private initPrebakeBuffers(): void {
+    if (this.sketchCanvas && this.staticCanvas && this.prebakeSketchImg && this.prebakeColorImg) return;
     const sketch = document.createElement('canvas');
     sketch.width = MAP_W;
     sketch.height = MAP_H;
     const sCtx = sketch.getContext('2d')!;
     const sImg = sCtx.createImageData(MAP_W, MAP_H);
-    const sData = sImg.data;
 
     const color = document.createElement('canvas');
     color.width = MAP_W;
     color.height = MAP_H;
     const cCtx = color.getContext('2d')!;
     const cImg = cCtx.createImageData(MAP_W, MAP_H);
-    const cData = cImg.data;
 
+    this.sketchCanvas = sketch;
+    this.staticCanvas = color;
+    this.prebakeSketchImg = sImg;
+    this.prebakeColorImg = cImg;
+    this.prebakeRowCursor = 0;
+    this.prebakeFinalized = false;
+  }
+
+  private renderPrebakeRows(startRow: number, endRow: number): void {
+    if (!this.prebakeSketchImg || !this.prebakeColorImg) return;
+    const sData = this.prebakeSketchImg.data;
+    const cData = this.prebakeColorImg.data;
     const map = this.state.map;
 
-    for (let py = 0; py < MAP_H; py++) {
+    for (let py = startRow; py < endRow; py++) {
       const wz = (py + 0.5) * 2;
       const vNorm = py / MAP_H;
       for (let px = 0; px < MAP_W; px++) {
@@ -209,38 +222,50 @@ export class WorldMapModal {
         const hSouth = py + 1 < MAP_H ? map.getHeight(wx, wz + 2) : h;
         const n = map.getNormal(wx, wz);
 
-        // Deterministic subtle parchment grain & aged radial vignette (#262119 -> #181410)
+        // Warm high-contrast aged vellum parchment (#3c3123 center -> #261e15 edges)
         const grain = (((Math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1) + 1) % 1;
-        const rad = Math.min(1, Math.hypot(uNorm - 0.5, vNorm - 0.5) * 1.35);
-        const vig = 1 - rad * 0.32;
-        let sr = (38 + grain * 8) * vig;
-        let sg = (33 + grain * 7) * vig;
-        let sb = (25 + grain * 5) * vig;
+        const rad = Math.min(1, Math.hypot(uNorm - 0.5, vNorm - 0.5) * 1.28);
+        const rBase = 60 * (1 - rad) + 38 * rad + grain * 9;
+        const gBase = 49 * (1 - rad) + 30 * rad + grain * 7;
+        const bBase = 35 * (1 - rad) + 21 * rad + grain * 5;
+        let sr = rBase;
+        let sg = gBase;
+        let sb = bBase;
 
-        // Topographic elevation contour rings (every 3.5m)
+        // Elevation contour lines (every 3.5m) + sepia mountain ridge ink hatching
         const band = Math.floor(h / 3.5);
         const isContour = Math.floor(hEast / 3.5) !== band || Math.floor(hSouth / 3.5) !== band;
         if (isContour && h > 1.2) {
-          sr += 14;
-          sg += 11;
-          sb += 6;
+          sr -= 10;
+          sg -= 9;
+          sb -= 7;
         }
-        // Misty sepia ink silhouettes for ridges & major rivers in unexplored sketch
         if (ridge || h > 9.5) {
-          const rt = ridge ? 0.35 : Math.min(0.28, (h - 9.5) / 24);
-          sr = sr * (1 - rt) + 64 * rt;
-          sg = sg * (1 - rt) + 54 * rt;
-          sb = sb * (1 - rt) + 42 * rt;
+          const hatch = (px + py) % 4 === 0 || (px * 2 - py + 800) % 7 === 0;
+          const rt = ridge ? 0.42 : Math.min(0.32, (h - 9.5) / 22);
+          if (hatch) {
+            sr = sr * (1 - rt) + 24 * rt;
+            sg = sg * (1 - rt) + 18 * rt;
+            sb = sb * (1 - rt) + 13 * rt;
+          } else {
+            sr = sr * (1 - rt) + 84 * rt;
+            sg = sg * (1 - rt) + 68 * rt;
+            sb = sb * (1 - rt) + 49 * rt;
+          }
         }
         if (rInfo.inRiver) {
-          sr = sr * 0.65 + 48 * 0.35;
-          sg = sg * 0.65 + 56 * 0.35;
-          sb = sb * 0.65 + 62 * 0.35;
+          sr = sr * 0.52 + 46 * 0.48;
+          sg = sg * 0.52 + 64 * 0.48;
+          sb = sb * 0.52 + 72 * 0.48;
+        } else if (rInfo.bankDist < 2.2) {
+          sr -= 9;
+          sg -= 8;
+          sb -= 6;
         }
         if (road > 0.35) {
-          sr += 9;
-          sg += 7;
-          sb += 4;
+          sr += 14;
+          sg += 10;
+          sb += 5;
         }
 
         const idx = (py * MAP_W + px) * 4;
@@ -249,58 +274,65 @@ export class WorldMapModal {
         sData[idx + 2] = Math.max(0, Math.min(255, Math.round(sb)));
         sData[idx + 3] = 255;
 
-        // Vibrant revealed cartographic terrain colors
-        let cr = 114 * bw.z1 + 78 * bw.z2 + 78 * bw.z3;
-        let cg = 128 * bw.z1 + 104 * bw.z2 + 73 * bw.z3;
-        let cb = 79 * bw.z1 + 92 * bw.z2 + 83 * bw.z3;
+        // Warm, high-contrast sepia-tinted revealed cartography
+        let cr = 122 * bw.z1 + 88 * bw.z2 + 90 * bw.z3;
+        let cg = 126 * bw.z1 + 104 * bw.z2 + 80 * bw.z3;
+        let cb = 78 * bw.z1 + 88 * bw.z2 + 80 * bw.z3;
 
         if (bw.mud > 0.25) {
           const mt = Math.min(1, bw.mud) * 0.52;
-          cr = cr * (1 - mt) + 74 * mt;
-          cg = cg * (1 - mt) + 65 * mt;
+          cr = cr * (1 - mt) + 82 * mt;
+          cg = cg * (1 - mt) + 70 * mt;
           cb = cb * (1 - mt) + 52 * mt;
         }
         if (bw.spore > 0.25) {
           const st = Math.min(1, bw.spore) * 0.45;
-          cr = cr * (1 - st) + 76 * st;
-          cg = cg * (1 - st) + 68 * st;
-          cb = cb * (1 - st) + 92 * st;
+          cr = cr * (1 - st) + 84 * st;
+          cg = cg * (1 - st) + 72 * st;
+          cb = cb * (1 - st) + 96 * st;
         }
 
         const shade = Math.max(-0.22, Math.min(0.24, (-n.x * 0.65 - n.z * 0.55) * 0.55));
-        cr += shade * 64 + grain * 5;
-        cg += shade * 58 + grain * 4;
-        cb += shade * 50 + grain * 3;
+        cr += shade * 62 + grain * 6;
+        cg += shade * 55 + grain * 5;
+        cb += shade * 45 + grain * 3;
         if (isContour && h > 1.2) {
-          cr -= 16;
-          cg -= 14;
-          cb -= 12;
+          cr -= 20;
+          cg -= 17;
+          cb -= 13;
         }
 
         if (ridge || h > 9.5) {
-          const rt = ridge ? 0.66 : Math.min(0.62, (h - 9.5) / 14);
-          cr = cr * (1 - rt) + 50 * rt;
-          cg = cg * (1 - rt) + 46 * rt;
-          cb = cb * (1 - rt) + 44 * rt;
+          const hatch = (px + py) % 4 === 0 || (px * 2 - py + 800) % 7 === 0;
+          const rt = ridge ? 0.68 : Math.min(0.62, (h - 9.5) / 14);
+          if (hatch) {
+            cr = cr * (1 - rt) + 28 * rt;
+            cg = cg * (1 - rt) + 22 * rt;
+            cb = cb * (1 - rt) + 17 * rt;
+          } else {
+            cr = cr * (1 - rt) + 72 * rt;
+            cg = cg * (1 - rt) + 58 * rt;
+            cb = cb * (1 - rt) + 46 * rt;
+          }
         }
 
         if (road > 0.22 || wsDirt > 0.25) {
           const p = Math.min(1, Math.max(road, wsDirt));
-          cr = cr * (1 - p * 0.75) + 188 * (p * 0.75);
-          cg = cg * (1 - p * 0.75) + 158 * (p * 0.75);
-          cb = cb * (1 - p * 0.75) + 109 * (p * 0.75);
+          cr = cr * (1 - p * 0.78) + 198 * (p * 0.78);
+          cg = cg * (1 - p * 0.78) + 162 * (p * 0.78);
+          cb = cb * (1 - p * 0.78) + 106 * (p * 0.78);
         }
 
         if (rInfo.inRiver) {
-          const dt = 0.8 + rInfo.depthFactor * 0.16;
-          cr = cr * (1 - dt) + 34 * dt;
-          cg = cg * (1 - dt) + 79 * dt;
-          cb = cb * (1 - dt) + 108 * dt;
-        } else if (rInfo.bankDist < 2.2) {
-          const bt = (1 - rInfo.bankDist / 2.2) * 0.35;
-          cr = cr * (1 - bt) + 62 * bt;
-          cg = cg * (1 - bt) + 84 * bt;
-          cb = cb * (1 - bt) + 78 * bt;
+          const dt = 0.84 + rInfo.depthFactor * 0.14;
+          cr = cr * (1 - dt) + 38 * dt;
+          cg = cg * (1 - dt) + 84 * dt;
+          cb = cb * (1 - dt) + 110 * dt;
+        } else if (rInfo.bankDist < 2.4) {
+          const bt = (1 - rInfo.bankDist / 2.4) * 0.42;
+          cr = cr * (1 - bt) + 44 * bt;
+          cg = cg * (1 - bt) + 64 * bt;
+          cb = cb * (1 - bt) + 62 * bt;
         }
 
         cData[idx] = Math.max(0, Math.min(255, Math.round(cr)));
@@ -309,25 +341,25 @@ export class WorldMapModal {
         cData[idx + 3] = 255;
       }
     }
-    sCtx.putImageData(sImg, 0, 0);
-    cCtx.putImageData(cImg, 0, 0);
+  }
 
-    // Subtle zone contour borders & brass border ticks on BOTH layers
+  private finalizePrebakedCanvases(): void {
+    if (this.prebakeFinalized || !this.sketchCanvas || !this.staticCanvas || !this.prebakeSketchImg || !this.prebakeColorImg) {
+      return;
+    }
+    this.prebakeFinalized = true;
+    const sketch = this.sketchCanvas;
+    const color = this.staticCanvas;
+    const sCtx = sketch.getContext('2d')!;
+    const cCtx = color.getContext('2d')!;
+    sCtx.putImageData(this.prebakeSketchImg, 0, 0);
+    cCtx.putImageData(this.prebakeColorImg, 0, 0);
+    const map = this.state.map;
+
+    // Fine brass latitude/longitude border frame & ticks on BOTH layers (no rigid dashed zone bars!)
     for (const ctx of [sCtx, cCtx]) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(206, 174, 118, 0.26)';
-      ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1;
-      for (const zLine of [ZONE_1_MIN_Z, ZONE_2_MIN_Z]) {
-        const py = zLine / 2;
-        ctx.beginPath();
-        ctx.moveTo(0, py);
-        ctx.lineTo(MAP_W, py);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      // Fine brass latitude/longitude border ticks
-      ctx.strokeStyle = 'rgba(182, 149, 96, 0.42)';
+      ctx.strokeStyle = 'rgba(198, 162, 102, 0.48)';
       ctx.lineWidth = 1;
       ctx.strokeRect(3.5, 3.5, MAP_W - 7, MAP_H - 7);
       for (let x = 20; x < MAP_W; x += 20) {
@@ -349,7 +381,7 @@ export class WorldMapModal {
       ctx.restore();
     }
 
-    // Bridges & Ashenford walls on color canvas
+    // Bridges & Ashenford keep walls on color canvas
     for (const br of map.bridges) {
       cCtx.save();
       cCtx.translate(br.x / 2, br.z / 2);
@@ -376,29 +408,68 @@ export class WorldMapModal {
       cCtx.restore();
     }
 
-    cCtx.strokeStyle = '#d7be92';
-    cCtx.lineWidth = 1.6;
+    // Weathered sepia & warm brass perimeter bastions around Ashenford
+    cCtx.save();
+    cCtx.fillStyle = 'rgba(84, 64, 42, 0.55)';
+    cCtx.strokeStyle = '#c9a466';
+    cCtx.lineWidth = 1.5;
+    cCtx.fillRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
     cCtx.strokeRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
+    cCtx.restore();
 
-    // Serif zone calligraphy labels & Valenhold label on BOTH sketch & color canvases
+    // Organic cartographic region calligraphy (replaces rigid horizontal zone divider bars)
     for (const [ctx, alpha] of [
-      [sCtx, 0.42],
-      [cCtx, 0.72],
+      [sCtx, 0.52],
+      [cCtx, 0.82],
     ] as const) {
       ctx.save();
-      ctx.fillStyle = `rgba(229, 209, 173, ${alpha})`;
-      ctx.font = '600 9px Georgia, serif';
-      ctx.fillText('← Valenhold (Cut Off)', 18, CAPITAL_BARRICADE_POS.z / 2 + 12);
-      ctx.font = '700 9.5px Georgia, serif';
-      ctx.fillText('ZONE III · ASH SCAR', 12, 22);
-      ctx.fillText('ZONE II · SPORE MIRE', 12, ZONE_2_MIN_Z / 2 + 16);
-      ctx.fillText('ZONE I · MOSSY FRINGE', 12, ZONE_1_MIN_Z / 2 + 16);
+      ctx.fillStyle = `rgba(232, 206, 158, ${alpha})`;
+      ctx.shadowColor = 'rgba(18, 12, 7, 0.72)';
+      ctx.shadowBlur = 3;
+      ctx.font = 'italic 700 10.5px Georgia, serif';
+      ctx.fillText('← Valenhold', 16, CAPITAL_BARRICADE_POS.z / 2 + 14);
+      ctx.font = 'italic 700 11px Georgia, serif';
+      ctx.fillText('ASH SCAR', 16, 26);
+      ctx.fillText('SPORE MIRE', 16, ZONE_2_MIN_Z / 2 + 24);
+      ctx.fillText('MOSSY FRINGE', 16, ZONE_1_MIN_Z / 2 + 24);
       ctx.restore();
     }
+  }
 
-    this.sketchCanvas = sketch;
-    this.staticCanvas = color;
-    return { sketch, color };
+  private scheduleBackgroundPrebake(): void {
+    if (typeof window === 'undefined') return;
+    this.prebakeTimerId = window.setTimeout(() => {
+      this.initPrebakeBuffers();
+      const stepSlice = () => {
+        if (this.prebakeFinalized) return;
+        const nextRow = Math.min(MAP_H, this.prebakeRowCursor + 28);
+        this.renderPrebakeRows(this.prebakeRowCursor, nextRow);
+        this.prebakeRowCursor = nextRow;
+        if (this.prebakeRowCursor >= MAP_H) {
+          this.finalizePrebakedCanvases();
+          this.prebakeTimerId = undefined;
+        } else {
+          this.prebakeTimerId = window.setTimeout(stepSlice, 10);
+        }
+      };
+      stepSlice();
+    }, 320);
+  }
+
+  private ensureParchmentAndColorCanvases(): { sketch: HTMLCanvasElement; color: HTMLCanvasElement } {
+    this.initPrebakeBuffers();
+    if (!this.prebakeFinalized) {
+      if (this.prebakeTimerId !== undefined && typeof window !== 'undefined') {
+        window.clearTimeout(this.prebakeTimerId);
+        this.prebakeTimerId = undefined;
+      }
+      if (this.prebakeRowCursor < MAP_H) {
+        this.renderPrebakeRows(this.prebakeRowCursor, MAP_H);
+        this.prebakeRowCursor = MAP_H;
+      }
+      this.finalizePrebakedCanvases();
+    }
+    return { sketch: this.sketchCanvas!, color: this.staticCanvas! };
   }
 
   private drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
@@ -511,7 +582,9 @@ export class WorldMapModal {
     rCtx.globalCompositeOperation = 'source-over';
     rCtx.drawImage(color, 0, 0);
     rCtx.globalCompositeOperation = 'destination-in';
+    rCtx.filter = 'blur(4.5px)';
     rCtx.drawImage(this.fogCanvas, 0, 0);
+    rCtx.filter = 'none';
     rCtx.globalCompositeOperation = 'source-over';
     ctx.drawImage(this.revealBufferCanvas, 0, 0);
 
@@ -551,12 +624,29 @@ export class WorldMapModal {
       const isSelected = this.selectedHavenId === h.id;
       ctx.save();
       ctx.translate(mx, my);
-      ctx.fillStyle = h.id === 'ashenford' ? '#e8b35a' : '#e88f3c';
-      ctx.strokeStyle = isSelected ? '#ffffff' : '#1b150e';
-      ctx.lineWidth = isSelected ? 2.2 : 1.5;
+      ctx.fillStyle = h.id === 'ashenford' ? '#c99b52' : '#d89b4e';
+      ctx.strokeStyle = isSelected ? '#fff2d2' : '#24180d';
+      ctx.lineWidth = isSelected ? 2.0 : 1.4;
       if (h.id === 'ashenford') {
-        ctx.fillRect(-5.5, -5.5, 11, 11);
-        ctx.strokeRect(-5.5, -5.5, 11, 11);
+        // Weathered sepia & warm brass crenellated keep silhouette
+        ctx.beginPath();
+        ctx.moveTo(-6, 5);
+        ctx.lineTo(-6, -4);
+        ctx.lineTo(-3.5, -4);
+        ctx.lineTo(-3.5, -2);
+        ctx.lineTo(-1.5, -2);
+        ctx.lineTo(-1.5, -5.5);
+        ctx.lineTo(1.5, -5.5);
+        ctx.lineTo(1.5, -2);
+        ctx.lineTo(3.5, -2);
+        ctx.lineTo(3.5, -4);
+        ctx.lineTo(6, -4);
+        ctx.lineTo(6, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#24180d';
+        ctx.fillRect(-1.5, 1, 3, 4);
       } else {
         ctx.beginPath();
         ctx.moveTo(0, -6);
@@ -953,7 +1043,7 @@ export class WorldMapModal {
       canvas.addEventListener('click', (ev) => {
         const { wx, wz } = toWorldCoords(ev);
         const evalRes = evaluateMapClick(this.state, (x, z) => this.scene.getFogExplored(x, z), wx, wz);
-        if (evalRes.kind === 'unexplored' || evalRes.kind === 'impassable') {
+        if (evalRes.kind === 'unexplored' || evalRes.kind === 'impassable' || evalRes.kind === 'blocked_gatekeeper') {
           this.setInlineHint(evalRes.hint, 'warn');
           return;
         }
@@ -984,6 +1074,10 @@ export class WorldMapModal {
   }
 
   public destroy(): void {
+    if (this.prebakeTimerId !== undefined && typeof window !== 'undefined') {
+      window.clearTimeout(this.prebakeTimerId);
+      this.prebakeTimerId = undefined;
+    }
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
     this.backdropEl.remove();

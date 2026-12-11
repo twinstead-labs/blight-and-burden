@@ -13,42 +13,42 @@ import { preloadAllUiAssets, resolveCachedAssetSrc, hydrateCachedImages } from '
 
 export function skillSvg(key: SkillIconKey): string {
   switch (key) {
-    case 'shield':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3 5 6v6c0 4.6 3 7.8 7 9 4-1.2 7-4.4 7-9V6l-7-3Z"/></svg>';
-    case 'bulwark':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 5h16v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V5Z"/><path d="M12 5v16M4 10h16"/></svg>';
-    case 'cleave':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 18 16 6l3 3-9 9H4Z"/><path d="M14 4c3 1 5 3 6 6"/></svg>';
-    case 'bow':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 4c7 3 10 10 12 16"/><path d="M6 4v16"/><path d="M4 12h15m-3-3 3 3-3 3"/></svg>';
-    case 'snipe':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg>';
-    case 'volley':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 16 14 6m-5 12L19 8M8 20l11-11"/><path d="M12 5h3v3m2 0h3v3"/></svg>';
-    case 'dirks':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="m4 20 8-8m-1-3 8-5-5 8-3-3Z"/><path d="m14 20 6-6"/></svg>';
-    case 'expose':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
-    case 'shadow':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 17c4-1 7-4 8-10 2 3 4 5 7 6-3 3-8 6-15 4Z"/><path d="M4 7h6"/></svg>';
-    case 'cleaver':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 19 11 13m0 0 6-9 3 3-6 9-3-3Z"/></svg>';
-    case 'flare':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3c2.5 3 5 5.5 5 9a5 5 0 1 1-10 0c0-2 1-4 2.5-5.5 0 1.5 1 2.2 2 2.2.3-2 .5-3.8.5-5.7Z"/></svg>';
-    case 'rally':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M6 20V5l10 3-10 3"/><path d="M14 14l2 2 4-4"/></svg>';
-    case 'wrench':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3Z"/></svg>';
-    case 'trap':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="7"/><path d="M8 9l4 4 4-4M8 15l4-4 4 4"/></svg>';
-    case 'breach':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 3v4m0 10v4M4.5 7.5l3 2m9 5 3 2M19.5 7.5l-3 2m-9 5-3 2"/><circle cx="12" cy="12" r="3"/></svg>';
-    case 'lancet':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 20 19 5M14 5h5v5"/></svg>';
-    case 'triage':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg>';
-    case 'mist':
-      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 10h14a3 3 0 1 0-3-3M3 15h16a2.5 2.5 0 1 1-2.5 2.5M6 19h8"/></svg>';
+    case 'shield': // Shield Bash: kite shield + impact shockwave
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3 4.5 5.8v5.8c0 4.6 2.8 7.7 6.5 9.2 3.7-1.5 6.5-4.6 6.5-9.2V5.8L11 3Z"/><path d="M18.5 8.5c1.5 1.3 2.2 2.4 2.2 3.5s-.7 2.2-2.2 3.5M19.8 6l1.7-1.2M19.8 18l1.7 1.2"/></svg>';
+    case 'bulwark': // Iron Bulwark: heavy reinforced tower shield + rivets
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14v7.5c0 4.7-3 8-7 9.5-4-1.5-7-4.8-7-9.5V4Z"/><path d="M12 4v17M5 9.5h14"/><circle cx="8.5" cy="7" r="0.8" fill="currentColor"/><circle cx="15.5" cy="7" r="0.8" fill="currentColor"/></svg>';
+    case 'cleave': // Sundering Cleave: wide curved greatsword slash arc
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18.5C9.5 17 15.5 12 19 4.5"/><path d="M4.5 19 10 13.5m-3.5 3.5-2.5 2.5m4-4 2 2"/><path d="M7 9.5C11.5 5 16.5 3.5 20.5 4.2c-.8 4.2-3 9.2-8.2 12.8"/></svg>';
+    case 'bow': // Bodkin Shot: drawn warbow with nocked arrow
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5c6 2.8 8.5 6 8.5 8.5S13 17.7 7 20.5"/><path d="M7 3.5 4.5 12 7 20.5"/><path d="M4.5 12h16m-3.2-2.6L20.5 12l-3.2 2.6"/></svg>';
+    case 'snipe': // Heartseeker: piercing bodkin arrowhead + target reticle
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.5"/><path d="M12 2.5v3m0 13v3M2.5 12h3m13 0h3"/><path d="m12 7 2.4 6-2.4-1.3L9.6 13 12 7Z" fill="currentColor" stroke="none"/></svg>';
+    case 'volley': // Pinning Volley: 3 arrows plunging downward into the ground
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4v14m-2-2.5L6.5 18l2-2.5"/><path d="M12 3v15m-2-2.5L12 18l2-2.5"/><path d="M17.5 4v14m-2-2.5L17.5 18l2-2.5"/><path d="M3.5 20h17"/></svg>';
+    case 'dirks': // Twin Dirks: crossed twin daggers with motion trail
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 19 13-13-1 4-9 9H5Z"/><path d="m19 19-13-13 4 1 9 9v3Z"/><path d="M4 14.5 7.5 18m12.5-3.5L16.5 18"/></svg>';
+    case 'expose': // Mark Prey: cracked shield / sharp predator eye
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.8-6 9.5-6 9.5 6 9.5 6-3.8 6-9.5 6-9.5-6-9.5-6Z"/><path d="M12 8.5 13.4 12 12 15.5 10.6 12 12 8.5Z" fill="currentColor" stroke="none"/><path d="m4 4 4 3m12-3-4 3"/></svg>';
+    case 'shadow': // Shadowstep: hooded rogue silhouette + curved blade
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18c0-3.5 1.8-6 5-6s5 2.5 5 6"/><path d="M8.5 11.5C8.5 7 10 4.5 12 4c2 .5 3.5 3 3.5 7.5"/><path d="M15.5 16.5c2.2-.8 4-2.5 5-5l-3.5 1.2"/><path d="M3.5 9h3.5M4.5 12.5h2.5"/></svg>';
+    case 'cleaver': // Cleaver Hew: heavy broad butcher cleaver
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 19.5 5.2-5.2"/><path d="M8.5 13.2 16 4l4 4.2-7.5 9-4-4Z"/><circle cx="16.5" cy="7.5" r="0.9" fill="currentColor" stroke="none"/></svg>';
+    case 'flare': // Hearth Brew: steaming iron camp pot / tankard
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 10.5h9.5v6a3 3 0 0 1-3 3H9.5a3 3 0 0 1-3-3v-6Z"/><path d="M16 12h2a2 2 0 0 1 0 4h-2"/><path d="M9 7.5c0-1.2 1-1.8 1-3M12.5 7.5c0-1.2 1-1.8 1-3"/></svg>';
+    case 'rally': // Bonebreaker: heavy iron maul strike
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 19 8.5-8.5"/><path d="m11 5.5 7.5 7.5-3 3-7.5-7.5 3-3Z"/><path d="M17.5 4.5 20 7M4 15.5l1.5 1.5"/></svg>';
+    case 'wrench': // Sapper's Maul: heavy iron siege hammer
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9.5V20"/><path d="M5.5 4.5h13l-1.5 5H7l-1.5-5Z"/><path d="M10 20h4"/></svg>';
+    case 'trap': // Iron Snare: jagged iron bear-trap jaws
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 14.5C5.2 9.5 8.5 7 12 7s6.8 2.5 8.5 7.5"/><path d="M5.5 14.5 7 10.5l2 3 3-4 3 4 2-3 1.5 4"/><circle cx="12" cy="17.5" r="2.5"/><path d="M4 17.5h5.5m5 0H20"/></svg>';
+    case 'breach': // Powder Keg: banded wooden barrel with lit fuse spark
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7h8c1.3 2.5 1.3 9.5 0 12H8c-1.3-2.5-1.3-9.5 0-12Z"/><path d="M7.3 11h9.4M7.3 15h9.4"/><path d="M12 7c.2-1.8 1.4-3 3-3.2"/><path d="M16.5 3.5 18 2m-.8 3.2L19 5.5M15 2l-.4 1.2"/></svg>';
+    case 'lancet': // Bitterthorn: gnarled thorny branch / staff
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19.5c3-5.2 7.2-10 13.5-14.5"/><path d="m9.5 14-3-1.2m5.5-2.8-1-3.2m3.8.5 3.2.5M14.5 10l2.2 2.2"/></svg>';
+    case 'triage': // Field Poultice: herbal leaves + apothecary vial (NO medical cross)
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 6.5h4v2l2.5 4.2V19a1.8 1.8 0 0 1-1.8 1.8H7.8A1.8 1.8 0 0 1 6 19v-6.3l2.5-4.2v-2Z"/><path d="M7.8 4.5h5.4"/><path d="M14.5 14c2.8-.2 5-2.5 5-5.5-2.8.2-5 2.5-5 5.5Z"/></svg>';
+    case 'mist': // Purging Censer: swinging medieval censer with incense wisps
+      return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v5m-3.2 2.5h6.4l1.2 4.5a4.5 4.5 0 0 1-8.8 0l1.2-4.5Z"/><path d="M5.5 7.5c-.8-1.2.4-2.5 1.5-3.2M18.5 7.5c.8-1.2-.4-2.5-1.5-3.2M12 19.5v2"/></svg>';
   }
 }
 
@@ -58,8 +58,20 @@ const SVG_SUPPLY =
 const SVG_BAIT =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 15c0-4 3-7 7-7s5 2.5 5 5c0 3.5-3.5 6-7 6-3 0-5-1.5-5-4Z"/><path d="M16 7l3-3"/></svg>';
 
-const SVG_ENEMY_SKULL =
-  '<svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a4.8 4.8 0 0 0-4.8 4.8c0 1.6.8 3 2 3.8V12h5.6v-1.9c1.2-.8 2-2.2 2-3.8A4.8 4.8 0 0 0 8 1.5ZM6.2 7.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>';
+const SVG_ENEMY_BOSS =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.5 5 5 2.5 8 5l3-2.5L13.5 5v1.5h-11V5Zm1 2.8a4.5 4.5 0 0 0 9 0V6.8h-9v1Zm2.3 1.4a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm4.4 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8ZM5.5 13.8v-1.6h5v1.6h-5Z"/></svg>';
+
+const SVG_ENEMY_BEAST =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.5 3.5 5.2 6.2c.9-.5 1.8-.7 2.8-.7s1.9.2 2.8.7l2.7-2.7-.4 4.2c.6.8.9 1.7.9 2.7 0 2.3-2.6 4.1-6 4.1s-6-1.8-6-4.1c0-1 .3-1.9.9-2.7l-.4-4.2ZM5.8 9.2a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8Zm4.4 0a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8ZM6.2 12.6l.8-1.3.9 1.1 1-1.1.9 1.3h-3.6Z"/></svg>';
+
+const SVG_ENEMY_RAIDER =
+  '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a4.8 4.8 0 0 0-4.8 4.8c0 1.6.8 3 2 3.8V12h5.6v-1.9c1.2-.8 2-2.2 2-3.8A4.8 4.8 0 0 0 8 1.5ZM6.2 7.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>';
+
+function enemyEmblemSvg(u: CombatUnit): string {
+  if (u.isBoss) return SVG_ENEMY_BOSS;
+  if (u.monsterKind === 'wolf' || u.monsterKind === 'drake') return SVG_ENEMY_BEAST;
+  return SVG_ENEMY_RAIDER;
+}
 
 const SVG_SILVER_COIN =
   '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#3a3f46" stroke="#c8d0d8" stroke-width="1.7"/><circle cx="12" cy="12" r="5.5" stroke="#9aa3ae" stroke-width="1.2"/><path d="M12 8.5v7M10 10.5h4" stroke="#e4ebf2" stroke-width="1.4" stroke-linecap="round"/></svg>';
@@ -128,7 +140,9 @@ export class CombatHud {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!this.engine || !this.controller || this.engine.outcome !== 'active' || this.controller.isAnimating()) return;
-      if (e.key.toLowerCase() === 'q') {
+      if (e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        e.stopPropagation();
         this.supplyMenuOpen = !this.supplyMenuOpen;
         this.render();
       }
@@ -197,7 +211,7 @@ export class CombatHud {
         if (s.team === 'enemy') {
           const eu = engine.getUnit(s.enemyId ?? '');
           if (!eu || eu.hp <= 0) return '';
-          return `<span class="ctr-token enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}">${SVG_ENEMY_SKULL}<span>${shortTurnLabel(eu)}</span></span>`;
+          return `<span class="ctr-token enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}"><span class="ctr-enemy-emblem">${enemyEmblemSvg(eu)}</span><span>${shortTurnLabel(eu)}</span></span>`;
         }
         const au = orderedAllies[allyTokenCursor++];
         if (!au) {
@@ -333,18 +347,16 @@ export class CombatHud {
               <span class="cbb-vp-lbl">VALOR POINTS ${engine.valorPoints}/${engine.maxValorPoints}</span>
               <div class="cbb-vp-pips">${vpPips}</div>
             </div>
-            <div class="cbb-skills-wrap">
-              <div class="cbb-skills-row">${skillsHtml}</div>
-              <div class="cbb-supply-wrap">
-                ${supplyPopover}
-                <button type="button" class="cbb-supply-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack (1r cooldown)">
-                  ${SVG_SUPPLY}<span>[Q] Supply</span>
-                </button>
-              </div>
-            </div>
+            <div class="cbb-skills-row">${skillsHtml}</div>
           </div>
 
           <div class="cbb-qm-col">
+            <div class="cbb-supply-wrap">
+              ${supplyPopover}
+              <button type="button" class="cbb-supply-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack [I] (1r cooldown)">
+                ${SVG_SUPPLY}<span>[I] Supply</span>
+              </button>
+            </div>
             <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
               ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
             </button>

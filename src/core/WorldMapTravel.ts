@@ -1,5 +1,6 @@
 import { getCrewCombatStats } from '../data/combatData.ts';
 import { BASE_MOVE_SPEED_MPS, COST_UNIT_M, TERRAIN_CATALOG } from '../data/terrain.ts';
+import { findNearestNavigablePoint } from './Pathfinder.ts';
 import { DAY_LENGTH_SECONDS, projectTimeAfterHours, type ProjectedClock } from './TimeSystem.ts';
 import {
   ASHENFORD_BOUNDS,
@@ -61,6 +62,7 @@ export const HAVEN_DEFS: readonly HavenDef[] = [
 export type MapClickEvaluation =
   | { kind: 'unexplored'; hint: string }
   | { kind: 'impassable'; hint: string }
+  | { kind: 'blocked_gatekeeper'; hint: string }
   | { kind: 'haven'; haven: HavenDef }
   | { kind: 'waypoint'; x: number; z: number };
 
@@ -128,15 +130,35 @@ export function evaluateMapClick(
     return { kind: 'unexplored', hint: 'Unexplored territory — scout nearer first' };
   }
 
-  if (state.map.isSolidAt(worldX, worldZ, 0.8, state.gatekeepersDefeated)) {
-    return { kind: 'impassable', hint: 'Impassable terrain' };
+  if (state.map.isBarricadeBlocking(worldX, worldZ, state.gatekeepersDefeated)) {
+    return {
+      kind: 'blocked_gatekeeper',
+      hint: 'Route blocked by undefeated Gatekeeper — clear the canyon pass first',
+    };
   }
 
   if (state.transport !== 'backpack' && state.map.terrainAt(worldX, worldZ) === 'roots') {
     return { kind: 'impassable', hint: 'Impassable terrain (Narrow Roots require Backpack)' };
   }
 
-  return { kind: 'waypoint', x: Number(worldX.toFixed(1)), z: Number(worldZ.toFixed(1)) };
+  const terrain = state.map.terrainAt(worldX, worldZ);
+  if (terrain === 'wall' || terrain === 'river' || state.map.isChokepointRidgeAt(worldX, worldZ)) {
+    return { kind: 'impassable', hint: 'Impassable terrain' };
+  }
+
+  const snapped = findNearestNavigablePoint(
+    state.map,
+    worldX,
+    worldZ,
+    state.transport,
+    state.gatekeepersDefeated,
+    2
+  );
+  if (!snapped) {
+    return { kind: 'impassable', hint: 'Impassable terrain' };
+  }
+
+  return { kind: 'waypoint', x: Number(snapped.x.toFixed(1)), z: Number(snapped.z.toFixed(1)) };
 }
 
 export function calculateFastTravelPreview(

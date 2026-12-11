@@ -25,6 +25,7 @@ import {
   WAYSTATION_2_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
+  ZONE_2_MIN_Z,
   type BlightLairDef,
   type MonsterArchetype,
   type MonsterSpawnDef,
@@ -265,7 +266,13 @@ export class DioramaScene {
   private spawnFollowerUnitFn: ((specId: SpecialistId, x: number, z: number) => AnimatedUnit | null) | null = null;
   private recruitNpcs = new Map<
     RecruitId,
-    { def: RecruitDefinition; unit: AnimatedUnit; campProp: THREE.Group; cullEntry: CullableEntry }
+    {
+      def: RecruitDefinition;
+      unit: AnimatedUnit;
+      campProp: THREE.Group;
+      emberMesh?: THREE.Mesh;
+      cullEntry: CullableEntry;
+    }
   >();
   private pendingRecruitClick: RecruitId | null = null;
   private donkeyUnit!: AnimatedUnit;
@@ -342,7 +349,7 @@ export class DioramaScene {
     extraCheck?: () => boolean;
   }> = [];
   private waystationFlames: Array<{ mesh: THREE.Mesh; x: number; z: number }> = [];
-  private poiMarkers: Array<{ poi: PoiDef; beacon: THREE.Mesh }> = [];
+  private poiMarkers: Array<{ poi: PoiDef; beacon: THREE.Object3D }> = [];
   private torchFlames: THREE.Mesh[] = [];
   private facilityAnchors: FacilityAnchor[] = [];
   private villageSlots?: Record<VillageFacilityId, VillageSlotHandle>;
@@ -1916,15 +1923,6 @@ export class DioramaScene {
         placeStaticIn(poiStatic, ruinStoneHouseGltf.scene, poi.x - 1.5, this.state.map.getHeight(poi.x - 1.5, poi.z - 1.0), poi.z - 1.0, 0.4, 1.1);
         placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 2.4, this.state.map.getHeight(poi.x + 2.4, poi.z + 1.4), poi.z + 1.4, -0.3, 1.2);
         placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 3.2, this.state.map.getHeight(poi.x + 3.2, poi.z + 0.7), poi.z + 0.7, 0.5, 1.35);
-
-        const puddleMat = applyFogOfWar(
-          new THREE.MeshStandardMaterial({ color: 0x2a4526, roughness: 0.12, metalness: 0.35, transparent: true, opacity: 0.85 }),
-          this.fogCtrl.uniforms
-        );
-        const puddle = new THREE.Mesh(new THREE.CircleGeometry(3.2, 20), puddleMat);
-        puddle.rotation.x = -Math.PI / 2;
-        puddle.position.set(poi.x + 1.6, this.state.map.getHeight(poi.x + 1.6, poi.z + 2.6) + 0.05, poi.z + 2.6);
-        poiGroup.add(puddle);
       } else {
         // Siege Battery — ballista & stakes oriented NORTH (-Z toward Boss Crater)
         placeStaticIn(poiStatic, siegeBallistaGltf.scene, poi.x, py, poi.z, Math.PI, 1.05);
@@ -1935,11 +1933,23 @@ export class DioramaScene {
 
       poiGroup.add(mergeStaticByMaterial(poiStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
 
-      const beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.36, 0),
-        applyFogOfWar(new THREE.MeshBasicMaterial({ color: poi.zone === 1 ? 0xe89b3c : 0x9b4dca }), this.fogCtrl.uniforms)
+      // Subtle diegetic warm brass compass ring + soft warm lantern glow (replaces neon-magenta floating diamonds)
+      const beacon = new THREE.Group();
+      const brassRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.95, 1.16, 20),
+        applyFogOfWar(
+          new THREE.MeshBasicMaterial({ color: 0xc89a4a, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+          this.fogCtrl.uniforms
+        )
       );
-      beacon.position.set(poi.x, py + 3.4, poi.z);
+      brassRing.rotation.x = -Math.PI / 2;
+      brassRing.position.set(poi.x, py + 0.14, poi.z);
+      const lanternOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.19, 8, 6),
+        applyFogOfWar(new THREE.MeshBasicMaterial({ color: 0xe6ad56, transparent: true, opacity: 0.78 }), this.fogCtrl.uniforms)
+      );
+      lanternOrb.position.set(poi.x, py + 1.15, poi.z);
+      beacon.add(brassRing, lanternOrb);
       beacon.visible = !poi.looted;
       poiGroup.add(beacon);
       this.scene.add(poiGroup);
@@ -2122,41 +2132,50 @@ export class DioramaScene {
         return spawnMixamoUnit(pipGltf.scene, fx, fz, ['idle_warior', 'idle'], 1.0, false, 99, 99, 0.95);
       }
       if (specId === 'tinker') {
-        return spawnMixamoUnit(tamsinGltf.scene, fx, fz, ['idle_ready', 'idle'], 1.0, false, 99, 99, 0.96);
+        return spawnMixamoUnit(tamsinGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.96);
       }
       return null;
     };
     this.syncPartyFollowers();
 
     // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at Z2 Outpost)
-    const recruitStoneMat = new THREE.MeshStandardMaterial({ color: 0x5c5750, roughness: 0.92 });
-    const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff9d3b });
+    const recruitTimberMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.94 });
+    const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7b24 });
+    const recruitFlameMat = new THREE.MeshBasicMaterial({ color: 0xffcf6b });
+    const logGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.68, 6);
     for (const rid of RECRUIT_IDS) {
       const def = RECRUIT_DEFS[rid];
       const srcScene = rid === 'pip' ? pipGltf.scene : tamsinGltf.scene;
-      const idleAnims = rid === 'pip' ? ['idle_warior', 'idle'] : ['idle_ready', 'idle'];
+      // Grounded calm idle stance (Tamsin uses 'idle' so she never stretches arms or sways)
+      const idleAnims = rid === 'tamsin' ? ['idle'] : ['idle_warior', 'idle'];
       const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, idleAnims, 1.0, true, 58, 42, 0.96, true, false);
       unit.root.rotation.y = Math.PI;
       const cullEntry = this.cullableUnits[this.cullableUnits.length - 1];
 
       const campProp = new THREE.Group();
-      const ringMesh = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 5, 8), recruitStoneMat);
-      ringMesh.rotation.x = Math.PI / 2;
-      ringMesh.position.y = 0.05;
-      ringMesh.castShadow = false;
-      ringMesh.receiveShadow = false;
-      const emberMesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14, 0), recruitEmberMat);
-      emberMesh.position.y = 0.14;
-      emberMesh.castShadow = false;
-      emberMesh.receiveShadow = false;
-      campProp.add(ringMesh, emberMesh);
+      for (let l = 0; l < 4; l++) {
+        const log = new THREE.Mesh(logGeo, recruitTimberMat);
+        log.position.set(Math.cos(l * Math.PI * 0.5) * 0.14, 0.08, Math.sin(l * Math.PI * 0.5) * 0.14);
+        log.rotation.order = 'YXZ';
+        log.rotation.y = l * Math.PI * 0.5 + 0.4;
+        log.rotation.z = 1.08;
+        log.castShadow = false;
+        log.receiveShadow = false;
+        campProp.add(log);
+      }
+      const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), recruitEmberMat);
+      emberCore.scale.set(1.15, 0.65, 1.15);
+      emberCore.position.y = 0.09;
+      const emberFlame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 6), recruitFlameMat);
+      emberFlame.position.y = 0.22;
+      campProp.add(emberCore, emberFlame);
       const fireX = def.worldX + 1.15;
       const fireZ = def.worldZ + 0.55;
       campProp.position.set(fireX, this.state.map.getWalkableHeight(fireX, fireZ), fireZ);
       campProp.visible = false;
       this.scene.add(campProp);
 
-      this.recruitNpcs.set(rid, { def, unit, campProp, cullEntry });
+      this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
     }
     this.syncRecruitNpcs();
 
@@ -2616,6 +2635,7 @@ export class DioramaScene {
         this.state.partyZ = pipDef.worldZ + 4.8;
         this.fogCtrl.revealAt(pipDef.worldX, pipDef.worldZ, Math.max(24, this.state.getSightRadiusM()), true);
         this.snapFormationImmediately();
+        EventBus.emit('state:changed', undefined);
         EventBus.emit('toast:show', {
           text: 'QA: Warped beside Pip (Zone 1 Watchtower) — press [Space] or click Pip',
           tone: 'amber',
@@ -2629,6 +2649,7 @@ export class DioramaScene {
         this.state.partyZ = tamsinDef.worldZ + 4.8;
         this.fogCtrl.revealAt(tamsinDef.worldX, tamsinDef.worldZ, Math.max(24, this.state.getSightRadiusM()), true);
         this.snapFormationImmediately();
+        EventBus.emit('state:changed', undefined);
         EventBus.emit('toast:show', {
           text: 'QA: Warped beside Tamsin (Zone 2 Sunken Outpost) — press [Space] or click Tamsin',
           tone: 'amber',
@@ -2983,13 +3004,21 @@ export class DioramaScene {
         ? { reachable: false, blockedReason: poiName && terrain === 'village' ? poiName : (rates.reason ?? 'Blocked'), waypoints: [], totalDistanceM: 0, estimatedStam: 0, estimatedSust: 0, estimatedWheelDelta: 0 }
         : findWorldPath(map, { x: this.state.partyX, z: this.state.partyZ }, hit, this.state.transport, this.state.getPartyClasses(), this.state.gatekeepersDefeated);
 
+    const inAshScar =
+      !poiName &&
+      hit.z < ZONE_2_MIN_Z &&
+      terrain !== 'river' &&
+      terrain !== 'wall' &&
+      terrain !== 'bridge' &&
+      terrain !== 'crater';
+
     EventBus.emit('world:hover', {
       worldX: hit.x,
       worldZ: hit.z,
       screenX,
       screenY,
       terrain,
-      terrainLabel: poiName ? poiName : meta.label,
+      terrainLabel: poiName ? poiName : inAshScar ? 'Ash Scar · Scorched Ground' : meta.label,
       poiName: poiName && poiName.includes('(') ? undefined : poiName,
       patrolLabel,
       pathResult,
@@ -3197,7 +3226,10 @@ export class DioramaScene {
     for (let i = 0; i < this.poiMarkers.length; i++) {
       const pm = this.poiMarkers[i];
       pm.beacon.visible = !pm.poi.looted;
-      if (pm.beacon.visible) pm.beacon.rotation.y += dt * 1.3;
+      if (pm.beacon.visible) {
+        const orb = pm.beacon.children[1];
+        if (orb) orb.scale.setScalar(0.92 + Math.sin(nowMs * 0.0045 + i) * 0.14);
+      }
     }
     for (let i = 0; i < this.craterRingMeshes.length; i++) {
       const ring = this.craterRingMeshes[i];
@@ -3267,6 +3299,9 @@ export class DioramaScene {
     for (const [rid, npc] of this.recruitNpcs) {
       const showCamp = !this.state.isRecruited(rid) && !npc.cullEntry.hidden && npc.unit.root.visible;
       if (npc.campProp.visible !== showCamp) npc.campProp.visible = showCamp;
+      if (showCamp && npc.emberMesh) {
+        npc.emberMesh.scale.y = 0.84 + Math.sin(nowMs * 0.013 + (rid === 'pip' ? 0 : 2.1)) * 0.22;
+      }
     }
 
     for (const wf of this.waystationFlames) {
@@ -4314,6 +4349,8 @@ export class DioramaScene {
       this.state.gatekeepersDefeated
     );
     if (res.reachable && res.waypoints.length > 0) {
+      this.keysDown.clear();
+      this.pendingRecruitClick = null;
       this.activeWaypoints = res.waypoints;
       this.updateRoutePreview();
     }

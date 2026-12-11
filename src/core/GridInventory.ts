@@ -373,9 +373,6 @@ export class GridInventory {
   public setTransportTier(nextTier: TransportTier): { movedToOverflow: number } {
     this.transportTier = nextTier;
     const spec = CARGO_SPECS[nextTier];
-    if (nextTier !== 'cart') {
-      this.leadPartitionRect = null;
-    }
 
     const displaced: PlacedItem[] = [];
     for (const it of this.items) {

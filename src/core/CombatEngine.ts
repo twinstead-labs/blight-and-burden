@@ -1110,7 +1110,7 @@ export class CombatEngine {
             type: 'tell_cancel',
             unitId: owner?.id,
             targetId: unit.id,
-            text: `${unit.name}'s ${unit.pendingTell.name} cancelled by Shrapnel Trap!`,
+            text: `${unit.name}'s ${unit.pendingTell.name} cancelled by Iron Snare!`,
           });
           unit.pendingTell = null;
         }
@@ -1119,7 +1119,7 @@ export class CombatEngine {
           targetId: unit.id,
           col: step.col,
           row: step.row,
-          text: `${unit.name} stepped into Shrapnel Trap & was Stunned!`,
+          text: `${unit.name} stepped into Iron Snare & was Stunned!`,
         });
         break;
       }
@@ -1301,7 +1301,7 @@ export class CombatEngine {
       const dr = Math.sign(targetRow - unit.row);
       for (const foe of enemyTargets) {
         this.performStrike(unit, foe, 1.2);
-        this.cancelTellOn(foe, unit, 'Ramming Cleave');
+        this.cancelTellOn(foe, unit, 'Sundering Cleave');
         if (foe.hp > 0) {
           this.tryPushUnit(foe, dc, dr, 1);
         }
@@ -1345,7 +1345,7 @@ export class CombatEngine {
         this.performStrike(unit, tgt, 0.85, { isRanged: skill.maxRange > 1 });
         this.applyStatus(tgt, 'marked', 2);
         if (unit.level >= 3 && tgt.hp > 0) this.applyStatus(tgt, 'slow', 1);
-        this.cancelTellOn(tgt, unit, 'Expose Weakness');
+        this.cancelTellOn(tgt, unit, 'Mark Prey');
       }
     } else if (skill.id === 'pip_shadow_flank') {
       const tgt = enemyTargets[0];
@@ -2305,6 +2305,9 @@ export class CombatEngine {
       } else if (this.riskTier === 'lair') {
         silverReward = 20 + this.zone * 5;
         lootItems.push({ itemId: 'war_salvage', qty: 2 });
+        if (this.zone >= 2) {
+          lootItems.push({ itemId: 'broken_grand_relic', qty: 1 });
+        }
       } else {
         const baseSilver = 8 + this.zone * 5;
         silverReward = this.riskTier === 'stalker' ? baseSilver * 2 : baseSilver;

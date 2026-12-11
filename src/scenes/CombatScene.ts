@@ -144,13 +144,13 @@ export class CombatScene {
   private readonly arenaCenterX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
   private readonly arenaCenterZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5;
   private camFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
-  private camFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 - 1.2;
+  private camFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 0.8;
   private targetCamFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
-  private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 - 1.2;
+  private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 0.8;
   private cameraYaw = 0;
   private targetCameraYaw = 0;
-  private cameraDist = 32.5;
-  private targetCameraDist = 32.5;
+  private cameraDist = 34.0;
+  private targetCameraDist = 34.0;
   private isRightDragging = false;
   private rmbPrevX = 0;
   private keysDown = new Set<string>();
@@ -163,6 +163,7 @@ export class CombatScene {
   // Sequential Async Enemy Turn Runner (keeps CombatEngine pure & synchronous)
   private isAnimatingAction = false;
   private processedLogCount = 0;
+  private movingUnitIds = new Set<string>();
 
   // Single-Draw-Call Hit Impact Particle Burst Pool
   private impactPoints!: THREE.Points;
@@ -600,25 +601,6 @@ export class CombatScene {
   }
 
   private buildTacticalTileOverlays(): void {
-    // Subtle translucent brass-stone 12x9 tile grid lines
-    const gridPts: number[] = [];
-    const S = COMBAT_TILE_SIZE_M;
-    const totalW = COMBAT_COLS * S;
-    const totalD = COMBAT_ROWS * S;
-    for (let c = 0; c <= COMBAT_COLS; c++) {
-      gridPts.push(c * S, 0.024, 0, c * S, 0.024, totalD);
-    }
-    for (let r = 0; r <= COMBAT_ROWS; r++) {
-      gridPts.push(0, 0.024, r * S, totalW, 0.024, r * S);
-    }
-    const gridGeo = new THREE.BufferGeometry();
-    gridGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
-    const gridMat = new THREE.LineBasicMaterial({ color: 0xa89470, transparent: true, opacity: 0.27 });
-    const gridLines = new THREE.LineSegments(gridGeo, gridMat);
-    this.scene.add(gridLines);
-    this.localGeometries.push(gridGeo);
-    this.localMaterials.push(gridMat);
-
     const bfsGeo = new THREE.BufferGeometry();
     const bfsMat = new THREE.LineBasicMaterial({ color: 0xdcc79f, transparent: true, opacity: 0.72 });
     this.bfsOutlineLine = new THREE.LineSegments(bfsGeo, bfsMat);
@@ -1034,6 +1016,7 @@ export class CombatScene {
       if (activeId) {
         const mv = this.engine.moveUnit(activeId, tile.col, tile.row);
         if (mv.moved) {
+          this.movingUnitIds.add(activeId);
           this.syncAfterEngineMutation();
         }
       }
@@ -1057,9 +1040,9 @@ export class CombatScene {
       if (k === 'z' || k === 'home') {
         const sel = this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
         this.targetCamFocusX = sel ? tileToWorldX(sel.col) : this.arenaCenterX;
-        this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) - 1.0 : this.arenaCenterZ - 1.2;
+        this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) + 0.8 : this.arenaCenterZ + 0.8;
         this.targetCameraYaw = 0;
-        this.targetCameraDist = 32.5;
+        this.targetCameraDist = 34.0;
       }
       if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
       if (k === '1') this.selectSkill(0);
@@ -1323,7 +1306,7 @@ export class CombatScene {
     const active = slot?.team === 'ally' && this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
     const bfsPts: number[] = [];
 
-    if (active && !active.movedThisTurn && this.selectedSkillIndex === null && this.engine.outcome === 'active') {
+    if (active && !active.movedThisTurn && !this.movingUnitIds.has(active.id) && this.selectedSkillIndex === null && this.engine.outcome === 'active') {
       const reach = this.engine.getReachableTiles(active.id);
       const reachSet = new Set(reach.map((t) => t.row * COMBAT_COLS + t.col));
       reachSet.add(active.row * COMBAT_COLS + active.col);
@@ -1385,7 +1368,7 @@ export class CombatScene {
     };
 
     for (const u of this.engine.units) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || this.movingUnitIds.has(u.id)) continue;
       if (active && u.id === active.id) addBoxPts(activePts, u.col, u.row, true);
       else if (u.team === 'ally') addBoxPts(allyPts, u.col, u.row, true);
       else addBoxPts(enemyPts, u.col, u.row, false);
@@ -1573,7 +1556,7 @@ export class CombatScene {
           }
         }
         emitPreviewFromTile(active.col, active.row, this.selectedSkillIndex);
-      } else if (!active.movedThisTurn) {
+      } else if (!active.movedThisTurn && !this.movingUnitIds.has(active.id)) {
         // Micro-Guardrail #2: preview arcs ONLY when hovering an unoccupied reachable tile
         const occ = this.engine.getUnitAt(h.col, h.row);
         if (!occ) {
@@ -1626,6 +1609,7 @@ export class CombatScene {
     } else {
       // Advance unit interpolations, wolf/fallback topple, and mixers
       let sIdx = 0;
+      let arrivalCleared = false;
       const dummy = new THREE.Object3D();
       for (const u of this.engine.units) {
         const vis = this.unitVisuals.get(u.id);
@@ -1644,6 +1628,10 @@ export class CombatScene {
           vis.posX = wp.x;
           vis.posZ = wp.z;
           if (vis.pathQueue.length > 0) vis.pathQueue.shift();
+          if (vis.pathQueue.length === 0 && this.movingUnitIds.has(u.id) && !this.isAnimatingAction) {
+            this.movingUnitIds.delete(u.id);
+            arrivalCleared = true;
+          }
         }
 
         if (u.hp <= 0) {
@@ -1689,6 +1677,10 @@ export class CombatScene {
           dummy.updateMatrix();
           this.shadowInst.setMatrixAt(sIdx++, dummy.matrix);
         }
+      }
+      if (arrivalCleared) {
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
       }
       this.shadowInst.count = sIdx;
       this.shadowInst.instanceMatrix.needsUpdate = true;
@@ -1779,6 +1771,9 @@ export class CombatScene {
         this.handleCombatLogFeedback(ml);
       }
       if (enemyVis && moveLogs.length > 0 && enemy && enemy.hp > 0) {
+        this.movingUnitIds.add(enemy.id);
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
         const walkAct = enemyVis.actions.get('walk') ?? enemyVis.actions.get('run');
         if (walkAct && enemyVis.activeAction !== walkAct) {
           walkAct.reset().setLoop(THREE.LoopRepeat, Infinity);
@@ -1788,6 +1783,9 @@ export class CombatScene {
         }
         await this.waitForPathArrival(enemyVis, 1500);
         if (this.destroyed) return;
+        this.movingUnitIds.delete(enemy.id);
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
         if (enemyVis.idleAction && enemyVis.activeAction !== enemyVis.idleAction) {
           enemyVis.idleAction.reset().crossFadeFrom(enemyVis.activeAction ?? enemyVis.idleAction, 0.1, false).play();
           enemyVis.activeAction = enemyVis.idleAction;
@@ -1831,13 +1829,15 @@ export class CombatScene {
   }
 
   private updateCamera(dt: number): void {
-    // Free W/A/S/D panning relative to camera yaw + RMB drag orbit (bare Q/E NEVER rotate camera so [Q] stays Supply!)
+    // Free W/A/S/D panning + Q/E orbit + RMB drag orbit ([I] is Supply!)
     let rawRight = 0;
     let rawFwd = 0;
     if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) rawRight -= 1;
     if (this.keysDown.has('d') || this.keysDown.has('arrowright')) rawRight += 1;
     if (this.keysDown.has('w') || this.keysDown.has('arrowup')) rawFwd += 1;
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) rawFwd -= 1;
+    if (this.keysDown.has('q')) this.targetCameraYaw -= 1.85 * dt;
+    if (this.keysDown.has('e')) this.targetCameraYaw += 1.85 * dt;
 
     if (rawRight !== 0 || rawFwd !== 0) {
       const len = Math.hypot(rawRight, rawFwd);
