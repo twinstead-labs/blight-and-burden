@@ -165,6 +165,8 @@ export class WorldProofState {
   public leadLinedPartitionInstalled = false;
   public leadLiningSchematicFound = false;
   public waterskinBuffDistRemainingM = 0;
+  public finalBossDefeated = false;
+  public carryingBlightCore = false;
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
@@ -185,6 +187,7 @@ export class WorldProofState {
   private sustDebt = 0;
   private wheelDebt = 0;
   private sporeDistAccum = 0;
+  private coreRadHourAccum = 0;
   private lastHudBroadcastDist = 0;
 
   constructor(seed = 20261206) {
@@ -330,6 +333,34 @@ export class WorldProofState {
     return { day: this.day, creepDelta, blightCreep: this.blightCreep };
   }
 
+  public applyBlightCoreRadiationHours(hours: number): { creepDelta: number; hpLossPerMember: number } {
+    if (
+      hours <= 0 ||
+      !this.carryingBlightCore ||
+      this.leadLinedPartitionInstalled ||
+      this.isInsideAshenford()
+    ) {
+      return { creepDelta: 0, hpLossPerMember: 0 };
+    }
+
+    this.coreRadHourAccum += hours;
+    if (this.coreRadHourAccum < 1) {
+      return { creepDelta: 0, hpLossPerMember: 0 };
+    }
+
+    const wholeHours = Math.floor(this.coreRadHourAccum);
+    this.coreRadHourAccum -= wholeHours;
+    const creepDelta = wholeHours * 2;
+    const hpLoss = wholeHours * 2;
+    this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepDelta).toFixed(1))));
+    for (const m of this.party) {
+      if (m.hp > 0) {
+        m.hp = Math.max(1, m.hp - hpLoss);
+      }
+    }
+    return { creepDelta, hpLossPerMember: hpLoss };
+  }
+
   public advanceByHours(hours: number): {
     daysCrossed: number;
     dawnsCrossed: number;
@@ -346,6 +377,9 @@ export class WorldProofState {
       this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepDelta).toFixed(1))));
       this.spawner.refillAtDawn(this.partyX, this.partyZ);
     }
+
+    const rad = this.applyBlightCoreRadiationHours(hours);
+    creepDelta = Number((creepDelta + rad.creepDelta).toFixed(1));
 
     if (this.time.isNight() && res.crossedNight) {
       this.spawner.spawnNightStalkers(this.partyX, this.partyZ);
@@ -364,13 +398,22 @@ export class WorldProofState {
 
   public updateTime(dt: number, partyIsMoving = false): void {
     const paused = !partyIsMoving || this.isModalOpen || this.isInsideAshenford();
+    const prevDay = this.time.day;
+    const prevHour = this.time.timeHours;
     const res = this.time.update(dt, paused);
     this.day = this.time.day;
+    const elapsedHours = (this.time.day - prevDay) * 24 + (this.time.timeHours - prevHour);
+    const rad = this.applyBlightCoreRadiationHours(elapsedHours);
     if (res.dayChanged) {
       const creepRate = this.getDailyBlightCreepRate();
       this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepRate).toFixed(1))));
       EventBus.emit('toast:show', {
         text: `Dawn of Day ${this.day} — Blight Creep rises (+${creepRate}% → ${this.blightCreep}%).`,
+        tone: 'blight',
+      });
+    } else if (rad.creepDelta > 0) {
+      EventBus.emit('toast:show', {
+        text: `Unshielded Blight Core radiates: +${rad.creepDelta}% Creep · -${rad.hpLossPerMember} Crew HP`,
         tone: 'blight',
       });
     }
@@ -380,7 +423,7 @@ export class WorldProofState {
     if (res.crossedNight) {
       this.spawner.spawnNightStalkers(this.partyX, this.partyZ);
     }
-    if (res.dayChanged || res.phaseChanged || res.minuteChanged) {
+    if (res.dayChanged || res.phaseChanged || res.minuteChanged || rad.creepDelta > 0) {
       EventBus.emit('state:changed', undefined);
     }
   }
@@ -749,6 +792,8 @@ export class WorldProofState {
       leadLinedPartitionInstalled: this.leadLinedPartitionInstalled,
       leadLiningSchematicFound: this.leadLiningSchematicFound,
       waterskinBuffDistRemainingM: this.waterskinBuffDistRemainingM,
+      finalBossDefeated: this.finalBossDefeated,
+      carryingBlightCore: this.carryingBlightCore,
     };
   }
 
@@ -770,6 +815,8 @@ export class WorldProofState {
     this.leadLinedPartitionInstalled = Boolean(save.leadLinedPartitionInstalled);
     this.leadLiningSchematicFound = Boolean(save.leadLiningSchematicFound);
     this.waterskinBuffDistRemainingM = Math.max(0, Number(save.waterskinBuffDistRemainingM ?? 0) || 0);
+    this.finalBossDefeated = Boolean(save.finalBossDefeated);
+    this.carryingBlightCore = Boolean(save.carryingBlightCore);
     this.transport = save.transportTier ?? 'backpack';
     this.wheelIntegrity = save.wheelIntegrity ?? 100;
     this.muleCalmness = save.muleCalmness ?? 100;
@@ -850,6 +897,7 @@ export class WorldProofState {
     this.stamDebtPerMember = this.party.map(() => 0);
     this.sustDebt = 0;
     this.wheelDebt = 0;
+    this.coreRadHourAccum = 0;
     this.lastHudBroadcastDist = this.totalDistanceM;
     this.syncInventoryChanges();
   }
@@ -881,12 +929,21 @@ export class WorldProofState {
       this.silver += result.silverReward;
       this.telemetry.monstersSlain += result.enemiesSlain;
       for (const loot of result.lootItems) {
-        this.inventory.addItem(loot.itemId, loot.qty);
+        if (loot.itemId === 'blight_core') {
+          for (let q = 0; q < loot.qty; q++) {
+            this.inventory.addBlightCoreWithPriority(this.leadLinedPartitionInstalled);
+          }
+        } else {
+          this.inventory.addItem(loot.itemId, loot.qty);
+        }
       }
       if (result.gatekeeperId === 'z1') {
         this.gatekeepersDefeated.z1 = true;
       } else if (result.gatekeeperId === 'z2') {
         this.gatekeepersDefeated.z2 = true;
+      } else if (result.isFinalBoss) {
+        this.finalBossDefeated = true;
+        this.carryingBlightCore = true;
       }
       if (result.creepDelta !== 0) {
         this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + result.creepDelta).toFixed(1))));

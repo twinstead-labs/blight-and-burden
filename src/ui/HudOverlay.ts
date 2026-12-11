@@ -64,7 +64,9 @@ export class HudOverlay {
   private scoutBackdropEl!: HTMLElement;
   private scoutTitleEl!: HTMLElement;
   private scoutBodyEl!: HTMLElement;
+  private coreBadgeEl!: HTMLElement;
   private pendingScoutGatekeeper: 'z1' | 'z2' | null = null;
+  private pendingScoutFinalBoss = false;
   private inCombat = false;
   private saveNewArmed = false;
   private savedChipTimer?: number;
@@ -132,6 +134,7 @@ export class HudOverlay {
           <span class="hud-stat"><strong id="hud-prov">4</strong>p</span>
           <span class="hud-div"></span>
           <span class="hud-stat vp">VP <strong id="hud-vp">6/6</strong></span>
+          <span class="saved-chip bb-badge hidden" id="hud-core-badge"></span>
           <span class="hud-div"></span>
           <span class="saved-chip bb-badge hidden" id="hud-saved-chip">Saved ✓</span>
           <button type="button" class="settings-gear-btn bb-btn" id="btn-settings" title="Pause &amp; Settings [Esc]">${ICON_GEAR}</button>
@@ -202,13 +205,14 @@ export class HudOverlay {
 
       <div class="scout-warning-backdrop hidden" id="scout-warning-backdrop" role="presentation">
         <div class="scout-warning-modal bb-modal" role="dialog" aria-modal="true" aria-labelledby="scout-warning-title">
+          <button type="button" class="pause-close-btn bb-btn sb-close-btn" id="btn-scout-close" title="Fall Back [Esc]">×</button>
           <div class="sb-crest">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true">
               <path d="M5 19 19 5M5 5l14 14" stroke-opacity="0.65"/>
               <path d="M12 3a6 6 0 0 0-6 6c0 2.1 1.1 3.7 2.2 4.6V16h7.6v-2.4C16.9 12.7 18 11.1 18 9a6 6 0 0 0-6-6Z" fill="#1e1518"/>
               <circle cx="9.8" cy="9.2" r="1" fill="currentColor"/><circle cx="14.2" cy="9.2" r="1" fill="currentColor"/>
             </svg>
-            <span class="sb-eyebrow">SCOUT BRIEFING · GATEKEEPER AHEAD</span>
+            <span class="sb-eyebrow" id="scout-eyebrow">SCOUT BRIEFING · GATEKEEPER AHEAD</span>
           </div>
           <h2 class="scout-warning-title" id="scout-warning-title">The Mire-Tusk Sovereign</h2>
           <div class="sb-divider bb-divider"></div>
@@ -223,6 +227,7 @@ export class HudOverlay {
               <strong id="scout-party-lv">Lv.1.0</strong>
             </div>
           </div>
+          <div class="sb-containment-banner hidden" id="scout-containment-banner"></div>
           <div class="sb-underlevel-warn hidden" id="scout-underlevel-warn"></div>
           <p class="scout-warning-body" id="scout-warning-body"></p>
           <div class="scout-warning-actions">
@@ -258,6 +263,7 @@ export class HudOverlay {
     this.campBtn = this.root.querySelector('#btn-camp')!;
     this.mapBtn = this.root.querySelector('#btn-map')!;
     this.settingsBtn = this.root.querySelector('#btn-settings')!;
+    this.coreBadgeEl = this.root.querySelector('#hud-core-badge')!;
     this.savedChipEl = this.root.querySelector('#hud-saved-chip')!;
     this.pauseBackdropEl = this.root.querySelector('#pause-modal-backdrop')!;
     this.pauseSaveStatusEl = this.root.querySelector('#pause-save-status')!;
@@ -367,21 +373,33 @@ export class HudOverlay {
       this.scoutBackdropEl.addEventListener(ev, (e) => e.stopPropagation());
     }
 
-    this.root.querySelector('#btn-scout-engage')?.addEventListener('click', () => {
+    const closeScoutFallback = () => {
       const gk = this.pendingScoutGatekeeper;
+      const isFinal = this.pendingScoutFinalBoss;
       this.pendingScoutGatekeeper = null;
+      this.pendingScoutFinalBoss = false;
       this.scoutBackdropEl.classList.add('hidden');
       this.state.setModalOpen(false, false);
-      if (gk) EventBus.emit('combat:scout-decision', { engage: true, gatekeeperId: gk });
+      if (gk || isFinal) EventBus.emit('combat:scout-decision', { engage: false, gatekeeperId: gk ?? undefined, isFinalBoss: isFinal });
+    };
+
+    this.scoutBackdropEl.addEventListener('click', (e) => {
+      if (e.target === this.scoutBackdropEl) closeScoutFallback();
     });
 
-    this.root.querySelector('#btn-scout-fallback')?.addEventListener('click', () => {
+    this.root.querySelector('#btn-scout-close')?.addEventListener('click', closeScoutFallback);
+
+    this.root.querySelector('#btn-scout-engage')?.addEventListener('click', () => {
       const gk = this.pendingScoutGatekeeper;
+      const isFinal = this.pendingScoutFinalBoss;
       this.pendingScoutGatekeeper = null;
+      this.pendingScoutFinalBoss = false;
       this.scoutBackdropEl.classList.add('hidden');
       this.state.setModalOpen(false, false);
-      if (gk) EventBus.emit('combat:scout-decision', { engage: false, gatekeeperId: gk });
+      if (gk || isFinal) EventBus.emit('combat:scout-decision', { engage: true, gatekeeperId: gk ?? undefined, isFinalBoss: isFinal });
     });
+
+    this.root.querySelector('#btn-scout-fallback')?.addEventListener('click', closeScoutFallback);
   }
 
   private setPauseModalOpen(open: boolean): void {
@@ -547,8 +565,15 @@ export class HudOverlay {
         this.sync();
       }),
       EventBus.on('combat:scout-warning', (payload) => {
-        this.pendingScoutGatekeeper = payload.gatekeeperId;
+        this.pendingScoutGatekeeper = payload.gatekeeperId ?? null;
+        this.pendingScoutFinalBoss = Boolean(payload.isFinalBoss);
         this.scoutTitleEl.textContent = payload.bossName.toUpperCase();
+        const eyebrowEl = this.root.querySelector('#scout-eyebrow');
+        if (eyebrowEl) {
+          eyebrowEl.textContent = payload.isFinalBoss
+            ? 'SCOUT BRIEFING · NORTH BOSS CRATER'
+            : 'SCOUT BRIEFING · GATEKEEPER AHEAD';
+        }
         const bossLvEl = this.root.querySelector('#scout-boss-lv');
         const partyLvEl = this.root.querySelector('#scout-party-lv');
         const fillEl = this.root.querySelector<HTMLElement>('#scout-threat-fill');
@@ -567,8 +592,22 @@ export class HudOverlay {
           fillEl.className = `sb-threat-fill ${tierCls}`;
         }
         if (cardEl) cardEl.className = `sb-threat-card ${tierCls}`;
+        const containEl = this.root.querySelector<HTMLElement>('#scout-containment-banner');
+        if (containEl) {
+          if (payload.isFinalBoss) {
+            containEl.textContent = payload.leadLinedReady
+              ? '✓ Lead-Lined Containment Bay Ready — Blight Core Will Be Shielded'
+              : '⚠ No Lead-Lined Partition — Extracting the Blight Core Will Radiate Your Caravan';
+            containEl.className = `sb-containment-banner ${payload.leadLinedReady ? 'ready' : 'warn'}`;
+          } else {
+            containEl.textContent = '';
+            containEl.className = 'sb-containment-banner hidden';
+          }
+        }
         const nextZone = payload.zone + 1;
-        this.scoutBodyEl.textContent = `Seals the northern canyon choke into Zone ${nextZone}. Slaying this guardian unseals the road north and reduces Village Blight Creep by 12%.`;
+        this.scoutBodyEl.textContent = payload.isFinalBoss
+          ? 'The Hollowed Progenitor guards the leaking crater heart. Slaying it secures the 2×2 Sealed Blight Core and reduces Village Blight Creep by 15%.'
+          : `Seals the northern canyon choke into Zone ${nextZone}. Slaying this guardian unseals the road north and reduces Village Blight Creep by 12%.`;
         const warnEl = this.root.querySelector<HTMLElement>('#scout-underlevel-warn');
         if (warnEl) {
           const gap = payload.recommendedLevel - payload.partyAvgLevel;
@@ -708,6 +747,14 @@ export class HudOverlay {
 
     const vpText = `${this.state.valorPoints}/${this.state.maxValorPoints}`;
     if (this.vpEl.textContent !== vpText) this.vpEl.textContent = vpText;
+
+    if (this.state.carryingBlightCore) {
+      const shielded = this.state.leadLinedPartitionInstalled;
+      this.coreBadgeEl.textContent = shielded ? 'RETURN TO ASHENFORD' : '⚠ UNSHIELDED CORE';
+      this.coreBadgeEl.className = `saved-chip bb-badge ${shielded ? 'core-return' : 'core-hazard'}`;
+    } else if (!this.coreBadgeEl.classList.contains('hidden')) {
+      this.coreBadgeEl.className = 'saved-chip bb-badge hidden';
+    }
 
     const tTitle =
       this.state.transport === 'backpack'

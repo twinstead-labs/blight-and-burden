@@ -278,6 +278,61 @@ export class GridInventory {
     return null;
   }
 
+  /**
+   * Final Boss extraction priority:
+   * 1) Place 2x2 Blight Core inside Lead-Lined Containment Bay (relocating occupying Cargo items first if installed)
+   * 2) Place into any open 2x2 Cargo space
+   * 3) Safe Overflow
+   */
+  public addBlightCoreWithPriority(leadLinedInstalled: boolean): {
+    container: 'lead_bay' | 'cargo' | 'overflow';
+    displacedCount: number;
+  } {
+    const def = getItemDef('blight_core');
+    if (!def) {
+      return { container: 'overflow', displacedCount: 0 };
+    }
+
+    if (leadLinedInstalled) {
+      if (!this.leadPartitionRect) {
+        this.leadPartitionRect = { x: 0, y: 0, w: 2, h: 2 };
+      }
+      const lp = this.leadPartitionRect;
+      const spec = CARGO_SPECS[this.transportTier];
+      if (lp.x + 2 <= spec.cols && lp.y + 2 <= spec.rows) {
+        const overlapping = this.items.filter((it) => {
+          if (it.containerId !== 'cargo') return false;
+          const exDef = getItemDef(it.itemId);
+          if (!exDef) return false;
+          const exSize = getEffectiveSize(exDef, it.rotated);
+          return (
+            lp.x < it.x + exSize.w &&
+            lp.x + 2 > it.x &&
+            lp.y < it.y + exSize.h &&
+            lp.y + 2 > it.y
+          );
+        });
+        for (const ov of overlapping) {
+          this.removeItem(ov.uid);
+        }
+        this.placeItem('cargo', 'blight_core', lp.x, lp.y, false, 1);
+        for (const rel of overlapping) {
+          this.addItem(rel.itemId, rel.qty);
+        }
+        return { container: 'lead_bay', displacedCount: overlapping.length };
+      }
+    }
+
+    const cargoFit = this.findFirstFit('cargo', 'blight_core');
+    if (cargoFit) {
+      this.placeItem('cargo', 'blight_core', cargoFit.x, cargoFit.y, false, 1);
+      return { container: 'cargo', displacedCount: 0 };
+    }
+
+    this.overflow.push({ uid: this.allocUid(), itemId: 'blight_core', qty: 1 });
+    return { container: 'overflow', displacedCount: 0 };
+  }
+
   public addItem(
     itemId: string,
     qty = 1,

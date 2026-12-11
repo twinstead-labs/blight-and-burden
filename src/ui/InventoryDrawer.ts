@@ -401,6 +401,13 @@ export class InventoryDrawer {
         <span class="inv-weight-text">Load: <strong>${summary.totalWeightKg.toFixed(1)}</strong> / ${summary.maxWeightKg} kg</span>
         <div class="inv-weight-bar"><div class="inv-weight-fill" style="width:${weightPct}%"></div></div>
         ${summary.isOverencumbered ? '<span class="inv-over-badge">Overencumbered</span>' : ''}
+        ${
+          this.state.carryingBlightCore
+            ? this.state.leadLinedPartitionInstalled
+              ? '<span class="inv-core-status contained">✓ CORE CONTAINED</span>'
+              : '<span class="inv-core-status unshielded">⚠ UNSHIELDED CORE: +2%/hr Creep &amp; Crew Decay</span>'
+            : ''
+        }
       </div>
 
       <div class="inv-crew-row${this.state.party.length > 4 ? ' crew-grid-6' : ''}">${crewHtml}</div>

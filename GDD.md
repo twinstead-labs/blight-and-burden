@@ -205,6 +205,17 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **Tactical Melee Positioning (`BACKSTAB / PINCER / SURROUNDED`) — Zero Ranged Flank:** Ranged shots NEVER receive melee flanking; melee strikes evaluate rear **`BACKSTAB (+25%)`**, opposite-side **`PINCER (+25%)`**, and adjacent **`SURROUNDED (+15% / +30%)`** (combined cap **`+40%`**), negating Boss `Thick Hide`.
 - **1/Round `FREE STRIKE!` & `OVERWATCH`:** Replaces `"AoO!"`; moving away from an adjacent non-Stunned enemy provokes a Free Strike only while `hasReaction || isOverwatching` (and not using `Twin Dirks` / `Shadowstep`), immediately consuming both flags (`1` Free Strike max per enemy per round). Enemies holding position without attacking enter `OVERWATCH`.
 - **1-Row 12-Token Combat HUD, Pure-Engine Async Hit-Sync & Universal Hit-React:** Top single-row horizontal Turn-Order ribbon (`12` tokens with clickable mini portraits), streamlined bottom dock, `displayedHp` impact-frame hold during enemy animation playback, universal procedural hit-react (`0.25m` recoil, `120ms` emissive flash, shake, particles), low interior cover props (`<= 1.2m`), free `W/A/S/D` + RMB camera (`[Q]` strictly Supply, `[Z]` recenter, `[Tab]` cycle), and rebalanced combat audio (`+12%` music, `-20%` SFX).
-- **`5:7` Weathered Parchment `[M]` World Map & Production QA Guard:** Tight `5:7` aspect cartography with misty ink-sketch Fog-of-War, feathered color terrain, brass Compass Rose, calibrated click projection, lowercase `Inter` `.bb-unit-s`, and `Ctrl+Shift+Alt+F6/F7/F8` production hotkey guard.
+- **`5:7` Weathered Parchment `[M]` World Map & Production QA Guard:** Tight `5:7` aspect cartography with misty ink-sketch Fog-of-War, feathered color terrain, brass Compass Rose, calibrated click projection, lowercase `Inter` `.bb-unit-s`, and `Ctrl+Shift+Alt+F6/F7/F8/F9` production hotkey guard.
+
+---
+
+## 12. Gate 4.2B Systems Sync (North Boss Crater Final Boss & Blight Core Extraction)
+- **The Hollowed Progenitor (`boss_mutant.glb`, North Boss Crater `(535, 105)`):**
+  - Recommended Lv.7 (`920 HP / 38 ATK / 14 DEF / 4 MOVE`, `baseXp: 520`), escorted by `1× Spore Parasite`, `1× Mire Drake`, `2× Ash-Forged Guard`.
+  - **2-Phase AI (`< 50% HP` Phase Shift):** Phase I (`100%–50% HP`) alternates heavy cleave (`1.15×` + adjacent `0.75×`) and `Miasma Rupture` (`3×3` Orange Tell, `1.55×`, `Blighted` 2r); Phase II (`< 50% HP`) fires once on weapon impact with `+20% ATK`, `Core Vulnerable` (`+15%` incoming Crit chance), empowered cleave (`1.25×`), and `Cataclysmic Pulse` (Cross-pattern AoE radius 2, `1.75×`, `Blighted` 2r, push `1`).
+  - **Tell Interruption:** `Mark Prey` or `Iron Snare` cancelling a Boss Tell applies `Marked` (2r) and emits `TELL INTERRUPTED!`.
+- **Blight Core Extraction & Radiation Hazard:**
+  - Defeating `The Hollowed Progenitor` awards `120s`, `-15%` Village Blight Creep (clamped `0..100%`), `Broken Grand Relic` (`Sovereign Standard`), and `2×2 Sealed Blight Core` placed by priority: (1) `Lead-Lined Containment Bay` (relocating Cargo items if needed) → (2) open `2×2` Cargo → (3) safe Overflow.
+  - Carrying the core outside Ashenford without `Lead-Lined Partition` inflicts `+2%/hr` Village Blight Creep & `-2 HP/hr` crew radiation damage (floored at `1 HP`); sets HUD return indicator & pulses Ashenford's Return Objective Beacon on `[M]`.
 
 

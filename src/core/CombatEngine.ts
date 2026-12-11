@@ -105,6 +105,8 @@ export interface CombatUnit {
   roundCounter: number;
   sporeVulnerable?: boolean;
   enraged?: boolean;
+  phase2?: boolean;
+  coreVulnerable?: boolean;
   baseXp: number;
 }
 
@@ -142,6 +144,7 @@ export interface CombatLogEvent {
     | 'bait'
     | 'vp_hold'
     | 'enrage'
+    | 'phase_shift'
     | 'victory'
     | 'defeat'
     | 'fled';
@@ -169,6 +172,7 @@ export interface CombatSetupOptions {
   patrolId?: string;
   lairId?: string;
   gatekeeperId?: 'z1' | 'z2';
+  isFinalBoss?: boolean;
   enemies: MonsterArchetype[];
   party: Array<{
     id: SpecialistId;
@@ -200,6 +204,7 @@ export interface CombatResult {
   patrolId?: string;
   lairId?: string;
   gatekeeperId?: 'z1' | 'z2';
+  isFinalBoss?: boolean;
   roundsElapsed: number;
   vpRemaining: number;
   xpEarnedLiving: number;
@@ -248,6 +253,7 @@ export class CombatEngine {
   public readonly patrolId?: string;
   public readonly lairId?: string;
   public readonly gatekeeperId?: 'z1' | 'z2';
+  public readonly isFinalBoss: boolean;
   public readonly isBossFight: boolean;
   public readonly bossRecommendedLevel: number;
   public readonly transportTier: TransportTier;
@@ -294,7 +300,8 @@ export class CombatEngine {
     this.patrolId = opts.patrolId;
     this.lairId = opts.lairId;
     this.gatekeeperId = opts.gatekeeperId;
-    this.isBossFight = Boolean(opts.gatekeeperId);
+    this.isFinalBoss = Boolean(opts.isFinalBoss || opts.riskTier === 'final_boss');
+    this.isBossFight = Boolean(opts.gatekeeperId) || this.isFinalBoss;
     this.transportTier = opts.transportTier;
     this.inventory = opts.inventory;
     this.isNight = Boolean(opts.isNight);
@@ -679,7 +686,8 @@ export class CombatEngine {
     let atk = unit.atk;
     if (unit.exhausted) atk *= 0.75;
     if (this.hasStatus(unit, 'atk_debuff')) atk *= 0.8;
-    if (unit.enraged) atk *= 1.15;
+    if (unit.phase2) atk *= 1.2;
+    else if (unit.enraged) atk *= 1.15;
     if (unit.team === 'enemy') {
       const commanderNearby = this.units.some(
         (other) =>
@@ -1105,15 +1113,7 @@ export class CombatEngine {
           this.performStrike(owner, unit, trap.dmgMult, { ignoreEngagedPenalty: true });
         }
         this.applyStatus(unit, 'stunned', 1);
-        if (unit.pendingTell) {
-          this.logs.push({
-            type: 'tell_cancel',
-            unitId: owner?.id,
-            targetId: unit.id,
-            text: `${unit.name}'s ${unit.pendingTell.name} cancelled by Iron Snare!`,
-          });
-          unit.pendingTell = null;
-        }
+        this.cancelTellOn(unit, owner, 'Iron Snare');
         this.logs.push({
           type: 'trap_trigger',
           targetId: unit.id,
@@ -1786,6 +1786,69 @@ export class CombatEngine {
       return `${enemy.name} drags ${prey.name} forward`;
     }
 
+    // Final Boss: The Hollowed Progenitor (boss_mutant — 2 phases)
+    if (enemy.monsterKind === 'boss_mutant') {
+      const cycle = ((enemy.roundCounter - 1) % 2) + 1;
+      if (cycle === 2) {
+        const moved = this.moveAiToward(enemy, target.col, target.row, 2);
+        setSteps(moved);
+        if (enemy.hp > 0 && !this.hasStatus(enemy, 'stunned')) {
+          if (enemy.phase2) {
+            const tiles = this.buildCrossTiles(target.col, target.row, 2);
+            enemy.pendingTell = {
+              id: 'tell_mutant_cataclysm',
+              name: 'Cataclysmic Pulse',
+              tiles,
+              dmgMult: 1.75,
+              statusEffect: 'blighted',
+              statusRounds: 2,
+              pushTiles: 1,
+            };
+            this.logs.push({
+              type: 'tell_set',
+              unitId: enemy.id,
+              text: `${enemy.name} channels Cataclysmic Pulse (Cross AoE Tell)!`,
+            });
+            return `${enemy.name} channels Cataclysmic Pulse`;
+          }
+          const tiles = this.buildBoxTiles(target.col, target.row, 1);
+          enemy.pendingTell = {
+            id: 'tell_mutant_miasma',
+            name: 'Miasma Rupture',
+            tiles,
+            dmgMult: 1.55,
+            statusEffect: 'blighted',
+            statusRounds: 2,
+          };
+          this.logs.push({
+            type: 'tell_set',
+            unitId: enemy.id,
+            text: `${enemy.name} swells for Miasma Rupture (3×3 Tell)!`,
+          });
+          return `${enemy.name} telegraphs Miasma Rupture`;
+        }
+        return `${enemy.name} halts`;
+      }
+
+      const moved = this.moveAiToward(enemy, target.col, target.row, 1);
+      setSteps(moved);
+      if (enemy.hp > 0 && manhattan(enemy.col, enemy.row, target.col, target.row) <= 1) {
+        this.performStrike(enemy, target, enemy.phase2 ? 1.25 : 1.15);
+        for (const adj of this.units) {
+          if (
+            adj.team === 'ally' &&
+            !adj.isTransport &&
+            adj.hp > 0 &&
+            adj.id !== target.id &&
+            manhattan(enemy.col, enemy.row, adj.col, adj.row) <= 1
+          ) {
+            this.performStrike(enemy, adj, enemy.phase2 ? 0.85 : 0.75);
+          }
+        }
+      }
+      return `${enemy.name} slams into ${target.name}`;
+    }
+
     // Hexer (Brady): keeps 2-4 range, sets 2x2 spore Tell
     if (enemy.ai === 'hexer') {
       const d = manhattan(enemy.col, enemy.row, target.col, target.row);
@@ -2000,6 +2063,23 @@ export class CombatEngine {
     return tiles;
   }
 
+  private buildCrossTiles(cx: number, cz: number, radius: number): Array<{ col: number; row: number }> {
+    const tiles: Array<{ col: number; row: number }> = [{ col: cx, row: cz }];
+    for (let d = 1; d <= radius; d++) {
+      for (const [c, r] of [
+        [cx + d, cz],
+        [cx - d, cz],
+        [cx, cz + d],
+        [cx, cz - d],
+      ]) {
+        if (c >= 0 && c < COMBAT_COLS && r >= 0 && r < COMBAT_ROWS) {
+          tiles.push({ col: c, row: r });
+        }
+      }
+    }
+    return tiles;
+  }
+
   private buildBoxTiles(cx: number, cz: number, radius: number): Array<{ col: number; row: number }> {
     const tiles: Array<{ col: number; row: number }> = [];
     for (let dc = -radius; dc <= radius; dc++) {
@@ -2084,7 +2164,8 @@ export class CombatEngine {
     }
 
     const rallyBonusCrit = this.hasStatus(attacker, 'rally_buff') ? 0.15 : 0;
-    const critChance = clamp(attacker.critBonus + rallyBonusCrit + (opts.extraCrit ?? 0), 0, 0.75);
+    const coreVulnCrit = defender.coreVulnerable ? 0.15 : 0;
+    const critChance = clamp(attacker.critBonus + rallyBonusCrit + coreVulnCrit + (opts.extraCrit ?? 0), 0, 0.75);
     const isCrit = this.rng() < critChance;
     const critMult = isCrit ? 1.5 : 1.0;
 
@@ -2116,8 +2197,19 @@ export class CombatEngine {
   }
 
   private checkBossEnrage(unit: CombatUnit): void {
+    if (unit.hp <= 0) return;
+    if (unit.monsterKind === 'boss_mutant' && !unit.phase2 && unit.hp < unit.maxHp * 0.5) {
+      unit.phase2 = true;
+      unit.coreVulnerable = true;
+      this.logs.push({
+        type: 'phase_shift',
+        unitId: unit.id,
+        targetId: unit.id,
+        text: `PHASE II: CORE EXPOSED! (+20% ATK)`,
+      });
+      return;
+    }
     if (
-      unit.hp > 0 &&
       (unit.monsterKind === 'boss_maw' || unit.monsterKind === 'boss_warrok') &&
       !unit.enraged &&
       unit.hp < unit.maxHp * 0.5
@@ -2193,9 +2285,12 @@ export class CombatEngine {
       type: 'tell_cancel',
       unitId: by?.id,
       targetId: target.id,
-      text: `${by?.name ?? 'Party'}'s ${skillName} cancelled ${target.name}'s ${target.pendingTell.name}!`,
+      text: `${by?.name ?? 'Party'}'s ${skillName} interrupted ${target.name}'s ${target.pendingTell.name}!`,
     });
     target.pendingTell = null;
+    if (target.isBoss && target.hp > 0) {
+      this.applyStatus(target, 'marked', 2);
+    }
   }
 
   private tryPushUnit(unit: CombatUnit, dc: number, dr: number, steps: number): void {
@@ -2302,6 +2397,10 @@ export class CombatEngine {
         silverReward = 75;
         creepDelta = -12;
         lootItems.push({ itemId: 'broken_grand_relic', qty: 1 }, { itemId: 'raw_blight_crystal', qty: 1 });
+      } else if (this.isFinalBoss) {
+        silverReward = 120;
+        creepDelta = -15;
+        lootItems.push({ itemId: 'blight_core', qty: 1 }, { itemId: 'broken_grand_relic', qty: 1 });
       } else if (this.riskTier === 'lair') {
         silverReward = 20 + this.zone * 5;
         lootItems.push({ itemId: 'war_salvage', qty: 2 });
@@ -2349,6 +2448,7 @@ export class CombatEngine {
       patrolId: this.patrolId,
       lairId: this.lairId,
       gatekeeperId: this.gatekeeperId,
+      isFinalBoss: this.isFinalBoss,
       roundsElapsed: this.round,
       vpRemaining: this.valorPoints,
       xpEarnedLiving,

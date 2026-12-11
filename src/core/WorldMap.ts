@@ -1489,8 +1489,8 @@ export class WorldMap {
       // Chokepoint 2 Gatekeeper (140, 360) — Warrok + Warzombie + Brady
       { id: 'gk_z2_warlord', name: 'The Cinder-Bound Warlord', displayLabel: 'The Cinder-Bound Warlord · Z2 Gatekeeper (Rec. Lv.6)', tier: 2, isGatekeeper: 'z2', kind: 'boss_warrok', escortKind: 'warzombie', secondaryEscortKind: 'brady', isBoss: true, homeX: CHOKEPOINT_2_POS.x, homeZ: CHOKEPOINT_2_POS.z, patrolRadius: 1.4, speed: 1.5 },
 
-      // Zone 3 Final Boss (Gate 4.3)
-      { id: 'boss_colossus', name: 'The Leaking Colossus', displayLabel: 'The Leaking Colossus · Final Boss (Rec. Lv.8)', tier: 3, kind: 'boss_mutant', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.8, speed: 1.5 },
+      // Zone 3 Final Boss — The Hollowed Progenitor in North Boss Crater
+      { id: 'boss_colossus', name: 'The Hollowed Progenitor', displayLabel: 'The Hollowed Progenitor · Final Boss (Rec. Lv.7)', tier: 3, kind: 'boss_mutant', isBoss: true, homeX: BOSS_CRATER_POS.x, homeZ: BOSS_CRATER_POS.z, patrolRadius: 2.2, speed: 1.4 },
     ];
 
     for (const d of raw) {

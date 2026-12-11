@@ -382,9 +382,11 @@ export class CombatHud {
             ? 'Off-Road Veteran · 1.25× XP'
             : r.riskTier === 'stalker'
               ? 'Night Stalker · 1.35× XP & 2× Silver'
-              : r.gatekeeperId
-                ? `${engine.encounterTitle} Defeated`
-                : 'Road Skirmish · 1.0× XP'
+              : r.isFinalBoss
+                ? 'Zone 3 Boss Crater · Core Extracted · -15% Blight Creep'
+                : r.gatekeeperId
+                  ? `${engine.encounterTitle} Defeated`
+                  : 'Road Skirmish · 1.0× XP'
         : isDefeat
           ? `Defeated by ${engine.encounterTitle}`
           : `Tactical Retreat · ${engine.encounterTitle}`;
@@ -454,11 +456,13 @@ export class CombatHud {
         : '';
 
       const outcomeBannerHtml =
-        isVictory && r.gatekeeperId
-          ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>'
-          : isDefeat
-            ? '<div class="crm-defeat-banner">Retreating to Ashenford Gate · Crew revived at 35% HP · -10% Silver · <span style="white-space: nowrap;">+4% Blight Creep</span></div>'
-            : '';
+        isVictory && r.isFinalBoss
+          ? '<div class="crm-creep-banner">Return to Ashenford Garrison-Town with the Blight Core! · -15% Village Blight Creep</div>'
+          : isVictory && r.gatekeeperId
+            ? '<div class="crm-creep-banner">Canyon Unsealed · -12% Village Blight Creep</div>'
+            : isDefeat
+              ? '<div class="crm-defeat-banner">Retreating to Ashenford Gate · Crew revived at 35% HP · -10% Silver · <span style="white-space: nowrap;">+4% Blight Creep</span></div>'
+              : '';
 
       const buttonsHtml = isDefeat
         ? `
@@ -478,9 +482,11 @@ export class CombatHud {
           <div class="combat-result-modal bb-modal">
             <h2 class="crm-title ${r.outcome}">${
               isVictory
-                ? r.gatekeeperId
-                  ? 'GATEKEEPER SLAIN'
-                  : 'VICTORY'
+                ? r.isFinalBoss
+                  ? 'PROGENITOR SLAIN · BLIGHT CORE SECURED'
+                  : r.gatekeeperId
+                    ? 'GATEKEEPER SLAIN'
+                    : 'VICTORY'
                 : r.outcome === 'fled'
                   ? 'RETREATED SAFELY'
                   : 'EXPEDITION OVERWHELMED'

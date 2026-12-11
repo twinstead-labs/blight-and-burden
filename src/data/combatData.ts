@@ -491,17 +491,17 @@ export const MONSTER_PROFILES: Record<MonsterArchetype, MonsterStatProfile> = {
   },
   boss_mutant: {
     kind: 'boss_mutant',
-    name: 'The Leaking Colossus',
+    name: 'The Hollowed Progenitor',
     rigId: 'boss_mutant',
     ai: 'commander',
-    maxHp: 580,
-    atk: 32,
-    def: 13,
+    maxHp: 920,
+    atk: 38,
+    def: 14,
     move: 4,
-    baseXp: 500,
+    baseXp: 520,
     isBoss: true,
     sporeVulnerable: true,
-    recommendedLevel: 8,
+    recommendedLevel: 7,
   },
 };
 
@@ -611,7 +611,7 @@ export function applyCrewXpToState(
   return { oldLevel, newLevel: curLevel, xpAdded: Math.round(rawXp), unlockedMilestones };
 }
 
-export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper';
+export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper' | 'final_boss';
 
 export interface SquadTemplateEntry {
   name: string;
@@ -654,6 +654,13 @@ export function buildEnemySquadForEncounter(
     return {
       title: 'The Cinder-Bound Warlord',
       members: ['boss_warrok', 'warzombie', 'warzombie', 'brady', 'drake'],
+      isBossFight: true,
+    };
+  }
+  if (riskTier === 'final_boss') {
+    return {
+      title: 'The Hollowed Progenitor',
+      members: ['boss_mutant', 'parasite', 'drake', 'warzombie', 'warzombie'],
       isBossFight: true,
     };
   }

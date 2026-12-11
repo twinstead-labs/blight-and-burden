@@ -69,6 +69,7 @@ export class WorldMapModal {
   private prebakeRowCursor = 0;
   private prebakeFinalized = false;
   private prebakeTimerId: number | undefined;
+  private returnBeaconTimerId: number | undefined;
   private fogCanvas: HTMLCanvasElement | null = null;
   private revealBufferCanvas: HTMLCanvasElement | null = null;
   private displayCanvas: HTMLCanvasElement | null = null;
@@ -127,15 +128,36 @@ export class WorldMapModal {
     // Keep Overworld ambience running (suspendAudio = false)
     this.state.setModalOpen(true, false);
     this.render();
+    this.startReturnBeaconPulseIfNeeded();
   }
 
   public close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.stopReturnBeaconPulse();
     this.backdropEl.classList.add('hidden');
     if (this.tooltipEl) this.tooltipEl.classList.add('hidden');
     if (!this.state.isAudioSuspended) {
       this.state.setModalOpen(false, false);
+    }
+  }
+
+  private startReturnBeaconPulseIfNeeded(): void {
+    this.stopReturnBeaconPulse();
+    if (!this.isOpen || !this.state.carryingBlightCore || typeof window === 'undefined') return;
+    this.returnBeaconTimerId = window.setInterval(() => {
+      if (!this.isOpen || !this.state.carryingBlightCore) {
+        this.stopReturnBeaconPulse();
+        return;
+      }
+      this.redrawCanvasComposite();
+    }, 180);
+  }
+
+  private stopReturnBeaconPulse(): void {
+    if (this.returnBeaconTimerId !== undefined && typeof window !== 'undefined') {
+      window.clearInterval(this.returnBeaconTimerId);
+      this.returnBeaconTimerId = undefined;
     }
   }
 
@@ -163,6 +185,7 @@ export class WorldMapModal {
         this.inCombat = true;
         if (this.isOpen) {
           this.isOpen = false;
+          this.stopReturnBeaconPulse();
           this.backdropEl.classList.add('hidden');
         }
       }),
@@ -628,6 +651,21 @@ export class WorldMapModal {
       ctx.strokeStyle = isSelected ? '#fff2d2' : '#24180d';
       ctx.lineWidth = isSelected ? 2.0 : 1.4;
       if (h.id === 'ashenford') {
+        if (this.state.carryingBlightCore) {
+          const pulse = 0.5 + 0.5 * Math.sin((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.006);
+          ctx.save();
+          ctx.strokeStyle = `rgba(243, 200, 114, ${(0.55 + pulse * 0.4).toFixed(2)})`;
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.arc(0, 0, 9.5 + pulse * 4.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255, 226, 152, 0.72)';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 14.5 + pulse * 3.0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
         // Weathered sepia & warm brass crenellated keep silhouette
         ctx.beginPath();
         ctx.moveTo(-6, 5);
@@ -663,8 +701,16 @@ export class WorldMapModal {
       markers.push({
         x: h.iconX,
         z: h.iconZ,
-        title: h.name,
-        sub: ft.canTravel ? `Fast-Travel Ready (~${ft.hours}h · -${ft.stamCost} Stam)` : ft.reason ?? 'Safe Haven',
+        title:
+          h.id === 'ashenford' && this.state.carryingBlightCore
+            ? 'RETURN OBJECTIVE · Ashenford Garrison-Town'
+            : h.name,
+        sub:
+          h.id === 'ashenford' && this.state.carryingBlightCore
+            ? 'Bring the Blight Core home to Ashenford'
+            : ft.canTravel
+              ? `Fast-Travel Ready (~${ft.hours}h · -${ft.stamCost} Stam)`
+              : ft.reason ?? 'Safe Haven',
         havenId: h.id,
       });
     }
@@ -810,24 +856,44 @@ export class WorldMapModal {
     }
 
     // Boss Crater
-    if (exp(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z)) {
+    if (exp(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z) || this.state.finalBossDefeated) {
       const mx = BOSS_CRATER_POS.x / 2;
       const my = BOSS_CRATER_POS.z / 2;
+      const cleared = this.state.finalBossDefeated;
       ctx.save();
-      ctx.strokeStyle = '#c470ff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#3a145c';
-      ctx.fill();
+      if (cleared) {
+        ctx.fillStyle = '#4e9e68';
+        ctx.strokeStyle = '#142619';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#ecfff0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(mx - 2.6, my);
+        ctx.lineTo(mx - 0.6, my + 2.3);
+        ctx.lineTo(mx + 3.0, my - 2.2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#c470ff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#3a145c';
+        ctx.fill();
+      }
       ctx.restore();
 
       markers.push({
         x: BOSS_CRATER_POS.x,
         z: BOSS_CRATER_POS.z,
         title: 'The Boss Crater',
-        sub: 'Zone 3 Source · The Leaking Colossus (Gate 4.3)',
+        sub: cleared
+          ? 'Crater Cleared ✓ · Blight Core Extracted'
+          : 'Zone 3 Source · The Hollowed Progenitor (Rec. Lv.7)',
       });
     }
 

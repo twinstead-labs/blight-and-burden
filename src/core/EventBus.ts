@@ -116,13 +116,15 @@ export interface EventMap {
   'combat:sfx': CombatSfxKind;
   'combat:battle-ambience': boolean;
   'combat:scout-warning': {
-    gatekeeperId: 'z1' | 'z2';
+    gatekeeperId?: 'z1' | 'z2';
+    isFinalBoss?: boolean;
+    leadLinedReady?: boolean;
     bossName: string;
     recommendedLevel: number;
     partyAvgLevel: number;
     zone: ZoneId;
   };
-  'combat:scout-decision': { engage: boolean; gatekeeperId: 'z1' | 'z2' };
+  'combat:scout-decision': { engage: boolean; gatekeeperId?: 'z1' | 'z2'; isFinalBoss?: boolean };
 }
 
 type Listener<T> = (payload: T) => void;

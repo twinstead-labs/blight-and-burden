@@ -2311,8 +2311,9 @@ export class DioramaScene {
         return { def, unit: wUnit, escorts: [], targetX: def.homeX, targetZ: def.homeZ, waitMs: 500 };
       }
 
-      const scale = def.isBoss ? 1.25 : 1.0;
-      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, def.isBoss ? 1.45 : 1.0, true, isStalker);
+      const scale = def.kind === 'boss_mutant' ? 1.35 : def.isBoss ? 1.25 : 1.0;
+      const shadowSc = def.kind === 'boss_mutant' ? 1.65 : def.isBoss ? 1.45 : 1.0;
+      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, shadowSc, true, isStalker);
       const escorts: AnimatedUnit[] = [];
 
       for (const [eIdx, ek] of ([def.escortKind, def.secondaryEscortKind].filter(Boolean) as MonsterArchetype[]).entries()) {
@@ -2670,10 +2671,23 @@ export class DioramaScene {
         }
       } else if (qaAllowed && k === 'f9') {
         e.preventDefault();
-        this.state.partyX = CHOKEPOINT_1_POS.x;
-        this.state.partyZ = CHOKEPOINT_1_POS.z + 11.5;
+        this.activeWaypoints = [];
+        const warpX = BOSS_CRATER_POS.x - 13.5;
+        const warpZ = BOSS_CRATER_POS.z + 13.5;
+        const wy = this.state.map.getWalkableHeight(warpX, warpZ);
+        this.state.partyX = warpX;
+        this.state.partyZ = warpZ;
+        this.heroUnit.root.position.set(warpX, wy, warpZ);
+        this.setContactShadow(this.heroUnit.shadowIdx, warpX, wy, warpZ, this.heroUnit.shadowScale, true);
         this.encounterCooldownMs = 0;
+        this.fogCtrl.revealAt(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z, 45, true);
+        this.fogCtrl.revealAt(warpX, warpZ, 45, true);
         this.snapFormationImmediately();
+        EventBus.emit('state:changed', undefined);
+        EventBus.emit('toast:show', {
+          text: 'QA: Warped beside North Boss Crater — step north-east to engage The Hollowed Progenitor',
+          tone: 'amber',
+        });
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -2859,10 +2873,11 @@ export class DioramaScene {
         const gk = this.pendingGatekeeperPatrol;
         this.pendingGatekeeperPatrol = null;
         if (!gk) return;
+        const isFinalBoss = gk.def.isBoss && !gk.def.isGatekeeper;
         if (!engage) {
           this.encounterCooldownMs = 3000;
-          const pushX = gk.def.homeX;
-          const pushZ = gk.def.homeZ + 15.5;
+          const pushX = isFinalBoss ? gk.def.homeX - 13.5 : gk.def.homeX;
+          const pushZ = isFinalBoss ? gk.def.homeZ + 13.5 : gk.def.homeZ + 15.5;
           const py = this.state.map.getWalkableHeight(pushX, pushZ);
           this.state.partyX = pushX;
           this.state.partyZ = pushZ;
@@ -2870,6 +2885,17 @@ export class DioramaScene {
           this.setContactShadow(this.heroUnit.shadowIdx, pushX, py, pushZ, this.heroUnit.shadowScale, true);
           this.snapFormationImmediately();
           EventBus.emit('toast:show', { text: `Fell back from ${gk.def.name} to regroup.`, tone: 'info' });
+          return;
+        }
+        if (isFinalBoss) {
+          const squad = buildEnemySquadForEncounter(3, 'final_boss');
+          this.enterCombat({
+            zone: 3,
+            riskTier: 'final_boss',
+            encounterTitle: squad.title,
+            isFinalBoss: true,
+            enemies: squad.members,
+          });
           return;
         }
         const squad = buildEnemySquadForEncounter(gk.def.zone, 'gatekeeper', gk.def.isGatekeeper);
@@ -3701,10 +3727,11 @@ export class DioramaScene {
 
   private syncDefeatedGatekeepers(): void {
     for (const p of this.patrols) {
-      if (!p.def.isGatekeeper) continue;
+      if (!p.def.isGatekeeper && !p.def.isBoss) continue;
       const defeated =
         (p.def.isGatekeeper === 'z1' && this.state.gatekeepersDefeated.z1) ||
-        (p.def.isGatekeeper === 'z2' && this.state.gatekeepersDefeated.z2);
+        (p.def.isGatekeeper === 'z2' && this.state.gatekeepersDefeated.z2) ||
+        (p.def.isBoss && !p.def.isGatekeeper && this.state.finalBossDefeated);
       const targets = [p.unit, ...p.escorts];
       for (const u of targets) {
         u.root.userData.defeated = defeated;
@@ -3735,11 +3762,12 @@ export class DioramaScene {
 
   private enterCombat(opts: {
     zone: 1 | 2 | 3;
-    riskTier: 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper';
+    riskTier: 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper' | 'final_boss';
     encounterTitle: string;
     patrolId?: string;
     lairId?: string;
     gatekeeperId?: 'z1' | 'z2';
+    isFinalBoss?: boolean;
     enemies: MonsterArchetype[];
     surprised?: boolean;
     isNight?: boolean;
@@ -3751,15 +3779,17 @@ export class DioramaScene {
     this.keysDown.clear();
     this.audio.playBattleMusic(true);
 
-    const arenaType: CombatArenaType = opts.gatekeeperId
-      ? 'canyon_pass'
-      : this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ) <= 14
-        ? 'road_ambush'
-        : opts.zone === 1
-          ? 'forest_clearing'
-          : opts.zone === 2
-            ? 'mire_hollow'
-            : 'ash_crater';
+    const arenaType: CombatArenaType = opts.isFinalBoss
+      ? 'ash_crater'
+      : opts.gatekeeperId
+        ? 'canyon_pass'
+        : this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ) <= 14
+          ? 'road_ambush'
+          : opts.zone === 1
+            ? 'forest_clearing'
+            : opts.zone === 2
+              ? 'mire_hollow'
+              : 'ash_crater';
 
     const engine = new CombatEngine({
       zone: opts.zone,
@@ -3769,6 +3799,7 @@ export class DioramaScene {
       patrolId: opts.patrolId,
       lairId: opts.lairId,
       gatekeeperId: opts.gatekeeperId,
+      isFinalBoss: opts.isFinalBoss,
       enemies: opts.enemies,
       party: this.state.party.map((m) => ({
         id: m.id,
@@ -3926,8 +3957,13 @@ export class DioramaScene {
         this.setContactShadow(p.unit.shadowIdx, 0, 0, 0, 0, false);
         continue;
       }
+      if (p.def.isBoss && !p.def.isGatekeeper && this.state.finalBossDefeated) {
+        p.unit.root.visible = false;
+        this.setContactShadow(p.unit.shadowIdx, 0, 0, 0, 0, false);
+        continue;
+      }
 
-      if (p.unit.root.visible && p.def.isGatekeeper && p.unit.roarAction && p.unit.roarCooldownS !== undefined) {
+      if (p.unit.root.visible && (p.def.isGatekeeper || p.def.isBoss) && p.unit.roarAction && p.unit.roarCooldownS !== undefined) {
         p.unit.roarCooldownS -= dt;
         if (p.unit.roarCooldownS <= 0) {
           p.unit.roarCooldownS = 7 + Math.random() * 4;
@@ -3965,15 +4001,33 @@ export class DioramaScene {
           });
           return;
         }
-      } else if (
-        this.encounterCooldownMs <= 0 &&
-        Math.hypot(hx - p.unit.root.position.x, hz - p.unit.root.position.z) <= 4.0
-      ) {
-        this.encounterCooldownMs = 3000;
-        EventBus.emit('toast:show', {
-          text: `${p.def.displayLabel} — Final Boss encounter unlocks in Gate 4.3`,
-          tone: 'blight',
-        });
+      } else if (p.def.isBoss && !p.def.isGatekeeper && !this.state.finalBossDefeated) {
+        const dBoss = Math.hypot(hx - p.def.homeX, hz - p.def.homeZ);
+        if (dBoss <= 15.0 && this.encounterCooldownMs <= 0 && !this.state.isModalOpen) {
+          this.activeWaypoints = [];
+          this.isPointerDown = false;
+          this.keysDown.clear();
+          if (p.unit.roarAction) {
+            p.unit.roarActiveS = 1.8;
+            p.unit.roarAction.reset().fadeIn(0.1).play();
+          }
+          this.pendingGatekeeperPatrol = p;
+          this.state.setModalOpen(true);
+          const avgLv = Number(
+            (this.state.party.reduce((s, m) => s + m.level, 0) / Math.max(1, this.state.party.length)).toFixed(1)
+          );
+          const recLv = MONSTER_PROFILES[p.def.kind].recommendedLevel ?? 7;
+          EventBus.emit('combat:sfx', 'monster_roar');
+          EventBus.emit('combat:scout-warning', {
+            isFinalBoss: true,
+            bossName: p.def.name,
+            recommendedLevel: recLv,
+            partyAvgLevel: avgLv,
+            zone: 3,
+            leadLinedReady: this.state.leadLinedPartitionInstalled,
+          });
+          return;
+        }
       }
     }
 

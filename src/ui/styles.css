@@ -861,6 +861,48 @@ body,
   display: none;
 }
 
+.sb-close-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.sb-containment-banner {
+  padding: 6px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.sb-containment-banner.hidden {
+  display: none;
+}
+
+.sb-containment-banner.ready {
+  color: #a6f2bc;
+  background: rgba(24, 68, 38, 0.72);
+  border: 1px solid #4ca368;
+}
+
+.sb-containment-banner.warn {
+  color: #ffd79a;
+  background: rgba(88, 56, 18, 0.74);
+  border: 1px solid #d49038;
+}
+
+#hud-core-badge.core-return {
+  color: #f6d58f;
+  background: rgba(74, 52, 20, 0.88);
+  border-color: #c99b49;
+}
+
+#hud-core-badge.core-hazard {
+  color: #ffb8b0;
+  background: rgba(96, 22, 22, 0.88);
+  border-color: #c94b45;
+}
+
 .scout-warning-actions {
   display: flex;
   gap: 8px;
@@ -1183,6 +1225,26 @@ body,
   background: rgba(168, 42, 42, 0.35);
   border: 1px solid #d9534f;
   color: #f6b0ae;
+}
+
+.inv-core-status {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.inv-core-status.contained {
+  background: rgba(34, 92, 54, 0.42);
+  border: 1px solid #4ca96c;
+  color: #b7efc7;
+}
+
+.inv-core-status.unshielded {
+  background: rgba(138, 32, 32, 0.45);
+  border: 1px solid #d9534f;
+  color: #ffbeb8;
 }
 
 .inv-crew-row {

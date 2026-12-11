@@ -65,6 +65,8 @@ export interface SavePayloadV1 {
   leadLinedPartitionInstalled?: boolean;
   leadLiningSchematicFound?: boolean;
   waterskinBuffDistRemainingM?: number;
+  finalBossDefeated?: boolean;
+  carryingBlightCore?: boolean;
 }
 
 export interface StorageLike {

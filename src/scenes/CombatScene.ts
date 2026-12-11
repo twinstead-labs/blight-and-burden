@@ -418,7 +418,9 @@ export class CombatScene {
           const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
           elev = Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
         } else if (arenaType === 'ash_crater') {
-          elev = Math.min(9.5, outDist * 0.24) + wave * 0.65;
+          const southOpen = 1 - smoothstep01(7.0, 13.5, lz);
+          const rim = Math.min(12.5, Math.pow(outDist / 13.0, 0.85) * 11.5);
+          elev = (rim + wave * 0.72) * southOpen;
         } else if (arenaType === 'mire_hollow') {
           elev = Math.min(4.2, outDist * 0.09) + wave * 0.55;
         } else {
@@ -487,7 +489,11 @@ export class CombatScene {
           const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
           return Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
         }
-        if (arenaType === 'ash_crater') return Math.min(9.5, outDist * 0.24) + wave * 0.65;
+        if (arenaType === 'ash_crater') {
+          const southOpen = 1 - smoothstep01(7.0, 13.5, lz);
+          const rim = Math.min(12.5, Math.pow(outDist / 13.0, 0.85) * 11.5);
+          return (rim + wave * 0.72) * southOpen;
+        }
         if (arenaType === 'mire_hollow') return Math.min(4.2, outDist * 0.09) + wave * 0.55;
         return Math.min(6.2, outDist * 0.14) + wave * 0.7;
       };
@@ -499,6 +505,7 @@ export class CombatScene {
         const wz = this.arenaCenterZ + Math.sin(ang) * rad;
         if (wx > -1.5 && wx < wM + 1.5 && wz > -1.5 && wz < dM + 1.5) continue;
         if (arenaType === 'canyon_pass' && Math.abs(wx - this.arenaCenterX) < 5.5) continue;
+        if (arenaType === 'ash_crater' && wz - this.arenaCenterZ > 8.5) continue;
         const wy = samplePerimeterY(wx, wz);
 
         if (i % 3 === 0) {
@@ -537,6 +544,38 @@ export class CombatScene {
       this.addInstancedBackdrop(bd.bush, bushMats);
       this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
       this.addInstancedBackdrop(bd.palisadeStakes, stakeMats);
+
+      if (arenaType === 'ash_crater') {
+        const fissureGeo = new THREE.PlaneGeometry(3.4, 0.42);
+        fissureGeo.rotateX(-Math.PI / 2);
+        const fissureMat = new THREE.MeshBasicMaterial({
+          color: 0x9b54df,
+          transparent: true,
+          opacity: 0.65,
+          depthWrite: false,
+        });
+        const fissureCount = 14;
+        const fissureInst = new THREE.InstancedMesh(fissureGeo, fissureMat, fissureCount);
+        const fd = new THREE.Object3D();
+        let fIdx = 0;
+        for (let i = 0; i < fissureCount; i++) {
+          const ang = -Math.PI * 0.88 + (i / (fissureCount - 1)) * (Math.PI * 0.76);
+          const rad = 16.5 + (i % 3) * 3.4;
+          const fx = this.arenaCenterX + Math.cos(ang) * rad * 1.15;
+          const fz = this.arenaCenterZ + Math.sin(ang) * rad;
+          const fy = samplePerimeterY(fx, fz) + 0.08;
+          fd.position.set(fx, fy, fz);
+          fd.rotation.set(0, -ang + Math.PI * 0.5, 0);
+          fd.scale.set(1 + (i % 2) * 0.35, 1, 1);
+          fd.updateMatrix();
+          fissureInst.setMatrixAt(fIdx++, fd.matrix);
+        }
+        fissureInst.count = fIdx;
+        fissureInst.instanceMatrix.needsUpdate = true;
+        this.scene.add(fissureInst);
+        this.localGeometries.push(fissureGeo);
+        this.localMaterials.push(fissureMat);
+      }
     }
 
     // Low Tactical Cover Obstacles inside 12x9 grid (height <= 1.2m; zero tall trees obstructing unit sightlines)
@@ -984,24 +1023,7 @@ export class CombatScene {
       const clickedUnit = this.engine.getUnitAt(tile.col, tile.row);
 
       if (this.selectedSkillIndex !== null && activeId) {
-        const res = this.engine.executeSkill(activeId, this.selectedSkillIndex, tile.col, tile.row);
-        if (res.ok) {
-          const casterVis = this.unitVisuals.get(activeId);
-          const u = this.engine.getUnit(activeId);
-          if (casterVis && u) {
-            const clipPref =
-              u.specialistId === 'hunter'
-                ? ['attack_bow', 'cast_skill']
-                : u.specialistId === 'herbalist' || u.specialistId === 'tinker'
-                  ? ['cast_skill_spell', 'cast_skill', 'attack_melee']
-                  : ['attack_melee_combo', 'attack_melee'];
-            this.playOneShot(casterVis, clipPref, 0.5);
-          }
-          this.selectedSkillIndex = null;
-          this.syncAfterEngineMutation();
-          return;
-        }
-        EventBus.emit('toast:show', { text: res.reason ?? 'Invalid target', tone: 'info' });
+        void this.runPlayerSkillSequence(activeId, this.selectedSkillIndex, tile.col, tile.row);
         return;
       }
 
@@ -1139,6 +1161,74 @@ export class CombatScene {
     }
   }
 
+  private async runPlayerSkillSequence(
+    actorId: string,
+    skillIndex: 0 | 1 | 2,
+    targetCol: number,
+    targetRow: number
+  ): Promise<void> {
+    if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
+    const prevOutcome = this.engine.outcome;
+    const res = this.engine.executeSkill(actorId, skillIndex, targetCol, targetRow);
+    if (!res.ok) {
+      EventBus.emit('toast:show', { text: res.reason ?? 'Invalid target', tone: 'info' });
+      return;
+    }
+
+    this.selectedSkillIndex = null;
+    this.isAnimatingAction = true;
+    try {
+      const logsNow = this.engine.logs.slice(this.processedLogCount);
+      const hasCombatImpact = logsNow.some(
+        (l) =>
+          l.type === 'damage' ||
+          l.type === 'aoo' ||
+          l.type === 'heal' ||
+          l.type === 'phase_shift' ||
+          l.type === 'enrage' ||
+          l.type === 'death' ||
+          l.type === 'tell_cancel'
+      );
+
+      const casterVis = this.unitVisuals.get(actorId);
+      const u = this.engine.getUnit(actorId);
+      if (casterVis && u) {
+        const tx = tileToWorldX(targetCol);
+        const tz = tileToWorldZ(targetRow);
+        if (Math.hypot(tx - casterVis.posX, tz - casterVis.posZ) > 0.05) {
+          casterVis.root.rotation.y = Math.atan2(tx - casterVis.posX, tz - casterVis.posZ);
+        }
+        const clipPref =
+          u.specialistId === 'hunter'
+            ? ['attack_bow', 'cast_skill']
+            : u.specialistId === 'herbalist' || u.specialistId === 'tinker'
+              ? ['cast_skill_spell', 'cast_skill', 'attack_melee']
+              : ['attack_melee_combo', 'attack_melee'];
+        this.playOneShot(casterVis, clipPref, 0.5);
+      }
+
+      if (hasCombatImpact) {
+        this.syncUnitVisualsAndDeaths(false);
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
+        await this.delayMs(240);
+        if (this.destroyed) return;
+      }
+
+      this.syncAfterEngineMutation();
+      if (prevOutcome === 'active' && this.engine.outcome !== 'active') {
+        await this.delayMs(140);
+      }
+    } finally {
+      if (!this.destroyed) {
+        this.isAnimatingAction = false;
+        this.rebuildTacticalIndicators();
+        this.rebuildHoverOverlay();
+        EventBus.emit('combat:ui-sync', undefined);
+      }
+    }
+  }
+
   private syncAfterEngineMutation(): void {
     this.syncUnitVisualsAndDeaths(true);
 
@@ -1200,6 +1290,19 @@ export class CombatScene {
       const vis = this.unitVisuals.get(log.unitId);
       if (vis) this.spawnFloatingPopup(vis.posX, 2.7, vis.posZ, 'ENRAGED! +15% ATK', 'crit');
       EventBus.emit('combat:sfx', 'monster_roar');
+      return;
+    }
+
+    if (log.type === 'phase_shift' && log.unitId) {
+      const vis = this.unitVisuals.get(log.unitId);
+      if (vis) {
+        this.playOneShot(vis, ['mob_roaring'], 0.65);
+        this.spawnFloatingPopup(vis.posX, 2.85, vis.posZ, 'PHASE II: CORE EXPOSED! (+20% ATK)', 'crit');
+      }
+      this.hitStopMs = 90;
+      this.shakeAmp = 0.45;
+      EventBus.emit('combat:sfx', 'monster_roar');
+      EventBus.emit('toast:show', { text: 'PHASE II: CORE EXPOSED! (+20% ATK · Core Vulnerable +15% Crit)', tone: 'blight' });
       return;
     }
 
@@ -1286,7 +1389,7 @@ export class CombatScene {
       EventBus.emit('combat:sfx', log.skillId?.includes('hexer') ? 'magic_cast' : 'monster_roar');
     } else if (log.type === 'tell_cancel' && log.targetId) {
       const vis = this.unitVisuals.get(log.targetId);
-      if (vis) this.spawnFloatingPopup(vis.posX, 2.3, vis.posZ, 'TELL CANCELLED!', 'flank');
+      if (vis) this.spawnFloatingPopup(vis.posX, 2.3, vis.posZ, 'TELL INTERRUPTED!', 'flank');
     } else if (log.type === 'trap_trigger' && log.col !== undefined && log.row !== undefined) {
       this.spawnFloatingPopup(tileToWorldX(log.col), 1.8, tileToWorldZ(log.row), 'SNARED + STUNNED!', 'crit');
     }
