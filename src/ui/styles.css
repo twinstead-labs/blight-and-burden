@@ -551,6 +551,8 @@ body,
   position: fixed;
   pointer-events: auto;
   cursor: pointer;
+  align-items: center;
+  gap: 5px;
   transform: translate(-50%, -100%);
   padding: 2px 8px;
   font-family: 'Cinzel', Georgia, serif;
@@ -1641,11 +1643,11 @@ body,
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   max-width: calc(100vw - 24px);
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 4px 8px;
+  padding: 3px 6px;
   background: rgba(16, 20, 24, 0.92);
   border: 1px solid var(--border-brass);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
@@ -1654,17 +1656,34 @@ body,
 .ctr-token {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex: 0 0 auto;
-  height: 26px;
-  padding: 2px 7px;
-  font-size: 9.5px;
+  height: 28px;
+  padding: 1px 6px 1px 2px;
+  font-size: 9px;
   font-weight: 700;
   white-space: nowrap;
   border: 1px solid var(--border-iron);
   background: #1a2026;
   color: var(--text-parchment);
   box-sizing: border-box;
+  transition: opacity 140ms ease;
+}
+
+.ctr-token.spent {
+  opacity: 0.45;
+}
+
+.ctr-spent-dot {
+  font-size: 8.5px;
+  color: #8ee0a3;
+  margin-left: 1px;
+}
+
+.ctr-lbl {
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 button.ctr-token.ally {
@@ -1677,7 +1696,6 @@ button.ctr-token.ally:hover:not(:disabled) {
 
 button.ctr-token.ally:disabled {
   cursor: default;
-  opacity: 0.72;
 }
 
 .ctr-token.ally.selected,
@@ -1689,8 +1707,8 @@ button.ctr-token.ally:disabled {
 
 .ctr-portrait,
 .ctr-enemy-emblem {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 2px;
   border: 1px solid var(--border-brass);
   flex-shrink: 0;
@@ -1710,10 +1728,23 @@ button.ctr-token.ally:disabled {
   color: #f4a49c;
 }
 
-.ctr-token.enemy.boss .ctr-enemy-emblem {
-  background: rgba(84, 42, 18, 0.95);
-  border-color: #d9822b;
-  color: #ffd088;
+.ctr-token.enemy.boss {
+  border-color: #e6a83a;
+  background: linear-gradient(180deg, rgba(72, 24, 24, 0.96), rgba(38, 16, 16, 0.96));
+  color: #ffd88a;
+  box-shadow: 0 0 0 1px rgba(230, 168, 58, 0.35);
+}
+
+.ctr-token.enemy.boss .ctr-enemy-emblem,
+.ctr-token.enemy.boss .ctr-portrait {
+  background: rgba(102, 34, 20, 0.96);
+  border-color: #f3c46b;
+  color: #ffe29e;
+}
+
+.ctr-boss-crown {
+  color: #f4c668;
+  flex-shrink: 0;
 }
 
 .ctr-token.enemy {
@@ -1812,21 +1843,24 @@ button.ctr-token.ally:disabled {
   align-self: center;
   pointer-events: auto;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 10px;
-  padding: 8px 10px;
+  min-height: 78px;
+  max-height: 84px;
+  padding: 5px 10px;
   background: rgba(16, 20, 24, 0.94);
   border: 1px solid var(--border-brass);
   box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.24), 0 8px 24px rgba(0, 0, 0, 0.78);
+  box-sizing: border-box;
 }
 
 .cbb-unit-card {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding-right: 12px;
+  gap: 8px;
+  padding-right: 10px;
   border-right: 1px solid var(--border-iron);
-  min-width: 198px;
+  min-width: 192px;
 }
 
 .cbb-portrait {
@@ -1840,7 +1874,7 @@ button.ctr-token.ally:disabled {
 .cbb-stats {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   flex: 1;
 }
 
@@ -1894,18 +1928,19 @@ button.ctr-token.ally:disabled {
 .cbb-center-col {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 3px;
 }
 
 .cbb-vp-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
+  height: 12px;
 }
 
 .cbb-vp-lbl {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--accent-amber);
@@ -1917,8 +1952,8 @@ button.ctr-token.ally:disabled {
 }
 
 .vp-diamond {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   transform: rotate(45deg);
   border: 1px solid var(--border-brass);
   background: #14181d;
@@ -1934,17 +1969,24 @@ button.ctr-token.ally:disabled {
   gap: 6px;
 }
 
+.combat-skill-wrap {
+  position: relative;
+}
+
 .combat-skill-card {
-  width: 88px;
+  width: 92px;
+  height: 55px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 5px 6px;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 4px;
   background: var(--ledger-panel);
   border: 1px solid var(--border-iron);
   color: var(--text-parchment);
   cursor: pointer;
+  box-sizing: border-box;
 }
 
 .combat-skill-card:hover:not(:disabled) {
@@ -1962,16 +2004,46 @@ button.ctr-token.ally:disabled {
   cursor: default;
 }
 
-.csc-top {
-  width: 100%;
+.csc-icon-slot {
+  position: relative;
+  width: 40px;
+  height: 40px;
   display: flex;
-  justify-content: space-between;
-  font-size: 9px;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 14, 19, 0.92);
+  border: 1px solid rgba(154, 125, 82, 0.35);
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.csc-art-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 2px;
+}
+
+.csc-key,
+.csc-vp {
+  position: absolute;
+  top: 1px;
+  padding: 0 3px;
+  font-size: 7.5px;
   font-weight: 700;
+  line-height: 1.25;
+  background: rgba(10, 12, 16, 0.85);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.csc-key {
+  left: 1px;
   color: var(--text-muted);
 }
 
 .csc-vp {
+  right: 1px;
   color: var(--accent-amber);
 }
 
@@ -1979,14 +2051,59 @@ button.ctr-token.ally:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 22px;
   height: 22px;
 }
 
 .csc-name {
-  font-size: 9.5px;
+  width: 100%;
+  font-size: 9px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: 1.1;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.csc-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 220px;
+  padding: 6px 8px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 110ms ease;
+  z-index: 40;
+}
+
+.combat-skill-wrap:hover .csc-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.csc-tip-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--accent-amber);
+  margin-bottom: 2px;
+}
+
+.csc-tip-body {
+  font-size: 9.5px;
+  color: var(--text-parchment);
+  line-height: 1.3;
+}
+
+.csc-tip-note {
+  margin-top: 3px;
+  font-size: 9px;
+  color: #8ee0a3;
 }
 
 .cbb-qm-col {
@@ -1996,11 +2113,18 @@ button.ctr-token.ally:disabled {
   gap: 4px;
   padding-left: 10px;
   border-left: 1px solid var(--border-iron);
-  min-width: 126px;
+  min-width: 174px;
+}
+
+.cbb-qm-top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .cbb-supply-wrap {
   position: relative;
+  flex: 1;
 }
 
 .combat-supply-pop {
@@ -2054,7 +2178,17 @@ button.ctr-token.ally:disabled {
   color: var(--accent-amber);
 }
 
+.cbb-qm-top .cbb-supply-btn,
+.cbb-qm-top .cbb-qm-btn {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 9.5px;
+  white-space: nowrap;
+}
+
 .cbb-end-btn {
+  padding: 5px 8px;
+  font-size: 10.5px;
   background: #2b2319;
   border-color: var(--border-brass);
   color: var(--accent-amber);
@@ -2392,8 +2526,9 @@ button.ctr-token.ally:disabled {
 
 .combat-fps-pill {
   position: fixed;
-  right: 12px;
-  bottom: 12px;
+  left: 14px;
+  bottom: 14px;
+  right: auto;
   pointer-events: auto;
   font-size: 10px;
   font-weight: 700;
@@ -2410,6 +2545,39 @@ button.ctr-token.ally:disabled {
 
 
 /* ---------- Camp Modal ([C]) & Ashenford Village Economy Modal ---------- */
+.bb-modal,
+.camp-modal,
+.village-modal {
+  scrollbar-width: thin;
+  scrollbar-color: #8b7355 #10141a;
+}
+
+.bb-modal::-webkit-scrollbar,
+.camp-modal::-webkit-scrollbar,
+.village-modal::-webkit-scrollbar {
+  width: 6px;
+}
+
+.bb-modal::-webkit-scrollbar-track,
+.camp-modal::-webkit-scrollbar-track,
+.village-modal::-webkit-scrollbar-track {
+  background: #0d1016;
+}
+
+.bb-modal::-webkit-scrollbar-thumb,
+.camp-modal::-webkit-scrollbar-thumb,
+.village-modal::-webkit-scrollbar-thumb {
+  background: #6c573c;
+  border-radius: 3px;
+  border: 1px solid #9a7d52;
+}
+
+.bb-modal::-webkit-scrollbar-thumb:hover,
+.camp-modal::-webkit-scrollbar-thumb:hover,
+.village-modal::-webkit-scrollbar-thumb:hover {
+  background: #9a7d52;
+}
+
 .camp-modal,
 .village-modal {
   position: relative;
@@ -2898,15 +3066,15 @@ button.ctr-token.ally:disabled {
 .vm-trade-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .vm-trade-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 9px;
+  gap: 8px;
+  padding: 4px 8px;
   background: rgba(16, 20, 26, 0.88);
   border: 1px solid #303742;
 }

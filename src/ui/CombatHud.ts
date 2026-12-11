@@ -1,6 +1,7 @@
 import type { CombatEngine, CombatUnit } from '../core/CombatEngine.ts';
 import { EventBus, type CombatController } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
+import { getEnemyPortraitUrl, getSkillIconUrl } from '../data/combatArtSlots.ts';
 import {
   getXpToNextLevel,
   MILESTONE_LABELS,
@@ -67,6 +68,9 @@ const SVG_ENEMY_BEAST =
 const SVG_ENEMY_RAIDER =
   '<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 1.5a4.8 4.8 0 0 0-4.8 4.8c0 1.6.8 3 2 3.8V12h5.6v-1.9c1.2-.8 2-2.2 2-3.8A4.8 4.8 0 0 0 8 1.5ZM6.2 7.2a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm3.6 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>';
 
+const SVG_BOSS_CROWN =
+  '<svg class="ctr-boss-crown" width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 12.5h12v1.8H2v-1.8Zm0-1L1 5l4 3 3-4.5L11 8l4-3-1 6.5H2Z"/></svg>';
+
 function enemyEmblemSvg(u: CombatUnit): string {
   if (u.isBoss) return SVG_ENEMY_BOSS;
   if (u.monsterKind === 'wolf' || u.monsterKind === 'drake') return SVG_ENEMY_BEAST;
@@ -79,11 +83,11 @@ const SVG_SILVER_COIN =
 function shortTurnLabel(u: CombatUnit): string {
   switch (u.monsterKind) {
     case 'boss_maw':
-      return 'Maw Boss';
+      return 'Maw';
     case 'boss_warrok':
-      return 'Warrok Boss';
+      return 'Warrok';
     case 'boss_mutant':
-      return 'Colossus';
+      return 'Progenitor';
     case 'romero':
       return 'Risen';
     case 'zombiegirl':
@@ -196,33 +200,48 @@ export class CombatHud {
       (engine.activeAllyId ? engine.getUnit(engine.activeAllyId) : null) ??
       engine.units.find((u) => u.team === 'ally' && !u.isTransport && u.hp > 0);
 
-    // Build ordered unacted allies (activeAlly first) so every ally slot in the top 1-row ribbon displays a real mini portrait
-    const unactedAllies = engine.units.filter(
-      (u) => u.team === 'ally' && !u.isTransport && u.hp > 0 && !u.actedThisRound
-    );
-    const orderedAllies = activeAlly && !activeAlly.actedThisRound
-      ? [activeAlly, ...unactedAllies.filter((a) => a.id !== activeAlly.id)]
-      : unactedAllies;
+    // Build full round turn-order list (up to 12 living units on 1 single row; acted units stay visible & dimmed)
+    const livingAllies = engine.units.filter((u) => u.team === 'ally' && !u.isTransport && u.hp > 0);
+    const actedAllies = livingAllies.filter((u) => u.actedThisRound);
+    const unactedAllies = livingAllies.filter((u) => !u.actedThisRound);
+    const orderedUnactedAllies =
+      activeAlly && !activeAlly.actedThisRound
+        ? [activeAlly, ...unactedAllies.filter((a) => a.id !== activeAlly.id)]
+        : unactedAllies;
 
-    const upcoming = engine.turnSlots.slice(engine.turnCursor, engine.turnCursor + 12);
-    let allyTokenCursor = 0;
-    const ribbonTokensHtml = upcoming
+    const allSlots = engine.turnSlots.slice(0, 12);
+    let actedAllyCursor = 0;
+    let readyAllyCursor = 0;
+    const ribbonTokensHtml = allSlots
       .map((s, idx) => {
+        const isCurrentSlot = idx === engine.turnCursor;
+        const isPastSlot = idx < engine.turnCursor;
+
         if (s.team === 'enemy') {
           const eu = engine.getUnit(s.enemyId ?? '');
           if (!eu || eu.hp <= 0) return '';
-          return `<span class="ctr-token enemy${eu.isBoss ? ' boss' : ''}${idx === 0 ? ' active' : ''}"><span class="ctr-enemy-emblem">${enemyEmblemSvg(eu)}</span><span>${shortTurnLabel(eu)}</span></span>`;
+          const spent = isPastSlot || eu.actedThisRound;
+          const enemyArt = getEnemyPortraitUrl(eu.monsterKind);
+          const enemyAvatar = enemyArt
+            ? `<img class="ctr-portrait" src="${this.resolveAssetSrc(enemyArt)}" alt="${eu.name}" />`
+            : `<span class="ctr-enemy-emblem">${enemyEmblemSvg(eu)}</span>`;
+          const crown = eu.isBoss ? SVG_BOSS_CROWN : '';
+          const spentMark = spent ? '<span class="ctr-spent-dot" title="Acted this round">✓</span>' : '';
+          return `<span class="ctr-token enemy${eu.isBoss ? ' boss' : ''}${isCurrentSlot ? ' active' : ''}${spent ? ' spent' : ''}" title="${eu.name} (${eu.hp}/${eu.maxHp} HP)">${enemyAvatar}${crown}<span class="ctr-lbl">${shortTurnLabel(eu)}</span>${spentMark}</span>`;
         }
-        const au = orderedAllies[allyTokenCursor++];
-        if (!au) {
-          return `<span class="ctr-token ally${idx === 0 ? ' active' : ''}"><span>Ally</span></span>`;
-        }
+
+        const au = isPastSlot
+          ? actedAllies[actedAllyCursor++] ?? orderedUnactedAllies[readyAllyCursor++]
+          : orderedUnactedAllies[readyAllyCursor++] ?? actedAllies[actedAllyCursor++];
+        if (!au) return '';
         const sp = au.specialistId ? SPECIALISTS[au.specialistId] : undefined;
-        const isCur = activeAlly?.id === au.id;
+        const spent = au.actedThisRound || isPastSlot;
+        const isCur = !spent && activeAlly?.id === au.id;
         const portraitHtml = sp
           ? `<img class="ctr-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${au.name}" />`
           : '';
-        return `<button type="button" class="ctr-token ally${isCur ? ' selected' : ''}${idx === 0 ? ' active' : ''}" data-pick-ally="${au.id}" ${isEnemyTurn ? 'disabled' : ''} title="${au.name} · Lv.${au.level} (${au.hp}/${au.maxHp} HP) — Click to select">${portraitHtml}<span>${au.name.split(' ')[0]}</span></button>`;
+        const spentMark = spent ? '<span class="ctr-spent-dot" title="Acted this round">✓</span>' : '';
+        return `<button type="button" class="ctr-token ally${isCur ? ' selected' : ''}${isCurrentSlot ? ' active' : ''}${spent ? ' spent' : ''}" data-pick-ally="${au.id}" ${isEnemyTurn || spent ? 'disabled' : ''} title="${au.name} · Lv.${au.level} (${au.hp}/${au.maxHp} HP)">${portraitHtml}<span class="ctr-lbl">${au.name.split(' ')[0]}</span>${spentMark}</button>`;
       })
       .join('');
 
@@ -268,15 +287,27 @@ export class CombatHud {
               : activeAlly.level >= 3 && sk.lv3Note
                 ? sk.lv3Note
                 : '';
+          const artUrl = getSkillIconUrl(sk.id);
+          const iconInner = artUrl
+            ? `<img class="csc-art-img" src="${this.resolveAssetSrc(artUrl)}" alt="${sk.name}" />`
+            : skillSvg(sk.iconKey);
+          const tipNote = upgHint ? `<div class="csc-tip-note">${upgHint}</div>` : '';
           return `
-            <button type="button" class="combat-skill-card${sel}" data-skill-idx="${i}" ${!canAfford || spent ? 'disabled' : ''} title="${sk.summary}${upgHint ? ' ' + upgHint : ''}">
-              <div class="csc-top">
-                <span class="csc-key">[${i + 1}]</span>
-                <span class="csc-vp">${sk.vpCost} VP</span>
+            <div class="combat-skill-wrap">
+              <button type="button" class="combat-skill-card${sel}" data-skill-idx="${i}" ${!canAfford || spent ? 'disabled' : ''} aria-label="${sk.name}: ${sk.summary}">
+                <div class="csc-icon-slot">
+                  <span class="csc-key">[${i + 1}]</span>
+                  <span class="csc-vp">${sk.vpCost}VP</span>
+                  <div class="csc-icon">${iconInner}</div>
+                </div>
+                <div class="csc-name">${sk.name}</div>
+              </button>
+              <div class="csc-tooltip bb-tooltip" role="tooltip">
+                <div class="csc-tip-head"><strong>${sk.name}</strong><span>${sk.vpCost} VP · r=${sk.minRange}–${sk.maxRange}</span></div>
+                <div class="csc-tip-body">${sk.summary}</div>
+                ${tipNote}
               </div>
-              <div class="csc-icon">${skillSvg(sk.iconKey)}</div>
-              <div class="csc-name">${sk.name}</div>
-            </button>
+            </div>
           `;
         })
         .join('');
@@ -351,15 +382,17 @@ export class CombatHud {
           </div>
 
           <div class="cbb-qm-col">
-            <div class="cbb-supply-wrap">
-              ${supplyPopover}
-              <button type="button" class="cbb-supply-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack [I] (1r cooldown)">
-                ${SVG_SUPPLY}<span>[I] Supply</span>
+            <div class="cbb-qm-top">
+              <div class="cbb-supply-wrap">
+                ${supplyPopover}
+                <button type="button" class="cbb-supply-btn bb-btn" id="btn-combat-supply" ${isEnemyTurn || supplyUsed ? 'disabled' : ''} title="Use Supply from Pack [I] (1r cooldown)">
+                  ${SVG_SUPPLY}<span>[I] Supply</span>
+                </button>
+              </div>
+              <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
+                ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
               </button>
             </div>
-            <button type="button" class="cbb-qm-btn bb-btn" id="btn-combat-bait" ${isEnemyTurn || provCount <= 0 || (engine.isBossFight && engine.bossBaitUsed) ? 'disabled' : ''} title="${engine.isBossFight ? 'Consume 1 Provision to Stun Boss 1r (1/fight)' : 'Consume 1 Provision for 100% safe retreat'}">
-              ${SVG_BAIT}<span>[B] Bait (${provCount})</span>
-            </button>
             <button type="button" class="cbb-end-btn bb-btn-primary${canHoldVp ? ' hold-ready' : ''}" id="btn-combat-end-turn" ${isEnemyTurn ? 'disabled' : ''} title="${canHoldVp ? 'Hold without moving or attacking to gain +1 VP' : 'End current specialist turn'}">
               ${canHoldVp ? 'Hold (+1 VP) [Space]' : 'End Turn [Space]'}
             </button>

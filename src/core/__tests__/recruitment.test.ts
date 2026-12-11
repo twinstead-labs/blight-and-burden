@@ -205,7 +205,7 @@ describe('Gate 4.1B — Specialist Recruitment & 5-6 Crew Scaling', () => {
     expect(summaryCraft).toContain('Salvage → Bandage');
   });
 
-  it('deploys all 6 crew cleanly on Rows 6-7 in CombatEngine with zero obstacle collisions and usable Pip/Tamsin skills', () => {
+  it('deploys all 6 crew cleanly on Rows 7-8 in 15x11 CombatEngine with zero obstacle collisions and usable Pip/Tamsin skills', () => {
     const state = new WorldProofState();
     state.silver = 100;
     state.inventory.addItem('war_salvage', 2);
@@ -229,7 +229,7 @@ describe('Gate 4.1B — Specialist Recruitment & 5-6 Crew Scaling', () => {
     expect(allies).toHaveLength(6);
     const occupied = new Set<string>();
     for (const u of allies) {
-      expect(u.row === 6 || u.row === 7).toBe(true);
+      expect(u.row === 7 || u.row === 8).toBe(true);
       expect(engine.obstacles[u.row][u.col]).toBe('none');
       const key = `${u.col},${u.row}`;
       expect(occupied.has(key)).toBe(false);

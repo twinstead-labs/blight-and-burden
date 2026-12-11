@@ -238,8 +238,10 @@ export class AudioManager {
     }
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('pointerdown', this.onGesture, { passive: true });
-      window.addEventListener('keydown', this.onGesture, { passive: true });
+      window.addEventListener('pointerdown', this.onGesture, { capture: true, passive: true });
+      window.addEventListener('keydown', this.onGesture, { capture: true, passive: true });
+      window.addEventListener('click', this.onGesture, { capture: true, passive: true });
+      window.addEventListener('touchstart', this.onGesture, { capture: true, passive: true });
       if (typeof fetch !== 'undefined' && !deps.fetchAudio) {
         const startUrl = './assets/audio/sfx_combat_start.mp3';
         this.prefetchedRaw.set(startUrl, this.fetchArrayBuffer(startUrl));
@@ -264,18 +266,22 @@ export class AudioManager {
 
   private rampGainSafe(param: AudioParam | undefined, target: number, durationS: number): void {
     if (!param || !this.ctx) return;
-    const clamped = Math.max(0, Math.min(2, target));
-    const now = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
+    const clamped = Number.isFinite(target) ? Math.max(0, Math.min(2, target)) : 0;
+    const rawNow = this.ctx.currentTime;
+    const now = Number.isFinite(rawNow) ? Math.max(0, rawNow) : 0;
+    const rawCur = param.value;
+    const cur = Number.isFinite(rawCur) ? Math.max(0, Math.min(2, rawCur)) : clamped;
     if (
       typeof param.cancelScheduledValues === 'function' &&
       typeof param.setValueAtTime === 'function' &&
       typeof param.linearRampToValueAtTime === 'function'
     ) {
       param.cancelScheduledValues(now);
-      param.setValueAtTime(param.value, now);
-      if (durationS <= 0.005) {
+      if (durationS <= 0.005 || this.ctx.state !== 'running') {
         param.setValueAtTime(clamped, now);
+        param.value = clamped;
       } else {
+        param.setValueAtTime(cur, now);
         param.linearRampToValueAtTime(clamped, now + durationS);
       }
     } else {
@@ -284,7 +290,8 @@ export class AudioManager {
   }
 
   private syncMasterGain(immediate = false): void {
-    const target = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
+    const vol = Number.isFinite(this.state.masterVolume) ? this.state.masterVolume : 1.0;
+    const target = this.state.muted ? 0 : Math.max(0, Math.min(1, vol));
     if (!this.masterBus) return;
     if (!immediate && Math.abs(target - this.lastScheduledMasterGain) <= 0.001) return;
     this.lastScheduledMasterGain = target;
@@ -298,6 +305,49 @@ export class AudioManager {
     }
   }
 
+  private forceResumeAudioPipeline(): void {
+    if (this.destroyed || this.paused) return;
+    this.ensureAudioContext();
+    if (!this.ctx) return;
+    this.syncMasterGain(true);
+    if (this.dreadFilter) {
+      this.dreadFilter.frequency.value = Number.isFinite(this.lastFilterHz)
+        ? Math.max(650, Math.min(20000, this.lastFilterHz))
+        : 20000;
+    }
+    if (this.ambienceBus) {
+      this.ambienceBus.gain.value = Number.isFinite(this.lastAmbienceBusScalar)
+        ? Math.max(0.06, Math.min(2, this.lastAmbienceBusScalar))
+        : AMBIENCE_BUS_NOMINAL;
+    }
+    if (this.footstepBus) this.footstepBus.gain.value = FOOTSTEP_BUS_NOMINAL;
+    if (this.combatMusicBus) this.combatMusicBus.gain.value = COMBAT_MUSIC_BUS_NOMINAL;
+    if (this.combatSfxBus) this.combatSfxBus.gain.value = COMBAT_SFX_BUS_NOMINAL;
+
+    for (const entry of this.ambLoops.values()) {
+      entry.scheduledGain = -1;
+    }
+    this.startAllReadyAmbienceLoops();
+    if (this.battleAmbActive) {
+      this.tryStartBattleAmbience();
+    }
+    if (this.pendingCombatStartSfx) {
+      this.pendingCombatStartSfx = false;
+      this.playCombatSfx('combat_start');
+    }
+    if (!this.state.muted) {
+      if (this.inBattleMode) {
+        this.switchBgm('bgm_battle', true);
+      } else {
+        this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+      }
+    }
+    if (this.firstInteractiveRendered) {
+      this.scheduleDeferredCombatAudioPreload();
+    }
+    this.syncAudioDebugAttrs();
+  }
+
   public setPaused(paused: boolean): void {
     if (this.destroyed || this.paused === paused) return;
     this.paused = paused;
@@ -306,6 +356,7 @@ export class AudioManager {
         this.ctx.suspend().catch(() => {});
       }
       for (const a of this.bgmEls.values()) a.pause();
+      this.syncAudioDebugAttrs();
       return;
     }
 
@@ -315,12 +366,12 @@ export class AudioManager {
         this.ctx
           .resume()
           .then(() => {
-            if (!this.destroyed && !this.paused) this.syncMasterGain(true);
+            this.forceResumeAudioPipeline();
           })
           .catch(() => {});
       }
-      // Preserve Tier-1 track gains; only resume AudioContext & confirm Tier-3 masterBus
-      this.syncMasterGain(true);
+      // Preserve Tier-1 track gains; resume pipeline & confirm Tier-3 masterBus
+      this.forceResumeAudioPipeline();
       if (!this.state.muted && this.activeBgmKey) {
         const el = this.bgmEls.get(this.activeBgmKey);
         if (el) {
@@ -329,6 +380,7 @@ export class AudioManager {
         }
       }
     }
+    this.syncAudioDebugAttrs();
   }
 
   public unlockFromUserGesture(): void {
@@ -341,6 +393,7 @@ export class AudioManager {
       if (this.ctx && this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
+      this.syncAudioDebugAttrs();
       return;
     }
 
@@ -348,30 +401,11 @@ export class AudioManager {
       this.ctx
         .resume()
         .then(() => {
-          if (!this.destroyed && !this.paused) {
-            this.startAllReadyAmbienceLoops();
-            if (this.battleAmbActive) {
-              this.tryStartBattleAmbience();
-            }
-            this.syncMasterGain(true);
-            if (!this.state.muted) {
-              this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
-            }
-            if (this.firstInteractiveRendered) {
-              this.scheduleDeferredCombatAudioPreload();
-            }
-          }
+          this.forceResumeAudioPipeline();
         })
         .catch(() => {});
-    }
-
-    this.startAllReadyAmbienceLoops();
-    if (this.battleAmbActive) {
-      this.tryStartBattleAmbience();
-    }
-    this.syncMasterGain(true);
-    if (this.firstInteractiveRendered) {
-      this.scheduleDeferredCombatAudioPreload();
+    } else {
+      this.forceResumeAudioPipeline();
     }
 
     if (firstUnlock || !this.activeBgmKey) {
@@ -382,6 +416,7 @@ export class AudioManager {
         activeEl.play().catch(() => {});
       }
     }
+    this.syncAudioDebugAttrs();
   }
 
   public markFirstInteractiveFrameRendered(): void {
@@ -483,6 +518,50 @@ export class AudioManager {
       if (entry.source || entry.started) count++;
     }
     return count;
+  }
+
+  public getAudioDebugState(): {
+    state: string;
+    masterGain: number;
+    muted: boolean;
+    activeLoopCount: number;
+    activeLoopKeys: string[];
+  } {
+    const activeLoopKeys: string[] = [];
+    for (const [k, entry] of this.ambLoops) {
+      if (entry.started && entry.source && (entry.targetGain > 0.005 || entry.currentGain > 0.005)) {
+        activeLoopKeys.push(k);
+      }
+    }
+    if (this.inBattleMode && this.activeBgmKey && (this.bgmTargets.get(this.activeBgmKey) ?? 0) > 0.005) {
+      activeLoopKeys.push(this.activeBgmKey);
+    }
+    if (this.battleAmbActive && this.battleAmbSource) {
+      activeLoopKeys.push('sfx_fighting_scene');
+    }
+    const rawMaster = this.masterBus?.gain.value;
+    const masterGain = Number.isFinite(rawMaster)
+      ? rawMaster!
+      : this.state.muted
+        ? 0
+        : this.state.masterVolume;
+    return {
+      state: this.getContextState(),
+      masterGain: Number(masterGain.toFixed(3)),
+      muted: this.state.muted,
+      activeLoopCount: activeLoopKeys.length,
+      activeLoopKeys,
+    };
+  }
+
+  private syncAudioDebugAttrs(): void {
+    if (typeof document === 'undefined' || !document.body) return;
+    const dbg = this.getAudioDebugState();
+    document.body.dataset.audioState = dbg.state;
+    document.body.dataset.audioMaster = String(dbg.masterGain);
+    document.body.dataset.audioMuted = dbg.muted ? '1' : '0';
+    document.body.dataset.audioLoops = String(dbg.activeLoopCount);
+    document.body.dataset.audioKeys = dbg.activeLoopKeys.join(',');
   }
 
   private stopAmbienceLoop(key: AmbLoopKey): void {
@@ -628,6 +707,7 @@ export class AudioManager {
    */
   public tryStartAmbienceLoop(key: AmbLoopKey, forceRestart = false): void {
     if (!this.unlocked || this.destroyed || !this.ctx || !this.ambienceBus) return;
+    if (this.ctx.state === 'suspended') return;
     const entry = this.ambLoops.get(key);
     if (!entry || !entry.buffer) return;
     if (entry.started && entry.source && !forceRestart) return;
@@ -641,12 +721,17 @@ export class AudioManager {
     src.buffer = entry.buffer;
     src.loop = true;
     if (src.playbackRate) {
-      src.playbackRate.value = entry.currentRate;
+      src.playbackRate.value = Number.isFinite(entry.currentRate) ? entry.currentRate : 1.0;
     }
 
+    const initGain = Math.max(
+      0,
+      Math.min(1, entry.targetGain > 0 ? Math.max(entry.currentGain, entry.targetGain) : entry.currentGain)
+    );
     const gain = this.ctx.createGain();
-    gain.gain.value = Math.max(0, Math.min(1, entry.currentGain));
-    entry.scheduledGain = entry.currentGain;
+    gain.gain.value = initGain;
+    entry.currentGain = initGain;
+    entry.scheduledGain = initGain;
     src.connect(gain);
     gain.connect(this.ambienceBus);
 
@@ -1038,9 +1123,10 @@ export class AudioManager {
     if (this.currentDread < 0.005 && this.targetDread === 0) this.currentDread = 0;
 
     // Explicit guard: when dreadLevel === 0, lowpass stays wide open (>= 18000 Hz)
-    this.lastFilterHz =
-      this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
-    this.lastAmbienceBusScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92);
+    const rawHz = this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
+    this.lastFilterHz = Number.isFinite(rawHz) ? Math.max(650, Math.min(20000, rawHz)) : 20000;
+    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92);
+    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL;
 
     if (this.dreadFilter) {
       this.dreadFilter.frequency.value = this.lastFilterHz;
@@ -1155,6 +1241,8 @@ export class AudioManager {
       }
     }
 
+    this.syncAudioDebugAttrs();
+
     // Heartbeat pulse when Dread active OR random Z1 Night Wolf one-shots (22-45s)
     if (this.unlocked && !this.state.muted && !inTownOrGate) {
       if (this.currentDread > 0.12) {
@@ -1211,8 +1299,10 @@ export class AudioManager {
     this.unsubs = [];
 
     if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.onGesture);
-      window.removeEventListener('keydown', this.onGesture);
+      window.removeEventListener('pointerdown', this.onGesture, { capture: true });
+      window.removeEventListener('keydown', this.onGesture, { capture: true });
+      window.removeEventListener('click', this.onGesture, { capture: true });
+      window.removeEventListener('touchstart', this.onGesture, { capture: true });
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibility);

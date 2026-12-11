@@ -144,13 +144,13 @@ export class CombatScene {
   private readonly arenaCenterX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
   private readonly arenaCenterZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5;
   private camFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
-  private camFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 0.8;
+  private camFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 1.2;
   private targetCamFocusX = (COMBAT_COLS * COMBAT_TILE_SIZE_M) * 0.5;
-  private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 0.8;
+  private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 1.2;
   private cameraYaw = 0;
   private targetCameraYaw = 0;
-  private cameraDist = 34.0;
-  private targetCameraDist = 34.0;
+  private cameraDist = 39.0;
+  private targetCameraDist = 39.0;
   private isRightDragging = false;
   private rmbPrevX = 0;
   private keysDown = new Set<string>();
@@ -272,40 +272,51 @@ export class CombatScene {
   }
 
   private setupLighting(gfx: 'high' | 'low'): void {
-    const isNight = this.engine.isNight;
-    const hemi = new THREE.HemisphereLight(isNight ? 0x6d89bf : 0xdce8f8, isNight ? 0x1e2636 : 0x3b3830, isNight ? 0.85 : 1.15);
+    const tod = this.engine.biomeContext.timeOfDay;
+    const isNight = this.engine.isNight || tod === 'night';
+    const isDusk = !isNight && tod === 'dusk';
+    const isAsh = this.engine.arenaType === 'ash_crater' || this.engine.zone === 3;
+    const hemiSky = isNight ? 0x708bc4 : isDusk ? 0xc8a384 : isAsh ? 0xd9cbbd : 0xdce8f8;
+    const hemiGround = isNight ? 0x262936 : isAsh ? 0x4b3c35 : 0x3b3830;
+    const hemiInt = isNight ? (isAsh ? 1.02 : 0.88) : isAsh ? 1.28 : 1.15;
+    const hemi = new THREE.HemisphereLight(hemiSky, hemiGround, hemiInt);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(isNight ? 0x90b4e8 : 0xfff0d4, isNight ? 0.95 : 1.75);
-    sun.position.set(this.arenaCenterX + 16, 26, this.arenaCenterZ + 14);
+    const sun = new THREE.DirectionalLight(isNight ? 0x90b4e8 : isDusk ? 0xffcaa0 : 0xfff0d4, isNight ? 1.05 : 1.75);
+    sun.position.set(this.arenaCenterX + 18, 28, this.arenaCenterZ + 16);
     sun.target.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     sun.castShadow = gfx === 'high';
     if (sun.castShadow) {
       sun.shadow.mapSize.set(512, 512);
-      sun.shadow.camera.left = -18;
-      sun.shadow.camera.right = 18;
-      sun.shadow.camera.top = 18;
-      sun.shadow.camera.bottom = -18;
+      sun.shadow.camera.left = -22;
+      sun.shadow.camera.right = 22;
+      sun.shadow.camera.top = 22;
+      sun.shadow.camera.bottom = -22;
       sun.shadow.bias = -0.001;
     }
     this.scene.add(sun);
     this.scene.add(sun.target);
 
-    const rim = new THREE.DirectionalLight(0x9bc4f2, isNight ? 0.55 : 0.75);
-    rim.position.set(this.arenaCenterX - 18, 12, this.arenaCenterZ - 16);
-    rim.target.position.set(this.arenaCenterX, 0.5, this.arenaCenterZ);
+    const rimColor = isAsh ? 0xffa252 : 0x9bc4f2;
+    const rim = new THREE.DirectionalLight(rimColor, isAsh ? 1.18 : isNight ? 0.6 : 0.78);
+    rim.position.set(this.arenaCenterX - 18, isAsh ? 8.5 : 12, this.arenaCenterZ - 16);
+    rim.target.position.set(this.arenaCenterX, 0.7, this.arenaCenterZ);
     this.scene.add(rim);
     this.scene.add(rim.target);
 
     if (isNight) {
-      const campTorch = new THREE.PointLight(0xff9b42, 3.8, 30);
+      const campTorch = new THREE.PointLight(0xff9b42, 3.8, 34);
       campTorch.position.set(this.arenaCenterX, 4.2, this.arenaCenterZ + 1.5);
       this.scene.add(campTorch);
     }
 
     if (this.engine.isBossFight) {
-      const bossGlow = new THREE.PointLight(this.engine.gatekeeperId === 'z2' ? 0x9b4dca : 0xff9138, 3.4, 28);
-      bossGlow.position.set(this.arenaCenterX, 4.5, 2.5);
+      const bossGlow = new THREE.PointLight(
+        this.engine.isFinalBoss ? 0xff8b3d : this.engine.gatekeeperId === 'z2' ? 0x9b4dca : 0xff9138,
+        3.6,
+        32
+      );
+      bossGlow.position.set(this.arenaCenterX, 4.8, 3.5);
       this.scene.add(bossGlow);
     }
   }
@@ -358,12 +369,13 @@ export class CombatScene {
             ? this.assets.groundTextures.z2
             : this.assets.groundTextures.z3;
 
-    const wM = COMBAT_COLS * COMBAT_TILE_SIZE_M; // 24m
-    const dM = COMBAT_ROWS * COMBAT_TILE_SIZE_M; // 18m
+    const wM = COMBAT_COLS * COMBAT_TILE_SIZE_M; // 30m
+    const dM = COMBAT_ROWS * COMBAT_TILE_SIZE_M; // 22m
+    const bio = this.engine.biomeContext;
 
-    // 110m x 110m Context-Aware Diorama Surroundings (flat inside playable 12x9, sculpted outer rim)
-    const backdropSize = 110;
-    const segs = 44;
+    // 124m x 124m Context-Aware Biome Diorama (flat inside playable 15x11, sculpted outer rim)
+    const backdropSize = 124;
+    const segs = 48;
     const terrainGeo = new THREE.PlaneGeometry(backdropSize, backdropSize, segs, segs);
     terrainGeo.rotateX(-Math.PI / 2);
     const posAttr = terrainGeo.getAttribute('position');
@@ -378,7 +390,7 @@ export class CombatScene {
             ? 0x8aa172
             : arenaType === 'mire_hollow'
               ? 0x67705e
-              : 0x655b62
+              : 0x7c716a
     );
     const cRim = new THREE.Color(
       arenaType === 'canyon_pass'
@@ -389,10 +401,40 @@ export class CombatScene {
             ? 0x5c7249
             : arenaType === 'mire_hollow'
               ? 0x454f44
-              : 0x3b323d
+              : 0x4f4542
     );
     const cRoad = new THREE.Color(0x9a896e);
+    const cMudBank = new THREE.Color(0x3a4745);
     const tmpCol = new THREE.Color();
+
+    const samplePerimeterY = (wx: number, wz: number): number => {
+      const lx = wx - this.arenaCenterX;
+      const lz = wz - this.arenaCenterZ;
+      const dxPlay = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.2));
+      const dzPlay = Math.max(0, Math.abs(lz) - (dM * 0.5 + 1.2));
+      const outDist = Math.hypot(dxPlay, dzPlay);
+      if (bio.nearRiver && lx > wM * 0.5 + 2.2 && lz < dM * 0.5 + 6.0) {
+        const bankFactor = smoothstep01(wM * 0.5 + 2.2, wM * 0.5 + 8.5, lx);
+        return -1.45 * bankFactor;
+      }
+      if (outDist <= 0.05) return 0;
+      const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
+      if (arenaType === 'canyon_pass') {
+        const southOpen = 1 - smoothstep01(8.5, 14.5, lz);
+        const sideDist = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.0));
+        const sideWall = sideDist > 0 ? Math.min(14.0, Math.pow(sideDist / 10.5, 0.82) * 13.2) : 0;
+        const northDist = Math.max(0, -dM * 0.5 - 1.5 - lz);
+        const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
+        return Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
+      }
+      if (arenaType === 'ash_crater') {
+        const southOpen = 1 - smoothstep01(8.0, 14.5, lz);
+        const rim = Math.min(12.5, Math.pow(outDist / 13.0, 0.85) * 11.5);
+        return (rim + wave * 0.72) * southOpen;
+      }
+      if (arenaType === 'mire_hollow') return Math.min(4.2, outDist * 0.09) + wave * 0.55;
+      return Math.min(6.2, outDist * 0.14) + wave * 0.7;
+    };
 
     for (let i = 0; i < posAttr.count; i++) {
       const lx = posAttr.getX(i);
@@ -406,34 +448,17 @@ export class CombatScene {
       const outDist = Math.hypot(dxPlay, dzPlay);
       const rimFactor = Math.min(1, outDist / 18);
 
-      let elev = 0;
-      if (outDist > 0.05) {
-        const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
-        if (arenaType === 'canyon_pass') {
-          // 10-14m West/East & North cliffs while keeping South camera flank (lz > +10m) open & unobstructed
-          const southOpen = 1 - smoothstep01(7.5, 13.5, lz);
-          const sideDist = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.0));
-          const sideWall = sideDist > 0 ? Math.min(14.0, Math.pow(sideDist / 10.5, 0.82) * 13.2) : 0;
-          const northDist = Math.max(0, -dM * 0.5 - 1.5 - lz);
-          const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
-          elev = Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
-        } else if (arenaType === 'ash_crater') {
-          const southOpen = 1 - smoothstep01(7.0, 13.5, lz);
-          const rim = Math.min(12.5, Math.pow(outDist / 13.0, 0.85) * 11.5);
-          elev = (rim + wave * 0.72) * southOpen;
-        } else if (arenaType === 'mire_hollow') {
-          elev = Math.min(4.2, outDist * 0.09) + wave * 0.55;
-        } else {
-          elev = Math.min(6.2, outDist * 0.14) + wave * 0.7;
-        }
-      }
+      const elev = samplePerimeterY(wx, wz);
       posAttr.setY(i, elev);
 
       tmpCol.copy(cBase).lerp(cRim, rimFactor * 0.85);
       if (arenaType === 'canyon_pass' && Math.abs(lx) < 5.5) {
         tmpCol.lerp(cRoad, 0.55);
-      } else if (arenaType === 'road_ambush' && Math.abs(lz - Math.sin(lx * 0.06) * 4.5) < 5.2) {
+      } else if ((arenaType === 'road_ambush' || bio.onRoad) && Math.abs(lz - Math.sin(lx * 0.06) * 4.5) < 5.2) {
         tmpCol.lerp(cRoad, 0.62);
+      }
+      if (bio.nearRiver && lx > wM * 0.5 + 1.5 && lz < dM * 0.5 + 6.0) {
+        tmpCol.lerp(cMudBank, smoothstep01(wM * 0.5 + 1.5, wM * 0.5 + 6.0, lx) * 0.78);
       }
       colors[i * 3] = tmpCol.r;
       colors[i * 3 + 1] = tmpCol.g;
@@ -455,7 +480,25 @@ export class CombatScene {
     this.localGeometries.push(terrainGeo);
     this.localMaterials.push(floorMat);
 
-    // Build instanced perimeter diorama props outside the playable 12x9 interior (zero chessboard lines!)
+    // Riverbank water strip outside East perimeter when nearRiver (never overlapping South camera)
+    if (bio.nearRiver) {
+      const riverGeo = new THREE.PlaneGeometry(24, dM + 36);
+      riverGeo.rotateX(-Math.PI / 2);
+      const riverMat = new THREE.MeshStandardMaterial({
+        color: 0x16383e,
+        roughness: 0.14,
+        metalness: 0.55,
+        transparent: true,
+        opacity: 0.88,
+      });
+      const riverMesh = new THREE.Mesh(riverGeo, riverMat);
+      riverMesh.position.set(this.arenaCenterX + wM * 0.5 + 15.5, -0.48, this.arenaCenterZ - 4);
+      this.scene.add(riverMesh);
+      this.localGeometries.push(riverGeo);
+      this.localMaterials.push(riverMat);
+    }
+
+    // Build instanced perimeter diorama props outside the playable 15x11 interior (zero chessboard lines!)
     if (this.assets.backdropScenes) {
       const bd = this.assets.backdropScenes;
       const d = new THREE.Object3D();
@@ -464,6 +507,7 @@ export class CombatScene {
       const bushMats: THREE.Matrix4[] = [];
       const mushMats: THREE.Matrix4[] = [];
       const stakeMats: THREE.Matrix4[] = [];
+      const ruinMats: THREE.Matrix4[] = [];
 
       const pushMat = (arr: THREE.Matrix4[], x: number, y: number, z: number, sc: number, yaw: number) => {
         d.position.set(x, y, z);
@@ -473,57 +517,48 @@ export class CombatScene {
         arr.push(d.matrix.clone());
       };
 
-      const samplePerimeterY = (wx: number, wz: number): number => {
-        const lx = wx - this.arenaCenterX;
-        const lz = wz - this.arenaCenterZ;
-        const dxPlay = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.2));
-        const dzPlay = Math.max(0, Math.abs(lz) - (dM * 0.5 + 1.2));
-        const outDist = Math.hypot(dxPlay, dzPlay);
-        if (outDist <= 0.05) return 0;
-        const wave = Math.sin(wx * 0.14) * Math.cos(wz * 0.13) * 0.9 + Math.sin(wx * 0.07 + wz * 0.09) * 1.1;
-        if (arenaType === 'canyon_pass') {
-          const southOpen = 1 - smoothstep01(7.5, 13.5, lz);
-          const sideDist = Math.max(0, Math.abs(lx) - (wM * 0.5 + 1.0));
-          const sideWall = sideDist > 0 ? Math.min(14.0, Math.pow(sideDist / 10.5, 0.82) * 13.2) : 0;
-          const northDist = Math.max(0, -dM * 0.5 - 1.5 - lz);
-          const northWall = northDist > 0 ? Math.min(13.0, northDist * 0.62) : 0;
-          return Math.max(sideWall, northWall) * southOpen + Math.abs(wave) * (sideDist > 1 || northDist > 1 ? 1.15 : 0.45) * southOpen;
-        }
-        if (arenaType === 'ash_crater') {
-          const southOpen = 1 - smoothstep01(7.0, 13.5, lz);
-          const rim = Math.min(12.5, Math.pow(outDist / 13.0, 0.85) * 11.5);
-          return (rim + wave * 0.72) * southOpen;
-        }
-        if (arenaType === 'mire_hollow') return Math.min(4.2, outDist * 0.09) + wave * 0.55;
-        return Math.min(6.2, outDist * 0.14) + wave * 0.7;
-      };
-
-      for (let i = 0; i < 42; i++) {
-        const ang = (i / 42) * Math.PI * 2 + (i % 3) * 0.04;
-        const rad = 18.5 + (i % 5) * 4.6;
-        const wx = this.arenaCenterX + Math.cos(ang) * (rad * 1.15);
+      for (let i = 0; i < 46; i++) {
+        const ang = (i / 46) * Math.PI * 2 + (i % 3) * 0.04;
+        const rad = 21.5 + (i % 5) * 4.8;
+        const wx = this.arenaCenterX + Math.cos(ang) * (rad * 1.18);
         const wz = this.arenaCenterZ + Math.sin(ang) * rad;
         if (wx > -1.5 && wx < wM + 1.5 && wz > -1.5 && wz < dM + 1.5) continue;
         if (arenaType === 'canyon_pass' && Math.abs(wx - this.arenaCenterX) < 5.5) continue;
         if (arenaType === 'ash_crater' && wz - this.arenaCenterZ > 8.5) continue;
+        if (bio.nearRiver && wx - this.arenaCenterX > wM * 0.5 + 5.5) continue;
         const wy = samplePerimeterY(wx, wz);
 
         if (i % 3 === 0) {
           pushMat(rockMats, wx, wy - 0.35, wz, 1.4 + (i % 4) * 0.4, ang * 1.7);
         } else if (arenaType === 'mire_hollow' && i % 4 === 1) {
           pushMat(mushMats, wx, wy - 0.04, wz, 1.15 + (i % 3) * 0.25, ang * 2.1);
-        } else if (arenaType === 'ash_crater' && i % 4 === 1) {
-          pushMat(stakeMats, wx, wy - 0.05, wz, 1.05, ang + Math.PI * 0.5);
+        } else if (arenaType === 'ash_crater') {
+          if (i % 2 === 0) {
+            pushMat(rockMats, wx, wy - 0.45, wz, 1.65 + (i % 3) * 0.45, ang * 1.9);
+          } else {
+            pushMat(pineMats, wx, wy - 0.14, wz, 0.92 + (i % 3) * 0.22, ang * 1.3);
+          }
+        } else if (bio.nearRuins && i % 5 === 2 && wz < this.arenaCenterZ + 6.0) {
+          pushMat(ruinMats, wx, wy - 0.05, wz, 0.72, ang * 1.4);
         } else {
           pushMat(pineMats, wx, wy - 0.12, wz, 0.9 + (i % 3) * 0.22, ang * 1.3);
         }
 
-        if (i % 2 === 0 && (arenaType === 'forest_clearing' || arenaType === 'road_ambush')) {
+        if (i % 2 === 0 && (arenaType === 'forest_clearing' || arenaType === 'road_ambush' || bio.nearRiver)) {
           const bx = wx + Math.cos(ang + 0.5) * 2.4;
           const bz = wz + Math.sin(ang + 0.5) * 2.4;
-          if (!(bx > -1 && bx < wM + 1 && bz > -1 && bz < dM + 1)) {
+          if (!(bx > -1 && bx < wM + 1 && bz > -1 && bz < dM + 1) && !(bio.nearRiver && bx - this.arenaCenterX > wM * 0.5 + 5.0)) {
             pushMat(bushMats, bx, samplePerimeterY(bx, bz) - 0.05, bz, 0.95, ang * 2.3);
           }
+        }
+      }
+
+      if (bio.nearRiver) {
+        for (let rIdx = -4; rIdx <= 3; rIdx++) {
+          const bx = this.arenaCenterX + wM * 0.5 + 3.0 + (Math.abs(rIdx) % 2) * 1.1;
+          const bz = this.arenaCenterZ + rIdx * 4.1;
+          if (bz - this.arenaCenterZ > 8.5) continue;
+          pushMat(rockMats, bx, samplePerimeterY(bx, bz) - 0.35, bz, 1.15 + (Math.abs(rIdx) % 2) * 0.35, rIdx * 0.7);
         }
       }
 
@@ -540,42 +575,16 @@ export class CombatScene {
 
       const treeSrc = arenaType === 'ash_crater' ? bd.deadTree : arenaType === 'mire_hollow' ? bd.twistedTree : bd.pine;
       this.addInstancedBackdrop(treeSrc, pineMats, arenaType === 'ash_crater' ? 0x3b353c : undefined, 0.35);
-      this.addInstancedBackdrop(bd.rock3, rockMats, arenaType === 'canyon_pass' ? 0x4b4846 : undefined, 0.3);
+      this.addInstancedBackdrop(
+        bd.rock3,
+        rockMats,
+        arenaType === 'ash_crater' ? 0x342f33 : arenaType === 'canyon_pass' ? 0x4b4846 : undefined,
+        arenaType === 'ash_crater' ? 0.58 : 0.3
+      );
       this.addInstancedBackdrop(bd.bush, bushMats);
       this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
       this.addInstancedBackdrop(bd.palisadeStakes, stakeMats);
-
-      if (arenaType === 'ash_crater') {
-        const fissureGeo = new THREE.PlaneGeometry(3.4, 0.42);
-        fissureGeo.rotateX(-Math.PI / 2);
-        const fissureMat = new THREE.MeshBasicMaterial({
-          color: 0x9b54df,
-          transparent: true,
-          opacity: 0.65,
-          depthWrite: false,
-        });
-        const fissureCount = 14;
-        const fissureInst = new THREE.InstancedMesh(fissureGeo, fissureMat, fissureCount);
-        const fd = new THREE.Object3D();
-        let fIdx = 0;
-        for (let i = 0; i < fissureCount; i++) {
-          const ang = -Math.PI * 0.88 + (i / (fissureCount - 1)) * (Math.PI * 0.76);
-          const rad = 16.5 + (i % 3) * 3.4;
-          const fx = this.arenaCenterX + Math.cos(ang) * rad * 1.15;
-          const fz = this.arenaCenterZ + Math.sin(ang) * rad;
-          const fy = samplePerimeterY(fx, fz) + 0.08;
-          fd.position.set(fx, fy, fz);
-          fd.rotation.set(0, -ang + Math.PI * 0.5, 0);
-          fd.scale.set(1 + (i % 2) * 0.35, 1, 1);
-          fd.updateMatrix();
-          fissureInst.setMatrixAt(fIdx++, fd.matrix);
-        }
-        fissureInst.count = fIdx;
-        fissureInst.instanceMatrix.needsUpdate = true;
-        this.scene.add(fissureInst);
-        this.localGeometries.push(fissureGeo);
-        this.localMaterials.push(fissureMat);
-      }
+      this.addInstancedBackdrop(bd.ruin, ruinMats, 0x5c5752, 0.25);
     }
 
     // Low Tactical Cover Obstacles inside 12x9 grid (height <= 1.2m; zero tall trees obstructing unit sightlines)
@@ -784,7 +793,7 @@ export class CombatScene {
       } else {
         const tmpl = this.assets.characterScenes[u.rigId] ?? this.assets.characterScenes['mob_romero'];
         root = SkeletonUtils.clone(tmpl);
-        root.scale.setScalar(u.isBoss ? 1.25 : 1.0);
+        root.scale.setScalar(u.rigId === 'boss_mutant' ? 1.22 : u.isBoss ? 1.25 : 1.0);
         const bound: BoundMixamoRig = bindMixamoClips(root, this.assets.mixamoClips);
         mixer = bound.mixer;
         for (const [k, a] of bound.actions) actions.set(k, a);
@@ -795,13 +804,15 @@ export class CombatScene {
         if (idleClip) {
           idleAction = bound.actions.get(idleClip.name) ?? null;
           idleAction?.play();
+          bound.mixer.update(0.05);
         }
       }
 
       const emissiveMats: THREE.MeshStandardMaterial[] = [];
       root.traverse((obj) => {
         const m = obj as THREE.Mesh;
-        if (m.isMesh) {
+        if (m.isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          m.frustumCulled = false;
           m.castShadow = false;
           m.receiveShadow = false;
           if (Array.isArray(m.material)) {
@@ -827,6 +838,19 @@ export class CombatScene {
       const wz = tileToWorldZ(u.row);
       root.position.set(wx, 0, wz);
       root.rotation.y = u.facingYaw;
+      if (u.rigId === 'boss_mutant') {
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        const curH = box.max.y - box.min.y;
+        if (Number.isFinite(curH) && curH > 0.25 && curH < 20) {
+          root.scale.setScalar(root.scale.y * (3.35 / curH));
+        }
+        root.updateMatrixWorld(true);
+        const snapBox = new THREE.Box3().setFromObject(root);
+        if (Number.isFinite(snapBox.min.y) && Math.abs(snapBox.min.y) < 2.2) {
+          root.position.y = -snapBox.min.y;
+        }
+      }
       this.scene.add(root);
 
       const canReact = u.team === 'enemy' && this.engine.canUnitFreeStrike(u);
@@ -1050,7 +1074,7 @@ export class CombatScene {
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      this.targetCameraDist = Math.max(18, Math.min(44, this.targetCameraDist + e.deltaY * 0.025));
+      this.targetCameraDist = Math.max(20, Math.min(50, this.targetCameraDist + e.deltaY * 0.025));
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -1062,9 +1086,9 @@ export class CombatScene {
       if (k === 'z' || k === 'home') {
         const sel = this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
         this.targetCamFocusX = sel ? tileToWorldX(sel.col) : this.arenaCenterX;
-        this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) + 0.8 : this.arenaCenterZ + 0.8;
+        this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) + 1.2 : this.arenaCenterZ + 1.2;
         this.targetCameraYaw = 0;
-        this.targetCameraDist = 34.0;
+        this.targetCameraDist = 39.0;
       }
       if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
       if (k === '1') this.selectSkill(0);
@@ -1999,7 +2023,7 @@ export class CombatScene {
         vis.barEl.style.display = 'none';
         continue;
       }
-      v.set(vis.posX, u.isBoss ? 2.85 : 2.1, vis.posZ).project(this.camera);
+      v.set(vis.posX, u.monsterKind === 'boss_mutant' ? 3.55 : u.isBoss ? 2.85 : 2.1, vis.posZ).project(this.camera);
       if (v.z > 1) {
         vis.barEl.style.display = 'none';
         continue;

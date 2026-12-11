@@ -23,6 +23,9 @@ const ICON_TRANSPORT =
 const ICON_GEAR =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>';
 
+const SVG_WALL_SHIELD =
+  '<svg class="vm-wall-shield" width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 4 5.5v6.2c0 5 3.4 9.1 8 10.6 4.6-1.5 8-5.6 8-10.6V5.5L12 2.2Z" fill="#e6c88a" stroke="#6c522c" stroke-width="1.4"/><path d="M12 5.4v13.2M7.2 9.5h9.6" stroke="#2c2214" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
 export class HudOverlay {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
@@ -657,8 +660,15 @@ export class HudOverlay {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }
-      if (el.textContent !== b.label) el.textContent = b.label;
-      el.style.display = 'block';
+      if (el.dataset.lastLabel !== b.label) {
+        el.dataset.lastLabel = b.label;
+        if (b.id === 'wall') {
+          el.innerHTML = `${SVG_WALL_SHIELD}<span>${b.label.replace(/^🛡\s*/, '')}</span>`;
+        } else {
+          el.textContent = b.label;
+        }
+      }
+      el.style.display = b.id === 'wall' ? 'inline-flex' : 'block';
       el.style.left = `${Math.round(b.screenX)}px`;
       el.style.top = `${Math.round(b.screenY)}px`;
     }

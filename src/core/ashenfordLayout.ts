@@ -130,7 +130,7 @@ export const ASHENFORD_FACILITIES: readonly AshenfordFacilityDef[] = [
   },
   {
     id: 'wall',
-    badgeText: '🛡 Wall & Watch (Lv.0)',
+    badgeText: 'Wall & Watch (Lv.0)',
     hoverLabel: 'North Gate & Watch (Capt. Serra)',
     cx: 400.0,
     cz: 981.5,

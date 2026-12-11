@@ -210,11 +210,16 @@ export class VillageModal {
       const lpTitle = lpOffer.installed
         ? 'Installed ✓ · Cargo Bay (2×2)'
         : lpOffer.schematicFound
-          ? 'Schematic Discount (-55%)'
+          ? '-55% Schematic Discount'
           : 'Requires Blacksmith Lv.1+ & Stables Lv.1+';
       const lpCostLabel = lpOffer.installed
         ? 'Installed ✓'
         : `${lpOffer.silverCost}${silverUnit} + ${lpOffer.salvageCost}× Salvage`;
+      const lpBtnText = lpOffer.installed
+        ? 'Installed ✓'
+        : !lpOffer.prereqMet
+          ? 'Locked (Smith Lv.1 + Stables Lv.1)'
+          : `Forge ${lpCostLabel}`;
 
       contextualHtml = `
         <div class="vm-section-title">Forge Outfitting &amp; Blight Containment</div>
@@ -239,7 +244,7 @@ export class VillageModal {
             </div>
           </div>
           <button type="button" class="${lpOffer.installed ? 'bb-btn' : 'bb-btn-primary'} vm-action-btn" id="btn-install-lead-bay" ${!lpOffer.canInstall ? 'disabled' : ''} title="${lpOffer.reason ?? 'Install 2×2 Containment Bay in Cargo'}">
-            ${lpOffer.installed ? 'Installed ✓' : `Forge ${lpCostLabel}`}
+            ${lpBtnText}
           </button>
         </div>
         <div class="vm-section-title">Salvage & Relic Buyer</div>

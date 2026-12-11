@@ -479,10 +479,14 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     // Advance enemy turn, then move an ally -> ending turn must grant 0 VP
     const es1 = holdEngine.getCurrentTurnSlot();
     if (es1?.team === 'enemy') holdEngine.executeEnemyTurn(es1.enemyId);
-    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) holdEngine.obstacles[r][c] = 'none';
+    for (let r = 0; r < holdEngine.obstacles.length; r++) {
+      for (let c = 0; c < holdEngine.obstacles[r].length; c++) holdEngine.obstacles[r][c] = 'none';
+    }
     const rowan = holdEngine.units.find((u) => u.specialistId === 'hunter')!;
     holdEngine.selectAlly(rowan.id);
-    holdEngine.moveUnit(rowan.id, rowan.col, rowan.row - 1);
+    const rowanReach = holdEngine.getReachableTiles(rowan.id);
+    expect(rowanReach.length).toBeGreaterThan(0);
+    holdEngine.moveUnit(rowan.id, rowanReach[0].col, rowanReach[0].row);
     const afterMoveHold = holdEngine.endAllyTurn();
     expect(afterMoveHold.vpGained).toBe(0);
     expect(holdEngine.valorPoints).toBe(5);

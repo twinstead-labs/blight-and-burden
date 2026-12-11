@@ -5,7 +5,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
 import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
-import { CombatEngine, type CombatArenaType } from '../core/CombatEngine.ts';
+import { CombatEngine, type CombatArenaType, type CombatBiomeContext } from '../core/CombatEngine.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
@@ -61,6 +61,7 @@ interface AnimatedUnit {
   runAction?: THREE.AnimationAction | null;
   roarAction?: THREE.AnimationAction | null;
   activeMode: 'idle' | 'walk' | 'run';
+  footOffsetY?: number;
   roarCooldownS?: number;
   roarActiveS?: number;
   eyeMeshes?: THREE.Mesh[];
@@ -245,7 +246,9 @@ export class DioramaScene {
   private terrainUniformShaders: Array<Record<string, { value: unknown }>> = [];
   private townUnitRoots = new Set<THREE.Object3D>();
   private frozenCorpseMixers: THREE.AnimationMixer[] = [];
-  private craterRingMeshes: THREE.Mesh[] = [];
+  private craterEmberPoints: THREE.Points | null = null;
+  private craterEmberOffsets = new Float32Array(26 * 3);
+  private craterGroupRef: THREE.Group | null = null;
   private signpostAnchors: Array<{ x: number; z: number; label: string }> = [];
 
   // 2-Layer World-Snapped Wind Grass
@@ -1413,7 +1416,7 @@ export class DioramaScene {
         }
         applyFogOfWar(mat, this.fogCtrl.uniforms);
         const mName = (mat.name || '').toLowerCase();
-        const tintable = info.isTree && !mName.includes('bark');
+        const tintable = (info.isTree && !mName.includes('bark')) || kind.startsWith('rock');
         list.push({ geometry: mesh.geometry, material: mat, localMatrix: mesh.matrixWorld.clone(), tintable, isTree: info.isTree });
       });
       if (list.length > 0) preparedMeshesByKind.set(kind, list);
@@ -1495,7 +1498,10 @@ export class DioramaScene {
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.setScalar(p.scale * baseSc);
       dummy.updateMatrix();
-      addToMacroCell(p.kind, p.x, p.z, dummy.matrix.clone(), 0xffffff, false);
+      const inAshZoneRock =
+        p.kind.startsWith('rock') &&
+        (p.z < ZONE_2_MIN_Z || Math.hypot(p.x - BOSS_CRATER_POS.x, p.z - BOSS_CRATER_POS.z) < 90);
+      addToMacroCell(p.kind, p.x, p.z, dummy.matrix.clone(), inAshZoneRock ? 0x4a4345 : 0xffffff, false);
     }
 
     const matCombined = new THREE.Matrix4();
@@ -1852,36 +1858,91 @@ export class DioramaScene {
 
     const bossY = this.state.map.getHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z);
     const bossColsStatic = new THREE.Group();
-    for (const [ox, oz] of [[-12.5, -9.5], [12.5, -9.5], [-13.0, 9.5], [12.5, 9.5]]) {
+    for (const [ox, oz, scY] of [
+      [-12.5, -9.5, 2.7],
+      [12.5, -9.5, 2.5],
+      [-13.0, 9.5, 2.4],
+      [12.5, 9.5, 2.6],
+      [-7.2, -12.8, 2.0],
+      [8.0, -12.4, 2.2],
+    ] as const) {
       const rock = placeStaticIn(
         bossColsStatic,
         rock3Gltf.scene,
         BOSS_CRATER_POS.x + ox,
-        this.state.map.getHeight(BOSS_CRATER_POS.x + ox, BOSS_CRATER_POS.z + oz) - 1.1,
+        this.state.map.getHeight(BOSS_CRATER_POS.x + ox, BOSS_CRATER_POS.z + oz) - 1.15,
         BOSS_CRATER_POS.z + oz,
-        ox,
+        ox * 0.9,
         1.0
       );
-      rock.scale.set(1.6, 2.8, 1.6);
+      rock.scale.set(1.55, scY, 1.55);
     }
     const bossColsGroup = new THREE.Group();
-    bossColsGroup.add(mergeStaticByMaterial(bossColsStatic, this.fogCtrl.uniforms, { tintHex: 0x3e3748, tintStrength: 0.45, castShadow: false, receiveShadow: false }));
-
-    const fissureMat = applyFogOfWar(
-      new THREE.MeshBasicMaterial({ color: 0xa454ea, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false }),
-      this.fogCtrl.uniforms
+    bossColsGroup.add(
+      mergeStaticByMaterial(bossColsStatic, this.fogCtrl.uniforms, {
+        tintHex: 0x2a252a,
+        tintStrength: 0.72,
+        castShadow: false,
+        receiveShadow: true,
+      })
     );
-    for (const [rad, rot] of [[4.2, 0.2], [7.5, -0.5], [10.4, 0.8]]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(rad - 0.35, rad, 24), fissureMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.rotation.z = rot;
-      ring.position.set(BOSS_CRATER_POS.x, bossY + 0.08, BOSS_CRATER_POS.z);
-      bossColsGroup.add(ring);
-      this.craterRingMeshes.push(ring);
+
+    const scorchCanvas = document.createElement('canvas');
+    scorchCanvas.width = 128;
+    scorchCanvas.height = 128;
+    const sctx = scorchCanvas.getContext('2d')!;
+    const sGrad = sctx.createRadialGradient(64, 64, 6, 64, 64, 64);
+    sGrad.addColorStop(0, 'rgba(18, 13, 15, 0.88)');
+    sGrad.addColorStop(0.55, 'rgba(30, 22, 23, 0.56)');
+    sGrad.addColorStop(1, 'rgba(30, 22, 23, 0.0)');
+    sctx.fillStyle = sGrad;
+    sctx.fillRect(0, 0, 128, 128);
+    const scorchTex = new THREE.CanvasTexture(scorchCanvas);
+    scorchTex.colorSpace = THREE.SRGBColorSpace;
+    this.ownedTextures.push(scorchTex);
+    const scorchDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(10.5, 24),
+      applyFogOfWar(
+        new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, opacity: 0.9, depthWrite: false }),
+        this.fogCtrl.uniforms
+      )
+    );
+    scorchDisc.rotation.x = -Math.PI / 2;
+    scorchDisc.position.set(BOSS_CRATER_POS.x, bossY + 0.06, BOSS_CRATER_POS.z);
+    bossColsGroup.add(scorchDisc);
+
+    const cEmberArr = new Float32Array(26 * 3);
+    for (let k = 0; k < 26; k++) {
+      const a = (k / 26) * Math.PI * 2 + (k % 3) * 0.4;
+      const r = 1.6 + (k % 5) * 1.45;
+      this.craterEmberOffsets[k * 3] = Math.cos(a) * r;
+      this.craterEmberOffsets[k * 3 + 1] = 0.25 + (k % 7) * 0.45;
+      this.craterEmberOffsets[k * 3 + 2] = Math.sin(a) * r;
+      cEmberArr[k * 3] = BOSS_CRATER_POS.x + this.craterEmberOffsets[k * 3];
+      cEmberArr[k * 3 + 1] = bossY + this.craterEmberOffsets[k * 3 + 1];
+      cEmberArr[k * 3 + 2] = BOSS_CRATER_POS.z + this.craterEmberOffsets[k * 3 + 2];
     }
+    const cEmberGeo = new THREE.BufferGeometry();
+    cEmberGeo.setAttribute('position', new THREE.BufferAttribute(cEmberArr, 3));
+    const cEmberPoints = new THREE.Points(
+      cEmberGeo,
+      new THREE.PointsMaterial({
+        map: this.mistTex,
+        color: 0xd97438,
+        size: 0.46,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      })
+    );
+    cEmberPoints.frustumCulled = false;
+    bossColsGroup.add(cEmberPoints);
+    this.craterEmberPoints = cEmberPoints;
+    this.craterGroupRef = bossColsGroup;
+
     this.scene.add(bossColsGroup);
     this.cullableLandmarks.push({ obj: bossColsGroup, x: BOSS_CRATER_POS.x, z: BOSS_CRATER_POS.z, maxDistSq: 125 * 125 });
-    this.lightAnchors.push({ pos: new THREE.Vector3(BOSS_CRATER_POS.x, bossY + 2.4, BOSS_CRATER_POS.z), color: 0x9b4dca, intensity: 5.2, distance: 24, requireExplored: true });
+    this.lightAnchors.push({ pos: new THREE.Vector3(BOSS_CRATER_POS.x, bossY + 2.4, BOSS_CRATER_POS.z), color: 0xc2542a, intensity: 4.4, distance: 24, requireExplored: true });
 
     for (const poi of this.state.map.pois) {
       const poiGroup = new THREE.Group();
@@ -1987,10 +2048,16 @@ export class DioramaScene {
       animRadius = 46,
       shadowScale = 1.0,
       requireExplored = false,
-      attachEyeGlow = false
+      attachEyeGlow = false,
+      targetHeightM?: number
     ): AnimatedUnit => {
       const root = SkeletonUtils.clone(baseScene);
       prepareMatteMaterials(root, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false });
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
+          obj.frustumCulled = false;
+        }
+      });
       root.scale.setScalar(scale);
       const y = this.state.map.getWalkableHeight(x, z);
       root.position.set(x, y, z);
@@ -2040,6 +2107,24 @@ export class DioramaScene {
       idleAction?.play();
       bound.mixer.update(0.05);
 
+      let footOffsetY = 0;
+      if (targetHeightM && targetHeightM > 0) {
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        const curH = box.max.y - box.min.y;
+        if (Number.isFinite(curH) && curH > 0.25 && curH < 20) {
+          root.scale.setScalar(root.scale.y * (targetHeightM / curH));
+        } else {
+          root.scale.setScalar(1.22);
+        }
+        root.updateMatrixWorld(true);
+        const snapBox = new THREE.Box3().setFromObject(root);
+        if (Number.isFinite(snapBox.min.y) && Math.abs(snapBox.min.y - y) < 2.2) {
+          footOffsetY = y - snapBox.min.y;
+          root.position.y = y + footOffsetY;
+        }
+      }
+
       return {
         root,
         shadowIdx,
@@ -2050,6 +2135,7 @@ export class DioramaScene {
         runAction,
         roarAction,
         activeMode: 'idle',
+        footOffsetY,
         roarCooldownS: visRadius >= 75 ? 4 + Math.random() * 5 : undefined,
         eyeMeshes,
       };
@@ -2270,6 +2356,7 @@ export class DioramaScene {
         mob_warzombie: warzombieGltf.scene,
         boss_maw: bossMawGltf.scene,
         boss_warrok: bossWarrokGltf.scene,
+        boss_mutant: bossMutantGltf.scene,
       },
       wolfGltf,
       donkeyGltf,
@@ -2311,9 +2398,10 @@ export class DioramaScene {
         return { def, unit: wUnit, escorts: [], targetX: def.homeX, targetZ: def.homeZ, waitMs: 500 };
       }
 
-      const scale = def.kind === 'boss_mutant' ? 1.35 : def.isBoss ? 1.25 : 1.0;
-      const shadowSc = def.kind === 'boss_mutant' ? 1.65 : def.isBoss ? 1.45 : 1.0;
-      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, shadowSc, true, isStalker);
+      const scale = def.kind === 'boss_mutant' ? 1.22 : def.isBoss ? 1.25 : 1.0;
+      const shadowSc = def.kind === 'boss_mutant' ? 1.85 : def.isBoss ? 1.45 : 1.0;
+      const targetH = def.kind === 'boss_mutant' ? 3.35 : undefined;
+      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, shadowSc, true, isStalker, targetH);
       const escorts: AnimatedUnit[] = [];
 
       for (const [eIdx, ek] of ([def.escortKind, def.secondaryEscortKind].filter(Boolean) as MonsterArchetype[]).entries()) {
@@ -2869,7 +2957,7 @@ export class DioramaScene {
         });
       }),
       EventBus.on('combat:scout-decision', ({ engage }) => {
-        this.state.setModalOpen(false);
+        this.state.setModalOpen(false, false);
         const gk = this.pendingGatekeeperPatrol;
         this.pendingGatekeeperPatrol = null;
         if (!gk) return;
@@ -3257,10 +3345,18 @@ export class DioramaScene {
         if (orb) orb.scale.setScalar(0.92 + Math.sin(nowMs * 0.0045 + i) * 0.14);
       }
     }
-    for (let i = 0; i < this.craterRingMeshes.length; i++) {
-      const ring = this.craterRingMeshes[i];
-      const mat = ring.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.52 + Math.sin(nowMs * 0.003 + i * 1.4) * 0.22;
+    if (this.craterEmberPoints && this.craterGroupRef?.visible) {
+      const pos = this.craterEmberPoints.geometry.attributes.position as THREE.BufferAttribute;
+      const arr = pos.array as Float32Array;
+      const baseY = this.state.map.getHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z);
+      for (let k = 0; k < this.craterEmberOffsets.length / 3; k++) {
+        this.craterEmberOffsets[k * 3 + 1] += dt * 0.45;
+        if (this.craterEmberOffsets[k * 3 + 1] > 3.2) this.craterEmberOffsets[k * 3 + 1] = 0.2;
+        arr[k * 3] = BOSS_CRATER_POS.x + this.craterEmberOffsets[k * 3] + Math.sin(nowMs * 0.0014 + k) * 0.25;
+        arr[k * 3 + 1] = baseY + this.craterEmberOffsets[k * 3 + 1];
+        arr[k * 3 + 2] = BOSS_CRATER_POS.z + this.craterEmberOffsets[k * 3 + 2];
+      }
+      pos.needsUpdate = true;
     }
     for (let i = 0; i < this.torchFlames.length; i++) {
       const f = this.torchFlames[i];
@@ -3424,7 +3520,7 @@ export class DioramaScene {
       case 'stables':
         return `🐎 Stables (Lv.${lv})`;
       case 'wall':
-        return `🛡 Wall & Watch (Lv.${lv})`;
+        return `Wall & Watch (Lv.${lv})`;
     }
   }
 
@@ -3779,11 +3875,29 @@ export class DioramaScene {
     this.keysDown.clear();
     this.audio.playBattleMusic(true);
 
+    const roadDist = this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ);
+    const riverDist = this.state.map.riverInfoAt(this.state.partyX, this.state.partyZ).bankDist;
+    const nearPoi = this.state.map.pois.some((p) => Math.hypot(this.state.partyX - p.x, this.state.partyZ - p.z) <= 32);
+    const nearGk =
+      Boolean(opts.gatekeeperId) ||
+      Math.hypot(this.state.partyX - CHOKEPOINT_1_POS.x, this.state.partyZ - CHOKEPOINT_1_POS.z) <= 32 ||
+      Math.hypot(this.state.partyX - CHOKEPOINT_2_POS.x, this.state.partyZ - CHOKEPOINT_2_POS.z) <= 32;
+    const hr = this.state.time.timeHours;
+    const timeOfDay: CombatBiomeContext['timeOfDay'] =
+      hr >= 20 || hr < 6 ? 'night' : hr >= 18 || hr < 7 ? 'dusk' : 'day';
+    const biomeContext: CombatBiomeContext = {
+      zone: opts.zone,
+      nearRiver: riverDist <= 26,
+      onRoad: roadDist <= 14,
+      nearRuins: nearPoi || nearGk,
+      timeOfDay,
+    };
+
     const arenaType: CombatArenaType = opts.isFinalBoss
       ? 'ash_crater'
       : opts.gatekeeperId
         ? 'canyon_pass'
-        : this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ) <= 14
+        : biomeContext.onRoad
           ? 'road_ambush'
           : opts.zone === 1
             ? 'forest_clearing'
@@ -3794,6 +3908,7 @@ export class DioramaScene {
     const engine = new CombatEngine({
       zone: opts.zone,
       arenaType,
+      biomeContext,
       riskTier: opts.riskTier,
       encounterTitle: opts.encounterTitle,
       patrolId: opts.patrolId,
@@ -3935,7 +4050,7 @@ export class DioramaScene {
           (!respectSanctuary || (!isInsideWaystationSanctuary(nx, nz) && nz < 940))
         ) {
           const ny = this.state.map.getWalkableHeight(nx, nz);
-          unit.root.position.set(nx, ny, nz);
+          unit.root.position.set(nx, ny + (unit.footOffsetY ?? 0), nz);
           this.setContactShadow(unit.shadowIdx, nx, ny, nz, unit.shadowScale, true);
           unit.root.rotation.y = Math.atan2(dx, dz);
           this.setUnitMode(unit, mode);
@@ -3986,7 +4101,7 @@ export class DioramaScene {
             p.unit.roarAction.reset().fadeIn(0.1).play();
           }
           this.pendingGatekeeperPatrol = p;
-          this.state.setModalOpen(true);
+          this.state.setModalOpen(true, false);
           const avgLv = Number(
             (this.state.party.reduce((s, m) => s + m.level, 0) / Math.max(1, this.state.party.length)).toFixed(1)
           );
@@ -4012,7 +4127,7 @@ export class DioramaScene {
             p.unit.roarAction.reset().fadeIn(0.1).play();
           }
           this.pendingGatekeeperPatrol = p;
-          this.state.setModalOpen(true);
+          this.state.setModalOpen(true, false);
           const avgLv = Number(
             (this.state.party.reduce((s, m) => s + m.level, 0) / Math.max(1, this.state.party.length)).toFixed(1)
           );
@@ -4358,6 +4473,7 @@ export class DioramaScene {
         grassCount: this.windGrass?.getActiveCount() ?? 0,
         cameraYaw: Number(this.cameraYaw.toFixed(2)),
         audioCtxState: this.audio.getContextState(),
+        audio: this.audio.getAudioDebugState(),
         activeBgm: this.audio.getActiveBgmKey(),
         boundBgmCount: this.audio.getBoundBgmCount(),
         dread: Number(this.audio.getDreadIntensity().toFixed(2)),
@@ -4367,6 +4483,10 @@ export class DioramaScene {
       (window as unknown as Record<string, unknown>).__BB_PERF__ = perfObj;
       document.getElementById('hud-fps')?.setAttribute('data-perf', JSON.stringify(perfObj));
     }
+  }
+
+  public getAudioDebugState() {
+    return this.audio.getAudioDebugState();
   }
 
   public getCameraYaw(): number {

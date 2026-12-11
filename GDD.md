@@ -218,4 +218,12 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
   - Defeating `The Hollowed Progenitor` awards `120s`, `-15%` Village Blight Creep (clamped `0..100%`), `Broken Grand Relic` (`Sovereign Standard`), and `2×2 Sealed Blight Core` placed by priority: (1) `Lead-Lined Containment Bay` (relocating Cargo items if needed) → (2) open `2×2` Cargo → (3) safe Overflow.
   - Carrying the core outside Ashenford without `Lead-Lined Partition` inflicts `+2%/hr` Village Blight Creep & `-2 HP/hr` crew radiation damage (floored at `1 HP`); sets HUD return indicator & pulses Ashenford's Return Objective Beacon on `[M]`.
 
+---
+
+## 13. Gate 4.3A Systems Sync (`15×11` Biome-Aware Arena, Audio Bus Restoration, `boss_mutant` Fix & Slim Combat Dock)
+- **Tactical Arena Expansion (`15×11` Grid — Unchanged Crew `MV`):** Expanded tactical combat grid (`COMBAT_COLS = 15, COMBAT_ROWS = 11`) while preserving all crew `MV` stats (`4/5/6`); deploys allies across `Row 7–8`, Transport on `Row 9`, enemies across `Row 2–3` (`4–5` tile opening gap), and low cover obstacles inside `Row 4–6`, with initial camera pulled back to `dist = 39` (`W/A/S/D` & `20–50m` zoom).
+- **Biome-Aware Combat Staging:** `DioramaScene.enterCombat()` passes live `CombatBiomeContext` (`zone`, `nearRiver`, `onRoad`, `nearRuins`, `timeOfDay`) driving riverbank water strips, dirt roads, broken ruins, Zone 3 dark-ash rock tinting, and brighter volcanic lighting.
+- **Full 12-Token `TURN ORDER`, Slim `~78–84px` Dock & Zero-404 Art Slots:** Displays all living units (`<= 12`) in 1 single horizontal row (dimming acted units to `0.45` with `✓`, crimson-gold crowned Boss frame), `src/data/combatArtSlots.ts` (9 enemy + 18 skill slots, initially `null` for 0 HTTP 404s), compact `~78–84px` dock with hover tooltips & bottom-left FPS counter, dark-brass scrollbars, and `AudioManager.getAudioDebugState()` capture-phase unlock & resume restoration.
+
+
 

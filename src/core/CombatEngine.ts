@@ -15,9 +15,19 @@ import {
   type EnemyAiArchetype,
 } from '../data/combatData.ts';
 
-export const COMBAT_COLS = 12;
-export const COMBAT_ROWS = 9;
+export const COMBAT_COLS = 15;
+export const COMBAT_ROWS = 11;
+export const GRID_W = COMBAT_COLS;
+export const GRID_H = COMBAT_ROWS;
 export const COMBAT_TILE_SIZE_M = 2.0;
+
+export interface CombatBiomeContext {
+  zone: ZoneId;
+  nearRiver: boolean;
+  onRoad: boolean;
+  nearRuins: boolean;
+  timeOfDay: 'day' | 'dusk' | 'night';
+}
 
 export type ObstacleKind = 'none' | 'rock' | 'tree' | 'ruin';
 
@@ -167,6 +177,7 @@ export interface CombatLogEvent {
 export interface CombatSetupOptions {
   zone: ZoneId;
   arenaType?: CombatArenaType;
+  biomeContext?: CombatBiomeContext;
   riskTier: EncounterRiskTier;
   encounterTitle: string;
   patrolId?: string;
@@ -248,6 +259,7 @@ function makeSeededRng(seed: number): () => number {
 export class CombatEngine {
   public readonly zone: ZoneId;
   public readonly arenaType: CombatArenaType;
+  public readonly biomeContext: CombatBiomeContext;
   public readonly riskTier: EncounterRiskTier;
   public readonly encounterTitle: string;
   public readonly patrolId?: string;
@@ -296,6 +308,13 @@ export class CombatEngine {
             ? 'mire_hollow'
             : 'ash_crater');
     this.riskTier = opts.riskTier;
+    this.biomeContext = opts.biomeContext ?? {
+      zone: opts.zone,
+      nearRiver: false,
+      onRoad: this.arenaType === 'road_ambush',
+      nearRuins: this.arenaType === 'canyon_pass' || Boolean(opts.isFinalBoss),
+      timeOfDay: opts.isNight ? 'night' : 'day',
+    };
     this.encounterTitle = opts.encounterTitle;
     this.patrolId = opts.patrolId;
     this.lairId = opts.lairId;
@@ -319,18 +338,18 @@ export class CombatEngine {
     const preferredSlots: Array<[number, number]> =
       partySlice.length <= 4
         ? [
-            [3, 7],
-            [5, 7],
+            [4, 7],
             [6, 7],
             [8, 7],
+            [10, 7],
           ]
         : [
-            [2, 7],
             [4, 7],
-            [7, 7],
-            [9, 7],
-            [5, 6],
-            [6, 6],
+            [6, 7],
+            [8, 7],
+            [10, 7],
+            [5, 8],
+            [9, 8],
           ];
     const occupiedCrew = new Set<string>();
     const pickDeployTile = (idx: number): [number, number] => {
@@ -343,7 +362,7 @@ export class CombatEngine {
           return [pc, pr];
         }
       }
-      for (const r of [7, 6]) {
+      for (const r of [7, 8]) {
         for (let c = 0; c < COMBAT_COLS; c++) {
           const k = `${c},${r}`;
           if (this.obstacles[r]?.[c] === 'none' && !occupiedCrew.has(k)) {
@@ -352,7 +371,7 @@ export class CombatEngine {
           }
         }
       }
-      return pref ?? [Math.min(COMBAT_COLS - 1, 2 + idx), 7];
+      return pref ?? [Math.min(COMBAT_COLS - 1, 4 + idx), 7];
     };
 
     partySlice.forEach((m, idx) => {
@@ -413,8 +432,8 @@ export class CombatEngine {
         isTransport: true,
         level: 1,
         xp: 0,
-        col: 5,
-        row: 8,
+        col: 7,
+        row: 9,
         facingYaw: Math.PI,
         hp: trHp,
         maxHp: trHp,
@@ -441,14 +460,22 @@ export class CombatEngine {
     this.valorPoints = clamp(opts.valorPoints + vpBonus, 0, this.maxValorPoints);
 
     const enemyMult = opts.riskTier === 'veteran' ? 1.15 : opts.riskTier === 'stalker' ? 1.2 : 1.0;
-    const enemyCols = [5, 3, 7, 2, 9];
-    opts.enemies.slice(0, 5).forEach((mk, idx) => {
+    const enemySlots: Array<[number, number]> = [
+      [7, 2],
+      [5, 2],
+      [9, 2],
+      [4, 3],
+      [10, 3],
+      [7, 3],
+    ];
+    opts.enemies.slice(0, 6).forEach((mk, idx) => {
       const prof = MONSTER_PROFILES[mk];
       const maxHp = Math.round(prof.maxHp * (prof.isBoss ? 1.0 : enemyMult));
       const atk = Math.round(prof.atk * (prof.isBoss ? 1.0 : enemyMult));
       const def = Math.round(prof.def * (prof.isBoss ? 1.0 : enemyMult));
-      const col = prof.isBoss ? 5 : enemyCols[idx] ?? clamp(1 + idx * 2, 1, 10);
-      const row = prof.isBoss ? 1 : idx === 0 ? 1 : idx % 2 === 0 ? 1 : 0;
+      const [col, row] = prof.isBoss
+        ? [7, 2]
+        : enemySlots[idx] ?? [clamp(4 + idx * 2, 1, COMBAT_COLS - 2), 2 + (idx % 2)];
 
       this.units.push({
         id: `enemy_${mk}_${idx}`,
@@ -504,15 +531,14 @@ export class CombatEngine {
     const r = makeSeededRng(seed + 7919);
     const kindPool: ObstacleKind[] =
       this.zone === 1 ? ['tree', 'rock', 'tree'] : this.zone === 2 ? ['tree', 'rock', 'ruin'] : ['rock', 'ruin', 'tree'];
-    const targetCount = 6 + Math.floor(r() * 3); // 6-8 well-spaced obstacles so corridors stay open
+    const targetCount = 7 + Math.floor(r() * 3); // 7-9 well-spaced obstacles inside Row 4-6 keeping spawn lanes open
     let placed = 0;
 
-    for (let attempt = 0; attempt < 110 && placed < targetCount; attempt++) {
+    for (let attempt = 0; attempt < 130 && placed < targetCount; attempt++) {
       const col = 1 + Math.floor(r() * (COMBAT_COLS - 2));
-      const row = 2 + Math.floor(r() * 5); // rows 2..6
+      const row = 4 + Math.floor(r() * 3); // rows 4..6 strictly between enemy Row 2-3 & ally Row 7-8
       if (grid[row][col] !== 'none') continue;
-      if (row === 6 && (col === 5 || col === 6)) continue;
-      if (this.isBossFight && col >= 4 && col <= 7 && row <= 3) continue;
+      if (this.isBossFight && col >= 6 && col <= 8 && row === 4) continue;
 
       let tooClose = false;
       for (let dr = -1; dr <= 1 && !tooClose; dr++) {
