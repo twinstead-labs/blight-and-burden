@@ -1,6 +1,7 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import type { TransportTier } from '../data/terrain.ts';
 import type { CampBuffState } from './CampSystem.ts';
+import type { EndingTierId } from './EpilogueSystem.ts';
 import type { SerializedGridInventory } from './GridInventory.ts';
 import type { ActivePatrolRecord } from './MonsterSpawner.ts';
 import type { VillageLevels } from './VillageEconomy.ts';
@@ -67,6 +68,9 @@ export interface SavePayloadV1 {
   waterskinBuffDistRemainingM?: number;
   finalBossDefeated?: boolean;
   carryingBlightCore?: boolean;
+  pursuitClearedIds?: string[];
+  campaignCompleted?: boolean;
+  endingTier?: EndingTierId | null;
 }
 
 export interface StorageLike {

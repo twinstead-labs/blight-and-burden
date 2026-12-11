@@ -168,6 +168,19 @@ export function calculateFastTravelPreview(
   const haven = getHavenById(targetHavenId) ?? HAVEN_DEFS[0];
   const baseProjected = projectTimeAfterHours(state.time.day, state.time.timeHours, 0);
 
+  if (state.carryingBlightCore && !state.campaignCompleted) {
+    return {
+      canTravel: false,
+      reason: 'Carrying the Blight Core — Fast-Travel sealed! March south to Ashenford.',
+      haven,
+      distM: 0,
+      hours: 0,
+      stamCost: 0,
+      sustCost: 0,
+      projectedClock: baseProjected,
+    };
+  }
+
   if (!state.discoveredHavens.has(haven.id)) {
     return {
       canTravel: false,

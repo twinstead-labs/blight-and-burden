@@ -450,7 +450,11 @@ export class HudOverlay {
       const targetEl = e.target as HTMLElement | null;
       const typing = Boolean(targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName));
       const campEl = this.root.querySelector<HTMLElement>('#camp-modal-backdrop');
+      const epilogueEl = this.root.querySelector<HTMLElement>('#epilogue-modal-backdrop');
+      const epilogueOpen = Boolean(epilogueEl && !epilogueEl.classList.contains('hidden'));
       const campOverlayActive = campEl?.dataset.overlayActive === '1';
+
+      if (epilogueOpen) return;
 
       if (k === 'escape') {
         e.preventDefault();
@@ -739,12 +743,24 @@ export class HudOverlay {
     if (this.zoneEl.textContent !== locText) this.zoneEl.textContent = locText;
 
     const meters = this.state.getDistanceToGateMeters();
-    const gateText = this.state.isInsideAshenford()
-      ? '· Safe Zone'
-      : meters <= 1
-        ? '· At Gate'
-        : `· ${meters}m to Gate`;
-    if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
+    const ribbonEl = this.root.querySelector('#hud-ribbon');
+    if (this.state.carryingBlightCore && !this.state.campaignCompleted) {
+      const gateText = `· HOMEWARD MARCH · Deliver Core to Ashenford (${meters <= 1 ? 'At Gate' : `${meters}m`})`;
+      if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
+      this.gateEl.className = this.state.leadLinedPartitionInstalled
+        ? 'hud-gate homeward-urgent'
+        : 'hud-gate homeward-urgent unshielded-pulse';
+      ribbonEl?.classList.add('homeward-active');
+    } else {
+      const gateText = this.state.isInsideAshenford()
+        ? '· Safe Zone'
+        : meters <= 1
+          ? '· At Gate'
+          : `· ${meters}m to Gate`;
+      if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
+      if (this.gateEl.className !== 'hud-gate') this.gateEl.className = 'hud-gate';
+      ribbonEl?.classList.remove('homeward-active');
+    }
 
     const creepText = `${this.state.blightCreep}%`;
     if (this.creepEl.textContent !== creepText) this.creepEl.textContent = creepText;

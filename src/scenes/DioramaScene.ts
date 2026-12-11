@@ -6,6 +6,7 @@ import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
 import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType, type CombatBiomeContext } from '../core/CombatEngine.ts';
+import { isQaHotkeyAllowed } from '../core/EpilogueSystem.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
 import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
@@ -19,6 +20,7 @@ import {
   CAPITAL_SIGNPOST_POS,
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
+  GATE_POS,
   SKIRT_SIZE,
   START_POS,
   WAYSTATION_1_POS,
@@ -34,7 +36,7 @@ import {
 } from '../core/WorldMap.ts';
 import type { SavePayloadV1 } from '../core/SaveManager.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
-import { buildEnemySquadForEncounter, MONSTER_PROFILES } from '../data/combatData.ts';
+import { buildEnemySquadForEncounter, HOMEWARD_PURSUIT_SQUADS, MONSTER_PROFILES, type HomewardPursuitDef } from '../data/combatData.ts';
 import type { SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
@@ -44,12 +46,7 @@ import { StylizedWindGrass } from './StylizedWindGrass.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import { createBeerLambertWater, type RiverWaterObject } from './WaterShader.ts';
 
-export function isQaHotkeyAllowed(
-  isDev: boolean,
-  e: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
-): boolean {
-  return isDev || (e.ctrlKey && e.shiftKey && e.altKey);
-}
+export { isQaHotkeyAllowed };
 
 interface AnimatedUnit {
   root: THREE.Object3D;
@@ -341,6 +338,16 @@ export class DioramaScene {
   private activeCombatScene: CombatScene | null = null;
   private pendingGatekeeperPatrol: PatrolRuntime | null = null;
   private spawnDynamicPatrolUnitFn: ((rec: ActivePatrolRecord) => AnimatedUnit) | null = null;
+  private spawnPursuitUnitFn: ((def: HomewardPursuitDef) => { unit: AnimatedUnit; escorts: AnimatedUnit[] }) | null = null;
+  private homewardPursuits: Array<{
+    def: HomewardPursuitDef;
+    unit: AnimatedUnit;
+    escorts: AnimatedUnit[];
+    targetX: number;
+    targetZ: number;
+    waitMs: number;
+    pursuing: boolean;
+  }> = [];
   private lastSpawnerSyncKey = '';
   private salvageMeshes = new Map<string, THREE.Object3D>();
   private cullableLandmarks: Array<{
@@ -2427,10 +2434,28 @@ export class DioramaScene {
       return spawnMixamoUnit(gltf.scene, rec.homeX, rec.homeZ, ['idle_1', 'idle'], 1.0, true, 58, 44, 1.0, true, isStalker);
     };
 
+    this.spawnPursuitUnitFn = (def: HomewardPursuitDef): { unit: AnimatedUnit; escorts: AnimatedUnit[] } => {
+      const snapped = this.state.map.snapToWalkable(def.x, def.z);
+      const gltf = mobGltfMap[def.leadKind];
+      const unit =
+        def.leadKind === 'wolf'
+          ? spawnQuaterniusUnit(gltf.scene, gltf.animations, snapped.x, snapped.z, 0.44, undefined, false, 1.05, 68, 48, true)
+          : spawnMixamoUnit(gltf.scene, snapped.x, snapped.z, ['idle_1', 'idle'], 1.08, true, 68, 48, 1.15, true, false);
+      const ex = snapped.x + 2.1;
+      const ez = snapped.z + 1.6;
+      const eg = mobGltfMap[def.escortKind];
+      const escort =
+        def.escortKind === 'wolf'
+          ? spawnQuaterniusUnit(eg.scene, eg.animations, ex, ez, 0.40, undefined, false, 0.95, 68, 48, true)
+          : spawnMixamoUnit(eg.scene, ex, ez, ['idle_1', 'idle'], 0.98, true, 68, 48, 1.0, true, false);
+      return { unit, escorts: [escort] };
+    };
+
     for (const p of this.state.map.patrols) {
       this.patrols.push(spawnMonster(p, false));
     }
     this.syncDynamicPatrolMeshes(true);
+    this.syncHomewardPursuitMeshes();
 
     // Fixed Blight Lairs (2-3 per zone): rock/root mound + pulsing violet glow + rising smoke + 2 visible guardians
     for (const lair of this.state.map.blightLairs) {
@@ -2776,6 +2801,38 @@ export class DioramaScene {
           text: 'QA: Warped beside North Boss Crater — step north-east to engage The Hollowed Progenitor',
           tone: 'amber',
         });
+      } else if (qaAllowed && k === 'f10') {
+        e.preventDefault();
+        this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
+        this.state.finalBossDefeated = true;
+        this.state.carryingBlightCore = true;
+        this.state.campaignCompleted = false;
+        this.state.campaignFailed = false;
+        this.state.endingTier = null;
+        this.state.gatekeepersDefeated = { z1: true, z2: true };
+        this.state.pursuitClearedIds.clear();
+        if (this.state.inventory.countItem('blight_core') === 0) {
+          this.state.inventory.addBlightCoreWithPriority(this.state.leadLinedPartitionInstalled);
+        }
+        const warpX = GATE_POS.x;
+        const warpZ = GATE_POS.z - 32;
+        const wy = this.state.map.getWalkableHeight(warpX, warpZ);
+        this.state.partyX = warpX;
+        this.state.partyZ = warpZ;
+        this.heroUnit?.root.position.set(warpX, wy, warpZ);
+        if (this.heroUnit) {
+          this.setContactShadow(this.heroUnit.shadowIdx, warpX, wy, warpZ, this.heroUnit.shadowScale, true);
+        }
+        this.encounterCooldownMs = 0;
+        this.fogCtrl.revealAt(warpX, warpZ, 55, true);
+        this.fogCtrl.revealAt(GATE_POS.x, GATE_POS.z, 55, true);
+        this.snapFormationImmediately();
+        this.state.syncInventoryChanges();
+        EventBus.emit('toast:show', {
+          text: 'QA: Homeward March active (32m north of Ashenford Gate) — march south to deliver Blight Core',
+          tone: 'amber',
+        });
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -2893,6 +2950,15 @@ export class DioramaScene {
       }),
       EventBus.on('interact:trigger', () => {
         if (this.activeCombatScene) return;
+        if (
+          this.state.carryingBlightCore &&
+          !this.state.campaignCompleted &&
+          (this.state.isInsideAshenford() ||
+            Math.hypot(this.state.partyX - GATE_POS.x, this.state.partyZ - GATE_POS.z) <= 22)
+        ) {
+          this.triggerCampaignDelivery();
+          return;
+        }
         if (this.state.isInsideAshenford()) {
           let bestId: VillageFacilityId = 'blacksmith';
           let bestD = Infinity;
@@ -3371,6 +3437,15 @@ export class DioramaScene {
       movedM = step.movedM;
       curTerrain = step.curTerrain;
       this.state.updateTime(dt, movedM > 0.002);
+      if (
+        this.state.carryingBlightCore &&
+        !this.state.campaignCompleted &&
+        (this.state.isInsideAshenford() ||
+          Math.hypot(this.state.partyX - GATE_POS.x, this.state.partyZ - GATE_POS.z) <= 18)
+      ) {
+        this.triggerCampaignDelivery();
+        return;
+      }
       this.updateFollowersAndCart(dt);
       this.updatePatrolsStalkersAndWildlife(dt);
     } else {
@@ -3821,6 +3896,57 @@ export class DioramaScene {
     }
   }
 
+  private syncHomewardPursuitMeshes(): void {
+    if (!this.spawnPursuitUnitFn) return;
+    const marchActive = this.state.carryingBlightCore && !this.state.campaignCompleted;
+
+    for (let i = this.homewardPursuits.length - 1; i >= 0; i--) {
+      const hp = this.homewardPursuits[i];
+      if (!marchActive || this.state.pursuitClearedIds.has(hp.def.id)) {
+        for (const u of [hp.unit, ...hp.escorts]) {
+          this.scene.remove(u.root);
+          this.cullableUnits = this.cullableUnits.filter((c) => c.root !== u.root);
+          if (u.shadowIdx >= 0) {
+            this.setContactShadow(u.shadowIdx, 0, 0, 0, 0, false);
+            this.freeShadowIndices.push(u.shadowIdx);
+          }
+          u.mixer.stopAllAction();
+        }
+        this.homewardPursuits.splice(i, 1);
+      }
+    }
+
+    if (!marchActive) return;
+    const existing = new Set(this.homewardPursuits.map((hp) => hp.def.id));
+    for (const def of HOMEWARD_PURSUIT_SQUADS) {
+      if (this.state.pursuitClearedIds.has(def.id) || existing.has(def.id)) continue;
+      const spawned = this.spawnPursuitUnitFn(def);
+      this.homewardPursuits.push({
+        def,
+        unit: spawned.unit,
+        escorts: spawned.escorts,
+        targetX: spawned.unit.root.position.x,
+        targetZ: spawned.unit.root.position.z,
+        waitMs: 300,
+        pursuing: false,
+      });
+    }
+  }
+
+  private triggerCampaignDelivery(): void {
+    if (!this.state.carryingBlightCore || this.state.campaignCompleted) return;
+    this.activeWaypoints = [];
+    this.keysDown.clear();
+    this.isPointerDown = false;
+    this.pendingRecruitClick = null;
+    this.updateRoutePreview();
+    const report = this.state.completeBlightCoreDelivery();
+    this.syncHomewardPursuitMeshes();
+    EventBus.emit('combat:sfx', 'victory');
+    EventBus.emit('save:request', 'Campaign Victory');
+    EventBus.emit('epilogue:open', report);
+  }
+
   private syncDefeatedGatekeepers(): void {
     for (const p of this.patrols) {
       if (!p.def.isGatekeeper && !p.def.isBoss) continue;
@@ -3858,10 +3984,11 @@ export class DioramaScene {
 
   private enterCombat(opts: {
     zone: 1 | 2 | 3;
-    riskTier: 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper' | 'final_boss';
+    riskTier: 'road' | 'veteran' | 'stalker' | 'lair' | 'pursuit' | 'gatekeeper' | 'final_boss';
     encounterTitle: string;
     patrolId?: string;
     lairId?: string;
+    pursuitId?: string;
     gatekeeperId?: 'z1' | 'z2';
     isFinalBoss?: boolean;
     enemies: MonsterArchetype[];
@@ -3913,6 +4040,7 @@ export class DioramaScene {
       encounterTitle: opts.encounterTitle,
       patrolId: opts.patrolId,
       lairId: opts.lairId,
+      pursuitId: opts.pursuitId,
       gatekeeperId: opts.gatekeeperId,
       isFinalBoss: opts.isFinalBoss,
       enemies: opts.enemies,
@@ -3979,10 +4107,16 @@ export class DioramaScene {
         this.encounterCooldownMs = 2500;
         this.syncDynamicPatrolMeshes(false);
         this.syncDefeatedGatekeepers();
+        this.syncHomewardPursuitMeshes();
         if (this.state.pendingCampRecovery) {
           const summary = applyCampRecoveryAndDawn(this.state, this.state.pendingCampRecovery);
           EventBus.emit('combat:sfx', 'heal_potion');
           EventBus.emit('toast:show', { text: summary, tone: 'amber' });
+        } else if (result.pursuitId) {
+          EventBus.emit('toast:show', {
+            text: `Pursuit squad broken! Village Blight Creep reduced by 5%.`,
+            tone: 'amber',
+          });
         } else if (result.gatekeeperId) {
           EventBus.emit('toast:show', {
             text: `Gatekeeper Defeated! Northern canyon opened & Blight Creep reduced by 12%!`,
@@ -4206,6 +4340,51 @@ export class DioramaScene {
 
     for (const w of this.wildlife) {
       stepWalker(w.unit, w.def.homeX, w.def.homeZ, w.def.patrolRadius, w.def.speed, w, 'walk');
+    }
+
+    if (this.state.carryingBlightCore && !this.state.campaignCompleted) {
+      for (const hp of this.homewardPursuits) {
+        if (this.state.pursuitClearedIds.has(hp.def.id)) continue;
+        const ux = hp.unit.root.position.x;
+        const uz = hp.unit.root.position.z;
+        const distToParty = Math.hypot(hx - ux, hz - uz);
+        const distFromHome = Math.hypot(ux - hp.def.x, uz - hp.def.z);
+        if (partyInFort || partyInWaystation || distFromHome > 48 || isInsideWaystationSanctuary(ux, uz)) {
+          if (hp.pursuing) {
+            hp.pursuing = false;
+            hp.targetX = hp.def.x;
+            hp.targetZ = hp.def.z;
+          }
+        } else if (distToParty <= 24 && distFromHome <= 44) {
+          hp.pursuing = true;
+        }
+        if (hp.pursuing) {
+          hp.targetX = hx;
+          hp.targetZ = hz;
+          stepWalker(hp.unit, hp.def.x, hp.def.z, 12, 3.6, hp, 'run', true);
+        } else {
+          stepWalker(hp.unit, hp.def.x, hp.def.z, 8, 2.2, hp, 'walk', true);
+        }
+        for (const [eIdx, esc] of hp.escorts.entries()) {
+          const ex = hp.unit.root.position.x + (eIdx === 0 ? 1.9 : -1.9);
+          const ez = hp.unit.root.position.z + 1.5;
+          const ey = this.state.map.getWalkableHeight(ex, ez);
+          esc.root.position.set(ex, ey + (esc.footOffsetY ?? 0), ez);
+          esc.root.rotation.y = hp.unit.root.rotation.y;
+          this.setContactShadow(esc.shadowIdx, ex, ey, ez, esc.shadowScale, hp.unit.root.visible);
+        }
+        if (this.encounterCooldownMs <= 0 && !partyInFort && !partyInWaystation && distToParty <= 3.2) {
+          EventBus.emit('combat:sfx', 'monster_roar');
+          this.enterCombat({
+            zone: hp.def.zone,
+            riskTier: 'pursuit',
+            encounterTitle: hp.def.name,
+            pursuitId: hp.def.id,
+            enemies: hp.def.members,
+          });
+          return;
+        }
+      }
     }
   }
 
@@ -4683,6 +4862,7 @@ export class DioramaScene {
     this.syncVillageVisuals();
     this.syncDynamicPatrolMeshes(true);
     this.syncDefeatedGatekeepers();
+    this.syncHomewardPursuitMeshes();
     this.positionCameraImmediate();
     const fx = this.clampFocusX(px);
     const fz = this.clampFocusZ(pz);

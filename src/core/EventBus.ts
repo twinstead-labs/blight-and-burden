@@ -1,6 +1,7 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import type { TerrainType } from '../data/terrain.ts';
 import type { CombatEngine, CombatResult } from './CombatEngine.ts';
+import type { EpilogueReport } from './EpilogueSystem.ts';
 import type { WorldPathResult } from './Pathfinder.ts';
 import type { RecruitId } from './RecruitmentSystem.ts';
 import type { ZoneId } from './WorldMap.ts';
@@ -125,6 +126,9 @@ export interface EventMap {
     zone: ZoneId;
   };
   'combat:scout-decision': { engage: boolean; gatekeeperId?: 'z1' | 'z2'; isFinalBoss?: boolean };
+  'epilogue:open': EpilogueReport;
+  'epilogue:close': undefined;
+  'campaign:failed': undefined;
 }
 
 type Listener<T> = (payload: T) => void;

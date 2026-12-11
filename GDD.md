@@ -225,5 +225,22 @@ Click anywhere or press `Space` to advance; `[Skip]` always visible.
 - **Biome-Aware Combat Staging:** `DioramaScene.enterCombat()` passes live `CombatBiomeContext` (`zone`, `nearRiver`, `onRoad`, `nearRuins`, `timeOfDay`) driving riverbank water strips, dirt roads, broken ruins, Zone 3 dark-ash rock tinting, and brighter volcanic lighting.
 - **Full 12-Token `TURN ORDER`, Slim `~78–84px` Dock & Zero-404 Art Slots:** Displays all living units (`<= 12`) in 1 single horizontal row (dimming acted units to `0.45` with `✓`, crimson-gold crowned Boss frame), `src/data/combatArtSlots.ts` (9 enemy + 18 skill slots, initially `null` for 0 HTTP 404s), compact `~78–84px` dock with hover tooltips & bottom-left FPS counter, dark-brass scrollbars, and `AudioManager.getAudioDebugState()` capture-phase unlock & resume restoration.
 
+---
+
+## 14. Gate 4.3B Finale Systems Sync (`Homeward March`, `100%` Creep Loss & Dynamic Epilogue)
+- **`Homeward March` Return Pursuit (`carryingBlightCore && !campaignCompleted`):**
+  - `[M]` Haven Fast-Travel is strictly sealed (`"Carrying the Blight Core — Fast-Travel sealed! March south to Ashenford."`); click-to-march waypoint routing on explored terrain remains enabled.
+  - Top-center HUD shifts to `HOMEWARD MARCH · Deliver Core to Ashenford (Xm)` (amber-crimson pulse when unshielded).
+  - Spawns 3 southward Blight Pursuit intercept squads (`pursuit_z3_ridge`, `pursuit_z2_mire`, `pursuit_z1_approach`), marked on `[M]` Cartography; breaking each squad awards `-5%` Village Blight Creep (clamped `0..100%`), `2× War Salvage`, and `Silver`.
+- **`100%` Blight Creep Campaign Loss (`ASHENFORD HAS FALLEN`):**
+  - Reaching `blightCreep >= 100` prior to Core delivery opens the Campaign Loss modal (`sfx_defeat.mp3`) with expedition stats and an anti-loop `canLoadSafeCheckpoint()` guard disabling `LOAD LAST SAVE` unless a valid checkpoint exists below `100%` Creep.
+- **Dynamic Multi-Tier Epilogue (`EpilogueSystem.ts`, `EpilogueModal.ts`, `combatArtSlots.ts`):**
+  - Delivering the `2×2 Blight Core` at Ashenford Gate removes `blight_core`, sets `campaignCompleted = true` (halting daily Blight Creep for post-victory `CONTINUE ROAMING`), plays `sfx_victory.mp3`, saves cleanly, and opens the `1280×720`-safe Dynamic Epilogue:
+    - **`DAWN OVER ASHENFORD` (Golden Ending):** `blightCreep < 40`, `Lead-Lined Partition` installed, `>= 2` village facilities rebuilt, and `>= 5` crew recruited.
+    - **`THE HARD-WON BASTION` (Standard Victory):** `blightCreep < 75`.
+    - **`ASHES AT THE GATE` (Pyrrhic Victory):** `blightCreep >= 75`.
+  - Includes dynamic 3-paragraph story chronicle (Containment, Crew Legacy w/ Pip & Tamsin, Ashenford Facility Levels) and zero-404 `epilogueBannerArt` registry hooks (`dawn`, `bastion`, `ashes`, `fallen`, `activeUrl: null`) for Gate 5.2 banner illustrations.
+
+
 
 

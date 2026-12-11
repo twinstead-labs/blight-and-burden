@@ -15,6 +15,7 @@ import {
 import { applyCrewXpToState, getCrewCombatStats } from '../data/combatData.ts';
 import type { CampBuffState, PendingCampRecovery } from './CampSystem.ts';
 import type { CombatResult } from './CombatEngine.ts';
+import { evaluateEpilogue, type EndingTierId, type EpilogueReport } from './EpilogueSystem.ts';
 import { EventBus, type ToastPayload } from './EventBus.ts';
 import { GridInventory } from './GridInventory.ts';
 import { MonsterSpawner } from './MonsterSpawner.ts';
@@ -167,6 +168,9 @@ export class WorldProofState {
   public waterskinBuffDistRemainingM = 0;
   public finalBossDefeated = false;
   public carryingBlightCore = false;
+  public campaignCompleted = false;
+  public endingTier: EndingTierId | null = null;
+  public campaignFailed = false;
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
@@ -175,6 +179,7 @@ export class WorldProofState {
   public readonly discoveredPois = new Set<string>();
   public readonly lootedSalvageIds = new Set<string>();
   public readonly clearedLairIds = new Set<string>();
+  public readonly pursuitClearedIds = new Set<string>();
   public readonly recruitedIds = new Set<string>(['torin', 'rowan', 'bramwell', 'oona']);
   public telemetry: CampaignTelemetry = {
     monstersSlain: 0,
@@ -306,6 +311,7 @@ export class WorldProofState {
   }
 
   public getDailyBlightCreepRate(): number {
+    if (this.campaignCompleted) return 0;
     return getVillageStatBonuses(this.villageLevels).dailyBlightCreep;
   }
 
@@ -322,6 +328,27 @@ export class WorldProofState {
     return this.party.some((m) => m.stamina > 0);
   }
 
+  public checkCampaignCreepLoss(): boolean {
+    if (this.campaignCompleted || this.campaignFailed || this.blightCreep < 100) {
+      return false;
+    }
+    this.campaignFailed = true;
+    EventBus.emit('campaign:failed', undefined);
+    return true;
+  }
+
+  public completeBlightCoreDelivery(): EpilogueReport {
+    this.campaignCompleted = true;
+    this.carryingBlightCore = false;
+    this.campaignFailed = false;
+    this.coreRadHourAccum = 0;
+    this.inventory.removeAllByItemId('blight_core');
+    const report = evaluateEpilogue(this);
+    this.endingTier = report.tier;
+    this.syncInventoryChanges();
+    return report;
+  }
+
   public advanceToDawn(): { day: number; creepDelta: number; blightCreep: number } {
     this.time.day += 1;
     this.day = this.time.day;
@@ -330,6 +357,7 @@ export class WorldProofState {
     this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepDelta).toFixed(1))));
     this.spawner.refillAtDawn(this.partyX, this.partyZ);
     EventBus.emit('state:changed', undefined);
+    this.checkCampaignCreepLoss();
     return { day: this.day, creepDelta, blightCreep: this.blightCreep };
   }
 
@@ -388,6 +416,7 @@ export class WorldProofState {
     }
 
     EventBus.emit('state:changed', undefined);
+    this.checkCampaignCreepLoss();
     return {
       daysCrossed: res.daysCrossed,
       dawnsCrossed: res.dawnsCrossed,
@@ -406,11 +435,18 @@ export class WorldProofState {
     const rad = this.applyBlightCoreRadiationHours(elapsedHours);
     if (res.dayChanged) {
       const creepRate = this.getDailyBlightCreepRate();
-      this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepRate).toFixed(1))));
-      EventBus.emit('toast:show', {
-        text: `Dawn of Day ${this.day} — Blight Creep rises (+${creepRate}% → ${this.blightCreep}%).`,
-        tone: 'blight',
-      });
+      if (creepRate > 0) {
+        this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + creepRate).toFixed(1))));
+        EventBus.emit('toast:show', {
+          text: `Dawn of Day ${this.day} — Blight Creep rises (+${creepRate}% → ${this.blightCreep}%).`,
+          tone: 'blight',
+        });
+      } else {
+        EventBus.emit('toast:show', {
+          text: `Dawn of Day ${this.day} — Ashenford stands secure.`,
+          tone: 'amber',
+        });
+      }
     } else if (rad.creepDelta > 0) {
       EventBus.emit('toast:show', {
         text: `Unshielded Blight Core radiates: +${rad.creepDelta}% Creep · -${rad.hpLossPerMember} Crew HP`,
@@ -426,6 +462,7 @@ export class WorldProofState {
     if (res.dayChanged || res.phaseChanged || res.minuteChanged || rad.creepDelta > 0) {
       EventBus.emit('state:changed', undefined);
     }
+    this.checkCampaignCreepLoss();
   }
 
   public cycleTimeDebug(): void {
@@ -794,6 +831,9 @@ export class WorldProofState {
       waterskinBuffDistRemainingM: this.waterskinBuffDistRemainingM,
       finalBossDefeated: this.finalBossDefeated,
       carryingBlightCore: this.carryingBlightCore,
+      pursuitClearedIds: [...this.pursuitClearedIds],
+      campaignCompleted: this.campaignCompleted,
+      endingTier: this.endingTier,
     };
   }
 
@@ -817,6 +857,11 @@ export class WorldProofState {
     this.waterskinBuffDistRemainingM = Math.max(0, Number(save.waterskinBuffDistRemainingM ?? 0) || 0);
     this.finalBossDefeated = Boolean(save.finalBossDefeated);
     this.carryingBlightCore = Boolean(save.carryingBlightCore);
+    this.campaignCompleted = Boolean(save.campaignCompleted);
+    this.endingTier = save.endingTier ?? null;
+    this.campaignFailed = false;
+    this.pursuitClearedIds.clear();
+    (save.pursuitClearedIds ?? []).forEach((id) => this.pursuitClearedIds.add(id));
     this.transport = save.transportTier ?? 'backpack';
     this.wheelIntegrity = save.wheelIntegrity ?? 100;
     this.muleCalmness = save.muleCalmness ?? 100;
@@ -954,12 +999,16 @@ export class WorldProofState {
       if (result.lairId) {
         this.clearedLairIds.add(result.lairId);
       }
+      if (result.pursuitId) {
+        this.pursuitClearedIds.add(result.pursuitId);
+      }
     } else {
       // Defeat or Retreat clears any unapplied wilderness ambush camp recovery
       this.pendingCampRecovery = null;
     }
 
     this.syncInventoryChanges();
+    this.checkCampaignCreepLoss();
   }
 
   public recoverPartyAtAshenfordGate(): void {
@@ -972,7 +1021,9 @@ export class WorldProofState {
       m.blighted = false;
     }
     this.silver = Math.max(0, Math.floor(this.silver * 0.90));
-    this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + 4).toFixed(1))));
+    if (!this.campaignCompleted) {
+      this.blightCreep = Math.max(0, Math.min(100, Number((this.blightCreep + 4).toFixed(1))));
+    }
     this.pendingCampRecovery = null;
     this.campBuff = null;
     this.stamDebtPerMember = this.party.map(() => 0);
@@ -980,6 +1031,7 @@ export class WorldProofState {
     this.wheelDebt = 0;
     this.valorPoints = this.maxValorPoints;
     this.syncInventoryChanges();
+    this.checkCampaignCreepLoss();
   }
 
   public resetToNewExpedition(): void {

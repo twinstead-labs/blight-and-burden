@@ -10,6 +10,7 @@ import { WorldProofState } from './core/WorldProofState.ts';
 import { createDioramaGame } from './game.ts';
 import { CampModal } from './ui/CampModal.ts';
 import { CombatHud } from './ui/CombatHud.ts';
+import { EpilogueModal } from './ui/EpilogueModal.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InventoryDrawer } from './ui/InventoryDrawer.ts';
 import { RecruitmentModal } from './ui/RecruitmentModal.ts';
@@ -33,6 +34,7 @@ new CampModal(hudRoot, state);
 new VillageModal(hudRoot, state);
 new WorldMapModal(hudRoot, state, scene);
 new RecruitmentModal(hudRoot, state);
+new EpilogueModal(hudRoot, state);
 new CombatHud(hudRoot, state);
 
 const saved = loadFromStorage();
@@ -71,7 +73,7 @@ EventBus.on('save:new', () => {
 });
 
 window.addEventListener('beforeunload', () => {
-  if (state.totalDistanceM > 0.5 || hasSavedGame()) {
+  if (!state.campaignFailed && (state.totalDistanceM > 0.5 || hasSavedGame())) {
     saveToStorage(state.buildSavePayload(scene.getFogEncoded()));
   }
 });

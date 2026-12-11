@@ -20,6 +20,7 @@ import {
   type HavenId,
 } from '../core/WorldMapTravel.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
+import { HOMEWARD_PURSUIT_SQUADS } from '../data/combatData.ts';
 import { TERRAIN_CATALOG } from '../data/terrain.ts';
 import type { DioramaScene } from '../scenes/DioramaScene.ts';
 
@@ -897,6 +898,43 @@ export class WorldMapModal {
       });
     }
 
+    // Active Homeward March Blight Pursuit Intercepts
+    if (this.state.carryingBlightCore && !this.state.campaignCompleted) {
+      const pulse = 0.5 + 0.5 * Math.sin((typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.008);
+      for (const sq of HOMEWARD_PURSUIT_SQUADS) {
+        if (this.state.pursuitClearedIds.has(sq.id)) continue;
+        const snapped = this.state.map.snapToWalkable(sq.x, sq.z);
+        const mx = snapped.x / 2;
+        const my = snapped.z / 2;
+        ctx.save();
+        ctx.strokeStyle = `rgba(232, 72, 72, ${(0.45 + pulse * 0.45).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(mx, my, 7.2 + pulse * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#e04848';
+        ctx.strokeStyle = '#1d0909';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(mx, my - 5.5);
+        ctx.lineTo(mx + 5.2, my);
+        ctx.lineTo(mx, my + 5.5);
+        ctx.lineTo(mx - 5.2, my);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        markers.push({
+          x: snapped.x,
+          z: snapped.z,
+          title: `BLIGHT PURSUIT · ${sq.name}`,
+          sub: `Homeward March Intercept · Rec. Lv.${sq.recommendedLevel} (-5% Creep)`,
+        });
+      }
+    }
+
     // 4. Caravan Marker + Facing Arrow
     const cx = this.state.partyX / 2;
     const cy = this.state.partyZ / 2;
@@ -1014,11 +1052,21 @@ export class WorldMapModal {
               <div><span class="leg-dot lair"></span> Blight Lair (1.4× XP)</div>
               <div><span class="leg-dot gk"></span> Gatekeeper / Open Pass</div>
               <div><span class="leg-dot crater"></span> Boss Crater (Northern Source)</div>
+              ${
+                this.state.carryingBlightCore && !this.state.campaignCompleted
+                  ? '<div><span class="leg-dot pursuit"></span> Blight Pursuit Intercept</div>'
+                  : ''
+              }
             </div>
           </div>
 
           <div class="wmm-card wmm-haven-card">
             <div class="wmm-card-title">Discovered Havens</div>
+            ${
+              this.state.carryingBlightCore && !this.state.campaignCompleted
+                ? '<div class="wmm-sealed-banner" id="wmm-sealed-banner">Carrying the Blight Core — Fast-Travel sealed! March south to Ashenford.</div>'
+                : ''
+            }
             <div class="wmm-haven-pills">${havenPillsHtml}</div>
             <div class="wmm-ft-meta" id="wmm-ft-meta"></div>
             <button type="button" class="bb-btn-primary wmm-ft-btn" id="btn-map-fast-travel">Fast-Travel</button>

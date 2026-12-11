@@ -611,7 +611,55 @@ export function applyCrewXpToState(
   return { oldLevel, newLevel: curLevel, xpAdded: Math.round(rawXp), unlockedMilestones };
 }
 
-export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'lair' | 'gatekeeper' | 'final_boss';
+export type EncounterRiskTier = 'road' | 'veteran' | 'stalker' | 'lair' | 'pursuit' | 'gatekeeper' | 'final_boss';
+
+export interface HomewardPursuitDef {
+  id: string;
+  name: string;
+  zone: ZoneId;
+  recommendedLevel: number;
+  x: number;
+  z: number;
+  leadKind: MonsterArchetype;
+  escortKind: MonsterArchetype;
+  members: MonsterArchetype[];
+}
+
+export const HOMEWARD_PURSUIT_SQUADS: readonly HomewardPursuitDef[] = [
+  {
+    id: 'pursuit_z3_ridge',
+    name: 'Ash-Ridge Pursuit Pack',
+    zone: 3,
+    recommendedLevel: 6,
+    x: 178,
+    z: 285,
+    leadKind: 'drake',
+    escortKind: 'warzombie',
+    members: ['drake', 'warzombie', 'warzombie', 'parasite'],
+  },
+  {
+    id: 'pursuit_z2_mire',
+    name: 'Spore-Mire Intercept Pack',
+    zone: 2,
+    recommendedLevel: 6,
+    x: 540,
+    z: 520,
+    leadKind: 'parasite',
+    escortKind: 'drake',
+    members: ['parasite', 'parasite', 'drake', 'wolf'],
+  },
+  {
+    id: 'pursuit_z1_approach',
+    name: 'Gate-Road Ambush Pack',
+    zone: 1,
+    recommendedLevel: 5,
+    x: 308,
+    z: 914,
+    leadKind: 'wolf',
+    escortKind: 'warzombie',
+    members: ['wolf', 'wolf', 'romero', 'warzombie'],
+  },
+];
 
 export interface SquadTemplateEntry {
   name: string;

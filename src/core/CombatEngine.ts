@@ -182,6 +182,7 @@ export interface CombatSetupOptions {
   encounterTitle: string;
   patrolId?: string;
   lairId?: string;
+  pursuitId?: string;
   gatekeeperId?: 'z1' | 'z2';
   isFinalBoss?: boolean;
   enemies: MonsterArchetype[];
@@ -214,6 +215,7 @@ export interface CombatResult {
   riskTier: EncounterRiskTier;
   patrolId?: string;
   lairId?: string;
+  pursuitId?: string;
   gatekeeperId?: 'z1' | 'z2';
   isFinalBoss?: boolean;
   roundsElapsed: number;
@@ -264,6 +266,7 @@ export class CombatEngine {
   public readonly encounterTitle: string;
   public readonly patrolId?: string;
   public readonly lairId?: string;
+  public readonly pursuitId?: string;
   public readonly gatekeeperId?: 'z1' | 'z2';
   public readonly isFinalBoss: boolean;
   public readonly isBossFight: boolean;
@@ -318,6 +321,7 @@ export class CombatEngine {
     this.encounterTitle = opts.encounterTitle;
     this.patrolId = opts.patrolId;
     this.lairId = opts.lairId;
+    this.pursuitId = opts.pursuitId;
     this.gatekeeperId = opts.gatekeeperId;
     this.isFinalBoss = Boolean(opts.isFinalBoss || opts.riskTier === 'final_boss');
     this.isBossFight = Boolean(opts.gatekeeperId) || this.isFinalBoss;
@@ -2400,7 +2404,7 @@ export class CombatEngine {
       xpMult =
         this.riskTier === 'lair'
           ? 1.4
-          : this.riskTier === 'veteran'
+          : this.riskTier === 'veteran' || this.riskTier === 'pursuit'
             ? 1.25
             : this.riskTier === 'stalker'
               ? 1.35
@@ -2427,6 +2431,10 @@ export class CombatEngine {
         silverReward = 120;
         creepDelta = -15;
         lootItems.push({ itemId: 'blight_core', qty: 1 }, { itemId: 'broken_grand_relic', qty: 1 });
+      } else if (this.pursuitId || this.riskTier === 'pursuit') {
+        silverReward = 25 + this.zone * 8;
+        creepDelta = -5;
+        lootItems.push({ itemId: 'war_salvage', qty: 2 });
       } else if (this.riskTier === 'lair') {
         silverReward = 20 + this.zone * 5;
         lootItems.push({ itemId: 'war_salvage', qty: 2 });
@@ -2473,6 +2481,7 @@ export class CombatEngine {
       riskTier: this.riskTier,
       patrolId: this.patrolId,
       lairId: this.lairId,
+      pursuitId: this.pursuitId,
       gatekeeperId: this.gatekeeperId,
       isFinalBoss: this.isFinalBoss,
       roundsElapsed: this.round,

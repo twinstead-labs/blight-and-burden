@@ -1464,7 +1464,7 @@ export class WorldMap {
     }
   }
 
-  private snapToWalkable(rawX: number, rawZ: number): { x: number; z: number } {
+  public snapToWalkable(rawX: number, rawZ: number): { x: number; z: number } {
     if (!this.isSolidAt(rawX, rawZ, 0.8, { z1: true, z2: true })) return { x: rawX, z: rawZ };
     for (let r = 1; r <= 7; r++) {
       for (let dz = -r; dz <= r; dz++) {

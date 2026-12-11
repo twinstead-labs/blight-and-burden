@@ -6,6 +6,14 @@ export interface PortraitArtSlot {
   activeUrl: string | null;
 }
 
+export type EpilogueBannerSlotId = 'dawn' | 'bastion' | 'ashes' | 'fallen';
+
+export interface EpilogueBannerArtSlot {
+  id: EpilogueBannerSlotId;
+  expectedStem: string;
+  activeUrl: string | null;
+}
+
 export interface SkillArtSlot {
   skillId: string;
   expectedStem: string;
@@ -84,4 +92,17 @@ export function getEnemyPortraitUrl(kind?: MonsterArchetype): string | null {
 
 export function getSkillIconUrl(skillId: string): string | null {
   return SKILL_ICON_SLOTS[skillId]?.activeUrl ?? null;
+}
+
+export const EPILOGUE_BANNER_ART: Record<EpilogueBannerSlotId, EpilogueBannerArtSlot> = {
+  dawn: { id: 'dawn', expectedStem: 'epilogue_dawn_over_ashenford', activeUrl: null },
+  bastion: { id: 'bastion', expectedStem: 'epilogue_hard_won_bastion', activeUrl: null },
+  ashes: { id: 'ashes', expectedStem: 'epilogue_ashes_at_the_gate', activeUrl: null },
+  fallen: { id: 'fallen', expectedStem: 'epilogue_ashenford_fallen', activeUrl: null },
+};
+
+export const epilogueBannerArt = EPILOGUE_BANNER_ART;
+
+export function getEpilogueBannerUrl(id: EpilogueBannerSlotId): string | null {
+  return EPILOGUE_BANNER_ART[id]?.activeUrl ?? null;
 }

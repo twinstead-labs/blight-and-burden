@@ -679,6 +679,25 @@ export class GridInventory {
     return false;
   }
 
+  public removeAllByItemId(itemId: string): number {
+    let removed = 0;
+    this.items = this.items.filter((it) => {
+      if (it.itemId === itemId) {
+        removed += it.qty;
+        return false;
+      }
+      return true;
+    });
+    this.overflow = this.overflow.filter((ov) => {
+      if (ov.itemId === itemId) {
+        removed += ov.qty;
+        return false;
+      }
+      return true;
+    });
+    return removed;
+  }
+
   public populateStarterLoadout(): void {
     this.items = [];
     this.overflow = [];
