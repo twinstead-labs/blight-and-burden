@@ -1008,7 +1008,7 @@ export class WorldMap {
     const items: Array<[string, number, number, string]> = [
       ['sal_z1_a', 316, 916, 'Abandoned Quartermaster Crate'],
       ['sal_z1_b', 176, 742, 'Scout Drop Satchel'],
-      ['sal_z1_c', 515, 872, 'Watchtower War-Chest'],
+      ['sal_z1_c', 510.5, 878.5, 'Watchtower War-Chest'],
       ['sal_z1_d', 558, 728, 'Waystation Reserve Box'],
       ['sal_z2_a', 462, 542, 'Outpost Containment Case'],
       ['sal_z2_b', 298, 424, 'Mire Outrider Pack'],

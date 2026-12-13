@@ -11,6 +11,8 @@ import {
 export const FOW_PIXELS_PER_METER = 0.5; // 400x560 texture (2m/px across 800x1120m)
 export const FOW_WIDTH = Math.round(WORLD_WIDTH * FOW_PIXELS_PER_METER); // 400
 export const FOW_HEIGHT = Math.round(WORLD_DEPTH * FOW_PIXELS_PER_METER); // 560
+export const FOW_UPLOAD_INTERVAL_MS = 160;
+export const FOW_MOVE_THRESHOLD_M = 1.5;
 
 export interface FogUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
@@ -30,6 +32,8 @@ export class FogOfWarController {
 
   private lastStampX = -9999;
   private lastStampZ = -9999;
+  private lastUploadMs = -Infinity;
+  public uploadCount = 0;
 
   constructor(fogColorHex = 0x99b3c4) {
     this.canvas = document.createElement('canvas');
@@ -117,17 +121,23 @@ export class FogOfWarController {
       }
     }
     this.texture.needsUpdate = true;
+    this.uploadCount++;
   }
 
-  public revealAt(x: number, z: number, radiusM: number, force = false): void {
+  public revealAt(x: number, z: number, radiusM: number, force = false, nowMs = performance.now()): void {
     this.uniforms.uPartyPos.value.set(x, z);
     this.uniforms.uVisionRadius.value = radiusM;
 
-    if (!force && Math.hypot(x - this.lastStampX, z - this.lastStampZ) < 1.8) {
+    if (
+      !force &&
+      (Math.hypot(x - this.lastStampX, z - this.lastStampZ) < FOW_MOVE_THRESHOLD_M ||
+        nowMs - this.lastUploadMs < FOW_UPLOAD_INTERVAL_MS)
+    ) {
       return;
     }
     this.lastStampX = x;
     this.lastStampZ = z;
+    this.lastUploadMs = nowMs;
 
     const s = FOW_PIXELS_PER_METER;
     const px = x * s;
@@ -144,6 +154,7 @@ export class FogOfWarController {
     this.ctx.arc(px, pz, pr, 0, Math.PI * 2);
     this.ctx.fill();
     this.texture.needsUpdate = true;
+    this.uploadCount++;
   }
 
   public exportRevealedState(): string {

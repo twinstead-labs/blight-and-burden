@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -140,10 +141,16 @@ const CAMERA_PITCH_DEG = 46;
 const DECAL_POOL_SIZE = 30;
 const PARTICLE_COUNT = 120;
 
-function computeViewportPixelRatio(gfx: 'high' | 'low'): number {
-  if (gfx === 'low') return 1.0;
-  const w = window.innerWidth || 1280;
-  return Math.min(window.devicePixelRatio || 1, w >= 1600 ? 1.25 : 1.5);
+export function computeViewportPixelRatio(
+  gfx: 'high' | 'low',
+  width = typeof window !== 'undefined' ? window.innerWidth || 1280 : 1280,
+  height = typeof window !== 'undefined' ? window.innerHeight || 720 : 720,
+  dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+): number {
+  const maxPixels = gfx === 'high' ? 2_100_000 : 1_250_000;
+  const targetCap = gfx === 'high' ? 1.5 : 1.0;
+  const areaCap = Math.sqrt(maxPixels / Math.max(1, width * height));
+  return Math.max(0.75, Math.min(dpr, targetCap, areaCap));
 }
 
 const yieldToFrame = (): Promise<void> =>
@@ -159,13 +166,13 @@ function cellHash01(ix: number, iz: number, seed: number): number {
 function attachPropToBone(unitRoot: THREE.Object3D, boneName: string, prop: THREE.Object3D, offset = new THREE.Vector3()): void {
   let slot: THREE.Object3D | null = null;
   unitRoot.traverse((o) => {
-    if (!slot && o.name === boneName) slot = o;
+    if (!slot && (o.name === boneName || o.name.endsWith(boneName))) slot = o;
   });
   prop.position.copy(offset);
   if (slot) {
     (slot as THREE.Object3D).add(prop);
   } else {
-    prop.position.set(0.32, 1.05, 0.2);
+    prop.position.set(-0.28, 1.05, 0.2);
     unitRoot.add(prop);
   }
 }
@@ -377,6 +384,16 @@ export class DioramaScene {
   private facilityLightAnchors: LightAnchor[] = [];
   private isCampModalOpen = false;
   private lastBadgesInTown = false;
+  private lastBadgesKey = '';
+  private lastRouteSignature = '';
+  private pmremRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private bramwellTorchGroup: THREE.Group | null = null;
+  private villageStoneTextures?: {
+    stoneAlbedo: THREE.Texture;
+    stoneNor: THREE.Texture;
+    cobbleAlbedo: THREE.Texture;
+    cobbleNor: THREE.Texture;
+  };
 
   private zoomDist = DEFAULT_ZOOM_DIST;
   private targetZoomDist = DEFAULT_ZOOM_DIST;
@@ -439,6 +456,15 @@ export class DioramaScene {
     this.scene.background = new THREE.Color('#0e1218');
     this.sceneFog = new THREE.FogExp2(initialFogHex, BASE_FOG_DENSITY);
     this.scene.fog = this.sceneFog;
+
+    // Bake lightweight RoomEnvironment PMREM once at boot (0 extra draw calls) so metallic/leather PBR characters never crush to black silhouettes
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new RoomEnvironment();
+    this.pmremRenderTarget = pmrem.fromScene(envScene, 0.04);
+    envScene.dispose();
+    pmrem.dispose();
+    this.scene.environment = this.pmremRenderTarget.texture;
+    this.scene.environmentIntensity = 0.65;
 
     this.camera = new THREE.PerspectiveCamera(35, w / h, 0.5, 520);
     this.fogCtrl = new FogOfWarController(initialFogHex);
@@ -560,7 +586,7 @@ export class DioramaScene {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
     this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.18, false);
-    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 920 : 270);
+    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 760 : 230);
 
     // Critical Three.js live shadow reallocation fix
     if (!initial && this.sunLight.shadow.map) {
@@ -615,6 +641,12 @@ export class DioramaScene {
       road: uAlbSoil,
       z1Nor: uNorSoil,
       cliffNor: uNorCliff,
+    };
+    this.villageStoneTextures = {
+      stoneAlbedo: uAlbCliff,
+      stoneNor: uNorCliff,
+      cobbleAlbedo: uAlbCobble,
+      cobbleNor: uNorCobble,
     };
 
     const baseMat = new THREE.MeshStandardMaterial({
@@ -896,7 +928,7 @@ export class DioramaScene {
         return { ok: true, tintHex, scaleMult: clump.scaleMult };
       },
       fogUniforms: this.fogCtrl.uniforms,
-      radius: 48,
+      radius: 42,
       cellSize: 6,
     });
     this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.18, true);
@@ -1399,6 +1431,10 @@ export class DioramaScene {
         plasterNor,
         roofAlbedo,
         roofNor,
+        stoneAlbedo: this.villageStoneTextures?.stoneAlbedo,
+        stoneNor: this.villageStoneTextures?.stoneNor,
+        cobbleAlbedo: this.villageStoneTextures?.cobbleAlbedo,
+        cobbleNor: this.villageStoneTextures?.cobbleNor,
       },
       this.fogCtrl.uniforms,
       (src) => SkeletonUtils.clone(src)
@@ -2013,6 +2049,24 @@ export class DioramaScene {
     this.cullableLandmarks.push({ obj: bossColsGroup, x: BOSS_CRATER_POS.x, z: BOSS_CRATER_POS.z, maxDistSq: 125 * 125 });
     this.lightAnchors.push({ pos: new THREE.Vector3(BOSS_CRATER_POS.x, bossY + 2.4, BOSS_CRATER_POS.z), color: 0xc2542a, intensity: 4.4, distance: 24, requireExplored: true });
 
+    const oliveTentScene = siegeTentGltf.scene.clone();
+    oliveTentScene.traverse((obj) => {
+      const msh = obj as THREE.Mesh;
+      if (!msh.isMesh || !msh.material) return;
+      const mats = Array.isArray(msh.material) ? msh.material : [msh.material];
+      const next = mats.map((orig) => {
+        if (orig instanceof THREE.MeshStandardMaterial) {
+          const m = orig.clone();
+          m.color.multiplyScalar(0.55).lerp(new THREE.Color(0x4b4c3b), 0.72);
+          m.roughness = Math.max(m.roughness, 0.90);
+          m.metalness = 0.02;
+          return m;
+        }
+        return orig;
+      });
+      msh.material = Array.isArray(msh.material) ? next : next[0];
+    });
+
     for (const poi of this.state.map.pois) {
       const poiGroup = new THREE.Group();
       const poiStatic = new THREE.Group();
@@ -2020,7 +2074,7 @@ export class DioramaScene {
 
       if (poi.kind === 'watchtower') {
         placeStaticIn(poiStatic, ruinedWatchtowerGltf.scene, poi.x, this.state.map.getHeight(poi.x, poi.z) - 0.35, poi.z, 0.35, 1.0);
-        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 4.8, this.state.map.getHeight(poi.x - 4.8, poi.z + 3.0), poi.z + 3.0, 0.7, 0.95);
+        placeStaticIn(poiStatic, oliveTentScene, poi.x - 4.8, this.state.map.getHeight(poi.x - 4.8, poi.z + 3.0), poi.z + 3.0, 0.7, 0.95);
         placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z + 3.8), poi.z + 3.8, 0.2, 1.1);
         placeStaticIn(poiStatic, propLanternGltf.scene, poi.x + 3.0, this.state.map.getHeight(poi.x + 3.0, poi.z + 2.2), poi.z + 2.2, 0, 1.15);
         placeStaticIn(poiStatic, propBannerGltf.scene, poi.x + 3.8, this.state.map.getHeight(poi.x + 3.8, poi.z - 2.2), poi.z - 2.2, -0.4, 1.15);
@@ -2057,7 +2111,7 @@ export class DioramaScene {
         // Siege Battery — twin remastered siege cannons aimed NORTH (-Z toward Boss Crater)
         placeStaticIn(poiStatic, siegeCannonGltf.scene, poi.x - 1.9, this.state.map.getHeight(poi.x - 1.9, poi.z) - 0.14, poi.z, Math.PI + 0.08, 0.95);
         placeStaticIn(poiStatic, siegeCannonGltf.scene, poi.x + 2.1, this.state.map.getHeight(poi.x + 2.1, poi.z + 0.5) - 0.14, poi.z + 0.5, Math.PI - 0.08, 0.92);
-        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 5.2, this.state.map.getHeight(poi.x - 5.2, poi.z + 2.6), poi.z + 2.6, 0.3, 1.0);
+        placeStaticIn(poiStatic, oliveTentScene, poi.x - 5.2, this.state.map.getHeight(poi.x - 5.2, poi.z + 2.6), poi.z + 2.6, 0.3, 1.0);
         placeStaticIn(poiStatic, palisadeChevalGltf.scene, poi.x + 2.8, this.state.map.getHeight(poi.x + 2.8, poi.z - 4.0), poi.z - 4.0, Math.PI, 1.05);
         placeStaticIn(poiStatic, palisadeStakesGltf.scene, poi.x - 2.8, this.state.map.getHeight(poi.x - 2.8, poi.z - 4.0), poi.z - 4.0, Math.PI, 1.05);
       }
@@ -2094,7 +2148,7 @@ export class DioramaScene {
       const ch = crateGltf.scene.clone();
       prepareMatteMaterials(ch, this.fogCtrl.uniforms, { tintHex: 0x8f6b43, tintStrength: 0.25, castShadow: false, receiveShadow: false });
       ch.position.set(cache.x, cy, cache.z);
-      ch.scale.setScalar(1.15);
+      ch.scale.setScalar(0.82);
       this.scene.add(ch);
       this.salvageMeshes.set(cache.id, ch);
       this.cullableLandmarks.push({
@@ -2278,7 +2332,10 @@ export class DioramaScene {
         );
         torchEmber.position.y = 0.54;
         torchGroup.add(torchHandle, torchEmber);
-        attachPropToBone(bramUnit.root, 'mixamorigRightHand', torchGroup, new THREE.Vector3(-0.02, 0.08, 0.04));
+        attachPropToBone(bramUnit.root, 'mixamorigLeftHand', torchGroup, new THREE.Vector3(0.02, 0.06, 0.03));
+        const curHour = this.state.time.timeHours;
+        torchGroup.visible = curHour >= 17 || curHour < 6;
+        this.bramwellTorchGroup = torchGroup;
         return bramUnit;
       }
       if (specId === 'herbalist') {
@@ -2365,9 +2422,11 @@ export class DioramaScene {
 
     this.buildCompositeCart();
 
-    // 2 Mixamo Castle Guards flanking North Gate (400, 980) locked in idle_warior guard stance
-    const gSerra = spawnMixamoUnit(guardGltf.scene, 394.8, 982.5, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
-    const gCorvus = spawnMixamoUnit(guardGltf.scene, 405.2, 982.5, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
+    // 2 Mixamo Castle Guards flanking North Gate outside stone masonry, facing north
+    const gSerra = spawnMixamoUnit(guardGltf.scene, 395.8, 975.8, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
+    const gCorvus = spawnMixamoUnit(guardGltf.scene, 404.2, 975.8, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
+    gSerra.root.rotation.y = Math.PI;
+    gCorvus.root.rotation.y = Math.PI;
     this.townUnitRoots.add(gSerra.root).add(gCorvus.root);
     this.gateGuards.push(gSerra.root, gCorvus.root);
 
@@ -2456,6 +2515,7 @@ export class DioramaScene {
         z3: new THREE.Texture(),
         road: new THREE.Texture(),
       },
+      envMap: this.pmremRenderTarget?.texture,
     };
 
     const spawnMonster = (def: MonsterSpawnDef, isStalker: boolean): PatrolRuntime => {
@@ -2753,15 +2813,29 @@ export class DioramaScene {
   }
 
   private setUnitMode(unit: AnimatedUnit, mode: 'idle' | 'walk' | 'run'): void {
-    if (unit.activeMode === mode) return;
+    const targetAction =
+      mode === 'run' ? unit.runAction ?? unit.walkAction : mode === 'walk' ? unit.walkAction : unit.idleAction;
+    if (unit.activeMode === mode && targetAction && targetAction.isRunning() && targetAction.getEffectiveWeight() > 0.85) {
+      return;
+    }
     const prevAction =
       unit.activeMode === 'run' ? unit.runAction ?? unit.walkAction : unit.activeMode === 'walk' ? unit.walkAction : unit.idleAction;
     unit.activeMode = mode;
-    const nextAction =
-      mode === 'run' ? unit.runAction ?? unit.walkAction : mode === 'walk' ? unit.walkAction : unit.idleAction;
-    if (nextAction && nextAction !== prevAction) {
-      nextAction.reset().fadeIn(0.16).play();
-      prevAction?.fadeOut(0.16);
+    if (targetAction && targetAction !== prevAction) {
+      targetAction.stopFading();
+      targetAction.enabled = true;
+      targetAction.setEffectiveTimeScale(1);
+      targetAction.setEffectiveWeight(1);
+      targetAction.reset().fadeIn(0.14).play();
+      if (prevAction) {
+        prevAction.stopFading();
+        prevAction.fadeOut(0.14);
+      }
+    } else if (targetAction) {
+      targetAction.stopFading();
+      targetAction.enabled = true;
+      targetAction.setEffectiveWeight(1);
+      targetAction.play();
     }
   }
 
@@ -2937,7 +3011,7 @@ export class DioramaScene {
       this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-      if (now - this.lastHoverTimeMs >= 60) {
+      if (now - this.lastHoverTimeMs >= 75 && !this.heroMoving && this.keysDown.size === 0) {
         this.lastHoverTimeMs = now;
         this.emitHoverAtPointer(e.clientX, e.clientY);
       }
@@ -3694,21 +3768,28 @@ export class DioramaScene {
     const w = this.parentEl.clientWidth || window.innerWidth || 1280;
     const h = this.parentEl.clientHeight || window.innerHeight || 720;
 
+    let key = inTown ? '1:' : '0:';
     const out: FacilityBadgeScreenItem[] = this.facilityAnchors.map((anc) => {
       const label = this.getFacilityDynamicLabel(anc.id);
       if (!inTown) {
+        key += `${anc.id}:${label}:0;`;
         return { id: anc.id, label, screenX: -200, screenY: -200, visible: false };
       }
       this._vC.copy(anc.pos).project(this.camera);
       const visible = this._vC.z >= -1 && this._vC.z <= 1;
+      const sx = Math.round((this._vC.x * 0.5 + 0.5) * w);
+      const sy = Math.round((-this._vC.y * 0.5 + 0.5) * h);
+      key += `${anc.id}:${label}:${visible ? 1 : 0}:${sx},${sy};`;
       return {
         id: anc.id,
         label,
-        screenX: (this._vC.x * 0.5 + 0.5) * w,
-        screenY: (-this._vC.y * 0.5 + 0.5) * h,
+        screenX: sx,
+        screenY: sy,
         visible,
       };
     });
+    if (key === this.lastBadgesKey) return;
+    this.lastBadgesKey = key;
     EventBus.emit('village:badges', out);
   }
 
@@ -4491,14 +4572,14 @@ export class DioramaScene {
   }
 
   private updateAtmosphereAndLights(dt: number): number {
-    this.zoomDist += (this.targetZoomDist - this.zoomDist) * Math.min(1, dt * 8);
+    this.zoomDist += (this.targetZoomDist - this.zoomDist) * (dt > 0 ? 1 - Math.exp(-8 * dt) : 1);
 
     if (!this.state.isModalOpen) {
       if (this.keysDown.has('q')) this.targetCameraYaw += 1.75 * dt;
       if (this.keysDown.has('e')) this.targetCameraYaw -= 1.75 * dt;
     }
     const prevYaw = this.cameraYaw;
-    this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * Math.min(1, Math.max(0.25, dt * 12));
+    this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * (dt > 0 ? 1 - Math.exp(-12 * dt) : 1);
     if (Math.abs(this.cameraYaw - prevYaw) > 0.002) {
       this.state.cameraYaw = this.cameraYaw;
       EventBus.emit('camera:yaw', this.cameraYaw);
@@ -4515,7 +4596,7 @@ export class DioramaScene {
     const cosY = Math.cos(this.cameraYaw);
 
     this._vA.set(focusX + sinY * horizDist, y + offY, focusZ + cosY * horizDist);
-    if (dt > 0) this.camera.position.lerp(this._vA, Math.min(1, dt * 8.5));
+    if (dt > 0) this.camera.position.lerp(this._vA, 1 - Math.exp(-8.5 * dt));
     else this.camera.position.copy(this._vA);
     this._vB.set(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
     this.camera.lookAt(this._vB);
@@ -4581,7 +4662,7 @@ export class DioramaScene {
       sunAzim = -20;
       skyHex = 0x688cc6;
       gndHex = 0x222f44;
-      hemiInt = 0.56;
+      hemiInt = 0.62;
       fogHex = 0x1c283d;
     }
 
@@ -4628,6 +4709,11 @@ export class DioramaScene {
     }
     const dreadIntensity = minThreatDist < 25 ? Math.max(0, Math.min(1, 1 - minThreatDist / 25)) : 0;
 
+    const isDuskOrNight = h >= 17 || h < 6;
+    if (this.bramwellTorchGroup) {
+      this.bramwellTorchGroup.visible = isDuskOrNight;
+    }
+
     const torchOwner = this.followers[1]?.unit.root.position ?? this.heroUnit?.root.position;
     if (torchOwner) {
       this.partyLight.position.set(torchOwner.x, torchOwner.y + 2.1, torchOwner.z);
@@ -4637,21 +4723,47 @@ export class DioramaScene {
         ? Math.sin(this.dreadFlickerPhase) * 0.55 + Math.cos(this.dreadFlickerPhase * 1.7) * 0.45
         : Math.sin(this.dreadFlickerPhase * 0.25) * 0.10;
     this.partyLight.distance = nightFactor > 0.2 ? 32 : 22;
-    this.partyLight.intensity = Math.max(0.85, 2.3 + nightFactor * 3.7 + flicker * (0.4 + dreadIntensity * 2.4));
+    this.partyLight.intensity = isDuskOrNight
+      ? Math.max(0.85, 2.3 + nightFactor * 3.7 + flicker * (0.4 + dreadIntensity * 2.4))
+      : 0;
 
     if (this.lightAnchors.length > 0) {
       const px = this.state.partyX;
       const pz = this.state.partyZ;
-      const sorted = this.lightAnchors
-        .filter((a) => !a.requireExplored || this.fogCtrl.getExplored(a.pos.x, a.pos.z) >= 0.35)
-        .sort(
-          (a, b) =>
-            (a.pos.x - px) * (a.pos.x - px) + (a.pos.z - pz) * (a.pos.z - pz) -
-            ((b.pos.x - px) * (b.pos.x - px) + (b.pos.z - pz) * (b.pos.z - pz))
-        );
+      let idx0 = -1;
+      let idx1 = -1;
+      let idx2 = -1;
+      let d0 = Infinity;
+      let d1 = Infinity;
+      let d2 = Infinity;
+      for (let i = 0; i < this.lightAnchors.length; i++) {
+        const a = this.lightAnchors[i];
+        if (a.requireExplored && this.fogCtrl.getExplored(a.pos.x, a.pos.z) < 0.35) continue;
+        const dx = a.pos.x - px;
+        const dz = a.pos.z - pz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < d0) {
+          d2 = d1;
+          idx2 = idx1;
+          d1 = d0;
+          idx1 = idx0;
+          d0 = distSq;
+          idx0 = i;
+        } else if (distSq < d1) {
+          d2 = d1;
+          idx2 = idx1;
+          d1 = distSq;
+          idx1 = i;
+        } else if (distSq < d2) {
+          d2 = distSq;
+          idx2 = i;
+        }
+      }
+      const bestIndices = [idx0, idx1, idx2];
       for (let i = 0; i < this.pooledLights.length; i++) {
         const pl = this.pooledLights[i];
-        const anc = sorted[i];
+        const bIdx = bestIndices[i] ?? -1;
+        const anc = bIdx >= 0 ? this.lightAnchors[bIdx] : undefined;
         if (anc) {
           pl.position.copy(anc.pos);
           pl.color.setHex(anc.color);
@@ -4668,10 +4780,20 @@ export class DioramaScene {
 
   private updateRoutePreview(): void {
     if (this.activeWaypoints.length === 0) {
+      this.lastRouteSignature = '';
       this.routeLine.visible = false;
       this.routeTargetRing.visible = false;
       return;
     }
+    const lastNode = this.activeWaypoints[this.activeWaypoints.length - 1];
+    const sig = `${this.activeWaypoints.length}:${Math.round(this.state.partyX * 4)},${Math.round(this.state.partyZ * 4)}->${Math.round(lastNode.x * 2)},${Math.round(lastNode.z * 2)}`;
+    if (sig === this.lastRouteSignature) {
+      this.routeLine.visible = true;
+      this.routeTargetRing.visible = true;
+      return;
+    }
+    this.lastRouteSignature = sig;
+
     const rawNodes: WorldPoint[] = [{ x: this.state.partyX, z: this.state.partyZ }, ...this.activeWaypoints];
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i < rawNodes.length - 1; i++) {
@@ -4686,7 +4808,6 @@ export class DioramaScene {
         pts.push(new THREE.Vector3(sx, this.state.map.getWalkableHeight(sx, sz) + 0.35, sz));
       }
     }
-    const lastNode = rawNodes[rawNodes.length - 1];
     pts.push(new THREE.Vector3(lastNode.x, this.state.map.getWalkableHeight(lastNode.x, lastNode.z) + 0.35, lastNode.z));
 
     this.routeLine.geometry.dispose();
@@ -4915,6 +5036,7 @@ export class DioramaScene {
       this.heroUnit.root.rotation.set(0, pyaw, 0);
       this.setContactShadow(this.heroUnit.shadowIdx, px, y, pz, this.heroUnit.shadowScale, true);
       this.setUnitMode(this.heroUnit, 'idle');
+      this.heroUnit.mixer.update(0.016);
     }
     this.followers.forEach((f) => {
       const pt = this.sampleBreadcrumbByDist(f.distM);
@@ -4924,6 +5046,7 @@ export class DioramaScene {
       f.currentSpeedMps = 0;
       this.setContactShadow(f.unit.shadowIdx, pt.x, fy, pt.z, f.unit.shadowScale, true);
       this.setUnitMode(f.unit, 'idle');
+      f.unit.mixer.update(0.016);
     });
     if (this.donkeyUnit) {
       const dPt = this.sampleBreadcrumbByDist(this.getMuleDist());
@@ -4932,6 +5055,7 @@ export class DioramaScene {
       this.donkeyUnit.root.rotation.set(0, pyaw, 0);
       this.setContactShadow(this.donkeyUnit.shadowIdx, dPt.x, dy, dPt.z, this.donkeyUnit.shadowScale, this.state.transport !== 'backpack');
       this.setUnitMode(this.donkeyUnit, 'idle');
+      this.donkeyUnit.mixer.update(0.016);
     }
     if (this.cartRoot) {
       const cPt = this.sampleBreadcrumbByDist(this.getCartDist());
@@ -4971,6 +5095,8 @@ export class DioramaScene {
     this.windGrass?.dispose();
     this.fogCtrl.dispose();
     this.waterObj?.dispose();
+    this.pmremRenderTarget?.dispose();
+    this.pmremRenderTarget = null;
     for (const tex of this.ownedTextures) {
       tex.dispose();
     }

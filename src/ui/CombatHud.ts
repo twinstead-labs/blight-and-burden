@@ -295,9 +295,11 @@ export class CombatHud {
           return `
             <div class="combat-skill-wrap">
               <button type="button" class="combat-skill-card${sel}" data-skill-idx="${i}" ${!canAfford || spent ? 'disabled' : ''} aria-label="${sk.name}: ${sk.summary}">
-                <div class="csc-icon-slot">
+                <div class="csc-meta-head">
                   <span class="csc-key">[${i + 1}]</span>
                   <span class="csc-vp">${sk.vpCost}VP</span>
+                </div>
+                <div class="csc-icon-slot">
                   <div class="csc-icon${artUrl ? ' has-art' : ''}">${iconInner}</div>
                 </div>
                 <div class="csc-name">${sk.name}</div>

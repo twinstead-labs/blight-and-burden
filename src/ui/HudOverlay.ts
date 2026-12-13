@@ -78,6 +78,10 @@ export class HudOverlay {
 
   private toastTimer?: number;
   private lastHoverPaintMs = 0;
+  private lastHoverLeft = '';
+  private lastHoverTop = '';
+  private lastFpsLabel = '';
+  private lastFpsClass = '';
   private renderedPartySig = '';
   private crewEls: Array<{
     hp: HTMLElement;
@@ -87,6 +91,10 @@ export class HudOverlay {
     miniHp: HTMLElement;
     miniStam: HTMLElement;
     lvl: HTMLElement;
+    lastHpPct?: string;
+    lastSustPct?: string;
+    lastStamPct?: string;
+    lastXpPct?: string;
   }> = [];
 
   private unsubs: Array<() => void> = [];
@@ -672,9 +680,12 @@ export class HudOverlay {
           el.textContent = b.label;
         }
       }
-      el.style.display = b.id === 'wall' ? 'inline-flex' : 'block';
-      el.style.left = `${Math.round(b.screenX)}px`;
-      el.style.top = `${Math.round(b.screenY)}px`;
+      const nextDisplay = b.id === 'wall' ? 'inline-flex' : 'block';
+      if (el.style.display !== nextDisplay) el.style.display = nextDisplay;
+      const nextLeft = `${Math.round(b.screenX)}px`;
+      const nextTop = `${Math.round(b.screenY)}px`;
+      if (el.style.left !== nextLeft) el.style.left = nextLeft;
+      if (el.style.top !== nextTop) el.style.top = nextTop;
     }
   }
 
@@ -747,9 +758,10 @@ export class HudOverlay {
     if (this.state.carryingBlightCore && !this.state.campaignCompleted) {
       const gateText = `· HOMEWARD MARCH · Deliver Core to Ashenford (${meters <= 1 ? 'At Gate' : `${meters}m`})`;
       if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
-      this.gateEl.className = this.state.leadLinedPartitionInstalled
+      const cls = this.state.leadLinedPartitionInstalled
         ? 'hud-gate homeward-urgent'
         : 'hud-gate homeward-urgent unshielded-pulse';
+      if (this.gateEl.className !== cls) this.gateEl.className = cls;
       ribbonEl?.classList.add('homeward-active');
     } else {
       const gateText = this.state.isInsideAshenford()
@@ -759,7 +771,7 @@ export class HudOverlay {
           : `· ${meters}m to Gate`;
       if (this.gateEl.textContent !== gateText) this.gateEl.textContent = gateText;
       if (this.gateEl.className !== 'hud-gate') this.gateEl.className = 'hud-gate';
-      ribbonEl?.classList.remove('homeward-active');
+      if (ribbonEl?.classList.contains('homeward-active')) ribbonEl.classList.remove('homeward-active');
     }
 
     const creepText = `${this.state.blightCreep}%`;
@@ -776,8 +788,10 @@ export class HudOverlay {
 
     if (this.state.carryingBlightCore) {
       const shielded = this.state.leadLinedPartitionInstalled;
-      this.coreBadgeEl.textContent = shielded ? 'RETURN TO ASHENFORD' : '⚠ UNSHIELDED CORE';
-      this.coreBadgeEl.className = `saved-chip bb-badge ${shielded ? 'core-return' : 'core-hazard'}`;
+      const coreText = shielded ? 'RETURN TO ASHENFORD' : '⚠ UNSHIELDED CORE';
+      const coreCls = `saved-chip bb-badge ${shielded ? 'core-return' : 'core-hazard'}`;
+      if (this.coreBadgeEl.textContent !== coreText) this.coreBadgeEl.textContent = coreText;
+      if (this.coreBadgeEl.className !== coreCls) this.coreBadgeEl.className = coreCls;
     } else if (!this.coreBadgeEl.classList.contains('hidden')) {
       this.coreBadgeEl.className = 'saved-chip bb-badge hidden';
     }
@@ -799,15 +813,28 @@ export class HudOverlay {
       const els = this.crewEls[i];
       const effMaxHp = this.state.getEffectiveCrewMaxHp(m);
       const hpPct = `${Math.min(100, Math.round((m.hp / Math.max(1, effMaxHp)) * 100))}%`;
+      const sustPct = `${Math.round((m.sustenance / m.maxSustenance) * 100)}%`;
       const stamPct = `${Math.round((m.stamina / m.maxStamina) * 100)}%`;
-      els.hp.style.width = hpPct;
-      els.sust.style.width = `${Math.round((m.sustenance / m.maxSustenance) * 100)}%`;
-      els.stam.style.width = stamPct;
       const reqXp = getXpToNextLevel(m.level);
-      const xpPct = reqXp > 0 ? Math.min(100, Math.round((m.xp / reqXp) * 100)) : 100;
-      els.xp.style.width = `${xpPct}%`;
-      els.miniHp.style.width = hpPct;
-      els.miniStam.style.width = stamPct;
+      const xpPct = `${reqXp > 0 ? Math.min(100, Math.round((m.xp / reqXp) * 100)) : 100}%`;
+      if (els.lastHpPct !== hpPct) {
+        els.lastHpPct = hpPct;
+        els.hp.style.width = hpPct;
+        els.miniHp.style.width = hpPct;
+      }
+      if (els.lastSustPct !== sustPct) {
+        els.lastSustPct = sustPct;
+        els.sust.style.width = sustPct;
+      }
+      if (els.lastStamPct !== stamPct) {
+        els.lastStamPct = stamPct;
+        els.stam.style.width = stamPct;
+        els.miniStam.style.width = stamPct;
+      }
+      if (els.lastXpPct !== xpPct) {
+        els.lastXpPct = xpPct;
+        els.xp.style.width = xpPct;
+      }
       const lvlText = `Lv.${m.level}`;
       if (els.lvl.textContent !== lvlText) els.lvl.textContent = lvlText;
     }
@@ -858,24 +885,37 @@ export class HudOverlay {
 
     if (badge.textContent !== text) badge.textContent = text;
     if (badge.className !== cls) badge.className = cls;
-    badge.style.display = 'block';
+    if (badge.style.display !== 'block') badge.style.display = 'block';
 
-    const left = Math.min(window.innerWidth - 340, Math.max(12, payload.screenX + 14));
-    const top = Math.min(window.innerHeight - 96, Math.max(40, payload.screenY + 14));
-    badge.style.left = `${left}px`;
-    badge.style.top = `${top}px`;
+    const left = `${Math.min(window.innerWidth - 340, Math.max(12, payload.screenX + 14))}px`;
+    const top = `${Math.min(window.innerHeight - 96, Math.max(40, payload.screenY + 14))}px`;
+    if (this.lastHoverLeft !== left) {
+      this.lastHoverLeft = left;
+      badge.style.left = left;
+    }
+    if (this.lastHoverTop !== top) {
+      this.lastHoverTop = top;
+      badge.style.top = top;
+    }
   }
 
   private hideHoverBadge(): void {
-    this.hoverBadgeEl.style.display = 'none';
+    if (this.hoverBadgeEl.style.display !== 'none') this.hoverBadgeEl.style.display = 'none';
   }
 
   private updateFps(fps: FpsPayload): void {
     const dc = fps.calls !== undefined ? ` · ${fps.calls}dc` : '';
     const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
     const label = `${fps.medianFps} FPS${dc}${tris}`;
-    if (this.fpsEl.textContent !== label) this.fpsEl.textContent = label;
-    this.fpsEl.className = fps.medianFps < 50 ? 'perf-pill bb-badge warn' : 'perf-pill bb-badge';
+    if (this.lastFpsLabel !== label) {
+      this.lastFpsLabel = label;
+      this.fpsEl.textContent = label;
+    }
+    const nextCls = fps.medianFps < 50 ? 'perf-pill bb-badge warn' : 'perf-pill bb-badge';
+    if (this.lastFpsClass !== nextCls) {
+      this.lastFpsClass = nextCls;
+      this.fpsEl.className = nextCls;
+    }
   }
 
   public destroy(): void {

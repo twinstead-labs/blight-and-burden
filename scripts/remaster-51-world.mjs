@@ -244,84 +244,6 @@ function bakeAndNormalizeDoc(doc, { targetHeight = null, targetMaxHoriz = null, 
   }
 }
 
-async function simplifySoupToTarget(doc, targetTris) {
-  const curTris = countDocTris(doc);
-  if (curTris <= Math.round(targetTris * 1.15)) return;
-
-  const ratio = Math.max(0.02, targetTris / curTris);
-  const bbox = measureDocBBox(doc);
-  const diag = Math.hypot(...bbox.size) || 1.0;
-  const snapScale = 350.0 / diag;
-
-  for (const mesh of doc.getRoot().listMeshes()) {
-    for (const prim of mesh.listPrimitives()) {
-      const posAcc = prim.getAttribute('POSITION');
-      if (!posAcc) continue;
-      const uvAcc = prim.getAttribute('TEXCOORD_0');
-      const idxAcc = prim.getIndices();
-      const srcIdxCount = idxAcc ? idxAcc.getCount() : posAcc.getCount();
-      const srcTris = Math.floor(srcIdxCount / 3);
-      if (srcTris < 80) continue;
-
-      const vertMap = new Map();
-      const weldedPos = [];
-      const weldedUv = [];
-      const weldedIndices = new Uint32Array(srcTris * 3);
-      let nextVert = 0;
-      const tmpP = [0, 0, 0];
-      const tmpUv = [0, 0];
-
-      for (let k = 0; k < srcTris * 3; k++) {
-        const origV = idxAcc ? idxAcc.getScalar(k) : k;
-        posAcc.getElement(origV, tmpP);
-        const key = `${Math.round(tmpP[0] * snapScale)}_${Math.round(tmpP[1] * snapScale)}_${Math.round(tmpP[2] * snapScale)}`;
-        let wi = vertMap.get(key);
-        if (wi === undefined) {
-          wi = nextVert++;
-          vertMap.set(key, wi);
-          weldedPos.push(tmpP[0], tmpP[1], tmpP[2]);
-          if (uvAcc) {
-            uvAcc.getElement(origV, tmpUv);
-            weldedUv.push(tmpUv[0], tmpUv[1]);
-          }
-        }
-        weldedIndices[k] = wi;
-      }
-
-      const desiredTris = Math.max(48, Math.round(srcTris * ratio));
-      const posF32 = new Float32Array(weldedPos);
-      const [simpIndices] = MeshoptSimplifier.simplify(weldedIndices, posF32, 3, desiredTris * 3, 0.35);
-      if (simpIndices.length >= 24 && simpIndices.length < srcTris * 3) {
-        const compactMap = new Map();
-        const outPos = [];
-        const outUv = [];
-        const outIndices = new Uint32Array(simpIndices.length);
-        let outCount = 0;
-        for (let k = 0; k < simpIndices.length; k++) {
-          const oldV = simpIndices[k];
-          let nv = compactMap.get(oldV);
-          if (nv === undefined) {
-            nv = outCount++;
-            compactMap.set(oldV, nv);
-            outPos.push(posF32[oldV * 3], posF32[oldV * 3 + 1], posF32[oldV * 3 + 2]);
-            if (uvAcc) outUv.push(weldedUv[oldV * 2], weldedUv[oldV * 2 + 1]);
-          }
-          outIndices[k] = nv;
-        }
-        const buf = posAcc.getBuffer();
-        prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(outPos)).setBuffer(buf));
-        if (uvAcc) {
-          prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(outUv)).setBuffer(buf));
-        }
-        prim.setAttribute('NORMAL', null);
-        prim.setAttribute('COLOR_0', null);
-        prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(outIndices).setBuffer(buf));
-      }
-    }
-  }
-  await doc.transform(dedup(), prune(), normals({ overwrite: true }));
-}
-
 function stripSpecGlossAndFixAlpha(doc, { forceMaskLeaves = false, opaqueMatte = false } = {}) {
   for (const mat of doc.getRoot().listMaterials()) {
     const ext = mat.getExtension('KHR_materials_pbrSpecularGlossiness');
@@ -594,6 +516,9 @@ async function processModels(io) {
   ensureDir(OUT_REMASTER);
   const models = [];
 
+  const HERO_RUIN_RAW_CAP = 15500;
+  const INSTANCED_ROCK_RAW_CAP = 2500;
+
   const runJob = async ({
     id,
     srcRel,
@@ -603,8 +528,11 @@ async function processModels(io) {
     targetLengthZ = null,
     rotateYRad = 0,
     targetTris,
+    rawCap = null,
     texSize,
-    useSoupSimplify = true,
+    lockUvSeam = true,
+    stripNormalsBeforeWeld = false,
+    simplifyError = 0.02,
     forceMaskLeaves = false,
     opaqueMatte = false,
     isBridge = false,
@@ -626,21 +554,93 @@ async function processModels(io) {
 
     bakeAndNormalizeDoc(doc, { targetHeight, targetMaxHoriz, targetLengthZ, rotateYRad });
 
-    if (useSoupSimplify) {
-      await doc.transform(weld({ tolerance: 0.0005 }));
-      const afterWeldTris = countDocTris(doc);
-      if (afterWeldTris > targetTris * 1.1) {
-        const ratio = Math.max(0.03, targetTris / afterWeldTris);
-        await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.03, lockBorder: false }));
-      }
-      if (countDocTris(doc) > targetTris * 1.2) {
-        await simplifySoupToTarget(doc, targetTris);
-      }
-    } else {
-      const cur = countDocTris(doc);
-      if (cur > targetTris * 1.1) {
-        const ratio = Math.max(0.08, targetTris / cur);
-        await doc.transform(simplify({ simplifier: MeshoptSimplifier, ratio, error: 0.08, lockBorder: false }));
+    const withinRawCap = rawCap !== null && rawTris <= rawCap;
+    if (!withinRawCap) {
+      if (stripNormalsBeforeWeld) {
+        // Preserve UV island boundaries cleanly while welding redundant split normals/tangents/extra UVs on foliage trees
+        const bbox = measureDocBBox(doc);
+        const snapScale = 240.0 / (Math.hypot(...bbox.size) || 1.0);
+        for (const mesh of doc.getRoot().listMeshes()) {
+          for (const prim of mesh.listPrimitives()) {
+            const posAcc = prim.getAttribute('POSITION');
+            if (!posAcc) continue;
+            const uvAcc = prim.getAttribute('TEXCOORD_0');
+            const idxAcc = prim.getIndices();
+            const srcCount = idxAcc ? idxAcc.getCount() : posAcc.getCount();
+            const srcTris = Math.floor(srcCount / 3);
+            if (srcTris > targetTris * 1.08) {
+              const mapV = new Map();
+              const wPos = [];
+              const wUv = [];
+              const wIdx = new Uint32Array(srcTris * 3);
+              let nextV = 0;
+              const tmpP = [0, 0, 0];
+              const tmpUv = [0, 0];
+              for (let k = 0; k < srcTris * 3; k++) {
+                const ov = idxAcc ? idxAcc.getScalar(k) : k;
+                posAcc.getElement(ov, tmpP);
+                if (uvAcc) uvAcc.getElement(ov, tmpUv);
+                const key = `${Math.round(tmpP[0] * snapScale)}_${Math.round(tmpP[1] * snapScale)}_${Math.round(tmpP[2] * snapScale)}`;
+                let nv = mapV.get(key);
+                if (nv === undefined) {
+                  nv = nextV++;
+                  mapV.set(key, nv);
+                  wPos.push(tmpP[0], tmpP[1], tmpP[2]);
+                  if (uvAcc) wUv.push(tmpUv[0], tmpUv[1]);
+                }
+                wIdx[k] = nv;
+              }
+              const posF = new Float32Array(wPos);
+              const [simpIdx] = MeshoptSimplifier.simplify(wIdx, posF, 3, targetTris * 3, simplifyError);
+              if (simpIdx.length >= 24 && simpIdx.length < srcTris * 3) {
+                const cMap = new Map();
+                const oPos = [];
+                const oUv = [];
+                const oIdx = new Uint32Array(simpIdx.length);
+                let oc = 0;
+                for (let k = 0; k < simpIdx.length; k++) {
+                  const ov = simpIdx[k];
+                  let ci = cMap.get(ov);
+                  if (ci === undefined) {
+                    ci = oc++;
+                    cMap.set(ov, ci);
+                    oPos.push(posF[ov * 3], posF[ov * 3 + 1], posF[ov * 3 + 2]);
+                    if (uvAcc) oUv.push(wUv[ov * 2], wUv[ov * 2 + 1]);
+                  }
+                  oIdx[k] = ci;
+                }
+                const buf = posAcc.getBuffer();
+                prim.setAttribute('POSITION', doc.createAccessor().setType('VEC3').setArray(new Float32Array(oPos)).setBuffer(buf));
+                if (uvAcc) {
+                  prim.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(oUv)).setBuffer(buf));
+                }
+                for (const sem of prim.listSemantics()) {
+                  if (sem !== 'POSITION' && sem !== 'TEXCOORD_0') prim.setAttribute(sem, null);
+                }
+                prim.setIndices(doc.createAccessor().setType('SCALAR').setArray(oIdx).setBuffer(buf));
+              }
+            }
+          }
+        }
+        await doc.transform(dedup(), prune(), normals({ overwrite: true }));
+      } else {
+        if (lockUvSeam) {
+          await doc.transform(weld({ tolerance: 0.0001 }));
+        } else {
+          await doc.transform(weld({ tolerance: 0.0005 }));
+        }
+        const curTris = countDocTris(doc);
+        if (curTris > targetTris * 1.08) {
+          const ratio = Math.max(0.05, targetTris / curTris);
+          await doc.transform(
+            simplify({
+              simplifier: MeshoptSimplifier,
+              ratio,
+              error: simplifyError,
+              lockBorder: lockUvSeam,
+            })
+          );
+        }
       }
     }
 
@@ -698,7 +698,8 @@ async function processModels(io) {
     targetHeight: 9.5,
     targetTris: 1100,
     texSize: 512,
-    useSoupSimplify: false,
+    lockUvSeam: false,
+    simplifyError: 0.08,
     forceMaskLeaves: true,
   });
   await runJob({
@@ -708,7 +709,8 @@ async function processModels(io) {
     targetHeight: 9.0,
     targetTris: 1150,
     texSize: 512,
-    useSoupSimplify: false,
+    lockUvSeam: false,
+    simplifyError: 0.08,
     forceMaskLeaves: true,
   });
   await runJob({
@@ -718,7 +720,8 @@ async function processModels(io) {
     targetHeight: 7.5,
     targetTris: 850,
     texSize: 512,
-    useSoupSimplify: false,
+    lockUvSeam: false,
+    simplifyError: 0.08,
     opaqueMatte: true,
   });
   await runJob({
@@ -728,7 +731,8 @@ async function processModels(io) {
     targetHeight: 6.8,
     targetTris: 580,
     texSize: 512,
-    useSoupSimplify: false,
+    lockUvSeam: false,
+    simplifyError: 0.08,
     opaqueMatte: true,
   });
   await runJob({
@@ -738,56 +742,67 @@ async function processModels(io) {
     targetHeight: 8.4,
     targetTris: 1450,
     texSize: 512,
-    useSoupSimplify: false,
+    lockUvSeam: false,
+    simplifyError: 0.08,
     forceMaskLeaves: true,
   });
   await runJob({
     id: 'oak_autumn',
     srcRel: 'trees/tree_oak_autumn.glb',
     targetHeight: 8.2,
-    targetTris: 1450,
+    targetTris: 1650,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    stripNormalsBeforeWeld: true,
+    simplifyError: 0.35,
     opaqueMatte: true,
   });
 
-  // Rocks
+  // Rocks (UV/normal-safe guard: skip simplify if <= 2.5k raw, otherwise lockBorder UV-safe decimation)
   await runJob({
     id: 'cliff_craggy_a',
     srcRel: 'rocks/cliff_craggy_a.glb',
     targetMaxHoriz: 2.4,
-    targetTris: 620,
+    targetTris: 1500,
+    rawCap: INSTANCED_ROCK_RAW_CAP,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
   await runJob({
     id: 'cliff_craggy_b',
     srcRel: 'rocks/cliff_craggy_b.glb',
     targetMaxHoriz: 2.4,
-    targetTris: 580,
+    targetTris: 1500,
+    rawCap: INSTANCED_ROCK_RAW_CAP,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
   await runJob({
     id: 'cliff_craggy_c',
     srcRel: 'rocks/cliff_craggy_c.glb',
     targetMaxHoriz: 2.5,
-    targetTris: 650,
+    targetTris: 1500,
+    rawCap: INSTANCED_ROCK_RAW_CAP,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
 
-  // Bridge & Landmarks (note: ashenford_wall_segment rotated +90 deg Y so length sits cleanly along +X)
+  // Bridge & Hero Landmarks (UV/normal-safe guard: skip simplify if <= 15.5k raw, else lockBorder:true)
   await runJob({
     id: 'stone_arch_bridge',
     srcRel: 'bridge/stone_arch_bridge.glb',
     targetLengthZ: 1.0,
-    targetTris: 3600,
+    targetTris: 6000,
+    rawCap: HERO_RUIN_RAW_CAP,
     texSize: 1024,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
     isBridge: true,
   });
@@ -795,9 +810,10 @@ async function processModels(io) {
     id: 'ashenford_tower',
     srcRel: 'buildings/ashenford_tower.glb',
     targetHeight: 8.4,
-    targetTris: 1500,
+    targetTris: 2500,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.025,
     opaqueMatte: true,
   });
   await runJob({
@@ -805,45 +821,54 @@ async function processModels(io) {
     srcRel: 'buildings/ashenford_wall_segment.glb',
     rotateYRad: Math.PI / 2,
     targetMaxHoriz: 8.0,
-    targetTris: 560,
+    targetTris: 1200,
     texSize: 512,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.025,
     opaqueMatte: true,
   });
   await runJob({
     id: 'ruined_watchtower',
     srcRel: 'buildings/ruined_watchtower.glb',
     targetHeight: 11.2,
-    targetTris: 4500,
+    targetTris: 9500,
+    rawCap: HERO_RUIN_RAW_CAP,
     texSize: 1024,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
   await runJob({
     id: 'sunken_outpost',
     srcRel: 'buildings/sunken_outpost.glb',
     targetMaxHoriz: 11.5,
-    targetTris: 4000,
+    targetTris: 8500,
+    rawCap: HERO_RUIN_RAW_CAP,
     texSize: 1024,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
   await runJob({
     id: 'overgrown_wagon',
     srcRel: 'buildings/overgrown_wagon.glb',
     targetMaxHoriz: 5.8,
-    targetTris: 3400,
+    targetTris: 8000,
+    rawCap: HERO_RUIN_RAW_CAP,
     texSize: 1024,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
   await runJob({
     id: 'siege_cannon',
     srcRel: 'buildings/siege_cannon.glb',
     targetMaxHoriz: 5.4,
-    targetTris: 2800,
+    targetTris: 15157,
+    rawCap: HERO_RUIN_RAW_CAP,
     texSize: 1024,
-    useSoupSimplify: true,
+    lockUvSeam: true,
+    simplifyError: 0.02,
     opaqueMatte: true,
   });
 

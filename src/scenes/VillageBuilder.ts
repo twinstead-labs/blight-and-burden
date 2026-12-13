@@ -80,8 +80,79 @@ export interface VillageAssetBank {
   plasterNor?: THREE.Texture;
   roofAlbedo?: THREE.Texture;
   roofNor?: THREE.Texture;
+  stoneAlbedo?: THREE.Texture;
+  stoneNor?: THREE.Texture;
+  cobbleAlbedo?: THREE.Texture;
+  cobbleNor?: THREE.Texture;
   donkeyGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
   horseGltf: { scene: THREE.Object3D; animations: THREE.AnimationClip[] };
+}
+
+function scaleBoxUVs(geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, tileScale = 0.28): void {
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  if (!norm || !uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    if (nx > 0.5) {
+      uv.setXY(i, u * sz * tileScale, v * sy * tileScale);
+    } else if (ny > 0.5) {
+      uv.setXY(i, u * sx * tileScale, v * sz * tileScale);
+    } else {
+      uv.setXY(i, u * sx * tileScale, v * sy * tileScale);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
+function scaleCylinderUVs(geo: THREE.BufferGeometry, r: number, h: number, tileScale = 0.34): void {
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  if (!norm || !uv) return;
+  const circ = Math.PI * 2 * r;
+  for (let i = 0; i < uv.count; i++) {
+    const ny = Math.abs(norm.getY(i));
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    if (ny > 0.5) {
+      uv.setXY(i, (u - 0.5) * r * 2 * tileScale, (v - 0.5) * r * 2 * tileScale);
+    } else {
+      uv.setXY(i, u * circ * tileScale, v * h * tileScale);
+    }
+  }
+  uv.needsUpdate = true;
+}
+
+function createGablePrismGeometry(): THREE.BufferGeometry {
+  // Unit triangular prism: x in [-0.5, 0.5], y in [0, 1], z in [-0.5, 0.5]
+  const positions = new Float32Array([
+    // Front (+Z)
+    -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5,
+    // Back (-Z)
+    0.5, 0, -0.5, -0.5, 0, -0.5, 0, 1, -0.5,
+    // Left slope
+    -0.5, 0, -0.5, -0.5, 0, 0.5, 0, 1, 0.5,
+    -0.5, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5,
+    // Right slope
+    0.5, 0, 0.5, 0.5, 0, -0.5, 0, 1, -0.5,
+    0.5, 0, 0.5, 0, 1, -0.5, 0, 1, 0.5,
+  ]);
+  const uvs = new Float32Array([
+    0, 0, 1.4, 0, 0.7, 0.65,
+    0, 0, 1.4, 0, 0.7, 0.65,
+    0, 0, 1.4, 0, 1.4, 0.65,
+    0, 0, 1.4, 0.65, 0, 0.65,
+    0, 0, 1.4, 0, 1.4, 0.65,
+    0, 0, 1.4, 0.65, 0, 0.65,
+  ]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -137,6 +208,7 @@ export function buildAshenfordFortress(
             }
             m.roughness = 0.87;
             m.metalness = 0.06;
+            m.side = THREE.DoubleSide;
             m.color.setHex(0xffffff);
             m.needsUpdate = true;
             return m;
@@ -153,103 +225,253 @@ export function buildAshenfordFortress(
   const remasteredWallWindow = applyHousePbrClone(assets.wallPlasterWindow, 'plaster');
   const remasteredRoof4x6 = applyHousePbrClone(assets.roof4x6, 'roof');
 
-  // 1. 4-Sided Remastered Stone Fortress Perimeter (100x68m, open 11m+ North Gate @ x=400, z=980)
-  const fortressWallMats: THREE.Matrix4[] = [];
-  for (let x = ASHENFORD_BOUNDS.minX + 4.0; x <= ASHENFORD_BOUNDS.maxX - 4.0; x += 7.6) {
-    if (Math.abs(x - GATE_POS.x) >= 7.2) {
-      dummy.position.set(x, plateauY - 0.15, ASHENFORD_BOUNDS.minZ);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(0.98, 0.96, 0.92);
-      dummy.updateMatrix();
-      fortressWallMats.push(dummy.matrix.clone());
-    }
-    dummy.position.set(x, plateauY - 0.15, ASHENFORD_BOUNDS.maxZ);
-    dummy.rotation.set(0, Math.PI, 0);
-    dummy.scale.set(0.98, 0.96, 0.92);
-    dummy.updateMatrix();
-    fortressWallMats.push(dummy.matrix.clone());
-  }
-  for (let z = ASHENFORD_BOUNDS.minZ + 4.0; z <= ASHENFORD_BOUNDS.maxZ - 4.0; z += 7.6) {
-    dummy.position.set(ASHENFORD_BOUNDS.minX, plateauY - 0.15, z);
-    dummy.rotation.set(0, Math.PI / 2, 0);
-    dummy.scale.set(0.98, 0.96, 0.92);
-    dummy.updateMatrix();
-    fortressWallMats.push(dummy.matrix.clone());
+  // 1 & 2. Seamless Modular PBR Stone Fortress Perimeter, 4 Corner Towers & North Gatehouse + Raised Portcullis
+  const fortStoneMat = new THREE.MeshStandardMaterial({
+    map: assets.stoneAlbedo ?? null,
+    normalMap: assets.stoneNor ?? null,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    color: 0xa69d91,
+    roughness: 0.90,
+    metalness: 0.05,
+  });
+  const fortTrimStoneMat = new THREE.MeshStandardMaterial({
+    map: assets.stoneAlbedo ?? null,
+    normalMap: assets.stoneNor ?? null,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    color: 0x827b73,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const fortCobbleMat = new THREE.MeshStandardMaterial({
+    map: assets.cobbleAlbedo ?? assets.stoneAlbedo ?? null,
+    normalMap: assets.cobbleNor ?? assets.stoneNor ?? null,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    color: 0x9f968b,
+    roughness: 0.89,
+    metalness: 0.04,
+  });
+  const fortWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b3421, roughness: 0.91, metalness: 0.04 });
+  const fortRoofMat = new THREE.MeshStandardMaterial({
+    map: assets.roofAlbedo ?? null,
+    normalMap: assets.roofNor ?? null,
+    color: 0x7b6355,
+    roughness: 0.88,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+  });
+  const fortIronMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.56, metalness: 0.72 });
+  const fortSlitMat = new THREE.MeshBasicMaterial({ color: 0xe6ad52 });
+  const wellWaterMat = new THREE.MeshStandardMaterial({ color: 0x26434d, roughness: 0.25, metalness: 0.22 });
 
-    dummy.position.set(ASHENFORD_BOUNDS.maxX, plateauY - 0.15, z);
-    dummy.rotation.set(0, -Math.PI / 2, 0);
-    dummy.scale.set(0.98, 0.96, 0.92);
-    dummy.updateMatrix();
-    fortressWallMats.push(dummy.matrix.clone());
-  }
-  for (const inst of createInstancedAsset(assets.remasterWall, fortressWallMats, fogUniforms, {
-    castShadow: false,
-    receiveShadow: true,
-    frustumCulled: false,
-  })) {
-    const mats = Array.isArray(inst.material) ? inst.material : [inst.material];
-    for (const m of mats) {
-      if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-        (m as THREE.MeshStandardMaterial).color.setRGB(1.42, 1.38, 1.30);
+  const fortStatic = new THREE.Group();
+  const addBox = (
+    mat: THREE.Material,
+    sx: number,
+    sy: number,
+    sz: number,
+    px: number,
+    py: number,
+    pz: number,
+    ry = 0,
+    rx = 0,
+    rz = 0,
+    tileScale = 0.28
+  ) => {
+    const geo = new THREE.BoxGeometry(sx, sy, sz);
+    scaleBoxUVs(geo, sx, sy, sz, tileScale);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(px, py, pz);
+    mesh.rotation.set(rx, ry, rz);
+    fortStatic.add(mesh);
+  };
+  const addCyl = (
+    mat: THREE.Material,
+    rt: number,
+    rb: number,
+    h: number,
+    segs: number,
+    px: number,
+    py: number,
+    pz: number,
+    tileScale = 0.34
+  ) => {
+    const geo = new THREE.CylinderGeometry(rt, rb, h, segs);
+    scaleCylinderUVs(geo, Math.max(rt, rb), h, tileScale);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(px, py, pz);
+    fortStatic.add(mesh);
+  };
+
+  const wallH = 4.6;
+  const wallT = 2.4;
+  const wallCenterY = plateauY - 0.35 + wallH * 0.5;
+  const merlonY = plateauY - 0.35 + wallH + 0.42;
+  const catwalkY = plateauY + 3.42;
+
+  const buildCurtainWall = (cx: number, cz: number, len: number, alongZ: boolean, innerSign: number) => {
+    const sx = alongZ ? wallT : len;
+    const sz = alongZ ? len : wallT;
+    addBox(fortStoneMat, sx, wallH, sz, cx, wallCenterY, cz);
+    // Stone coping ledge + parapet merlons along outer rim
+    const outerOff = (wallT * 0.5 - 0.34) * -innerSign;
+    addBox(
+      fortTrimStoneMat,
+      alongZ ? wallT + 0.28 : len,
+      0.24,
+      alongZ ? len : wallT + 0.28,
+      cx,
+      plateauY - 0.35 + wallH + 0.08,
+      cz
+    );
+    // Inner timber wall-walk plank shelf
+    const walkOff = (wallT * 0.5 + 0.45) * innerSign;
+    addBox(
+      fortWoodMat,
+      alongZ ? 1.15 : len - 1.5,
+      0.22,
+      alongZ ? len - 1.5 : 1.15,
+      alongZ ? cx + walkOff : cx,
+      catwalkY,
+      alongZ ? cz : cz + walkOff
+    );
+    // Solid buttresses every ~8m + crenellations every ~2.6m
+    const buttCount = Math.max(2, Math.floor(len / 8.2));
+    for (let i = 1; i < buttCount; i++) {
+      const t = (i / buttCount - 0.5) * len;
+      addBox(
+        fortTrimStoneMat,
+        alongZ ? wallT + 0.72 : 0.9,
+        wallH - 0.35,
+        alongZ ? 0.9 : wallT + 0.72,
+        alongZ ? cx : cx + t,
+        wallCenterY - 0.15,
+        alongZ ? cz + t : cz
+      );
+    }
+    const merlonStep = 2.65;
+    const mCount = Math.floor((len - 2.0) / merlonStep);
+    for (let i = 0; i <= mCount; i++) {
+      const t = (i - mCount * 0.5) * merlonStep;
+      addBox(
+        fortTrimStoneMat,
+        alongZ ? 0.72 : 1.35,
+        0.78,
+        alongZ ? 1.35 : 0.72,
+        alongZ ? cx + outerOff : cx + t,
+        merlonY,
+        alongZ ? cz + t : cz + outerOff
+      );
+    }
+  };
+
+  // North-West, North-East (leaving wide open 11m corridor centered at GATE_POS.x=400), South, West, East curtain walls
+  buildCurtainWall(371.75, ASHENFORD_BOUNDS.minZ, 39.5, false, 1);
+  buildCurtainWall(428.25, ASHENFORD_BOUNDS.minZ, 39.5, false, 1);
+  buildCurtainWall(400.0, ASHENFORD_BOUNDS.maxZ, 96.0, false, -1);
+  buildCurtainWall(ASHENFORD_BOUNDS.minX, 1014.0, 64.0, true, 1);
+  buildCurtainWall(ASHENFORD_BOUNDS.maxX, 1014.0, 64.0, true, -1);
+
+  const buildStoneTower = (tx: number, tz: number, width: number, depth: number, height: number, lanternFaceSignZ: number) => {
+    const baseCenterY = plateauY - 0.35 + height * 0.5;
+    // Plinth skirt
+    addBox(fortTrimStoneMat, width + 0.75, 1.35, depth + 0.75, tx, plateauY - 0.35 + 0.65, tz);
+    // Main shaft
+    addBox(fortStoneMat, width, height, depth, tx, baseCenterY, tz);
+    // Corbelled parapet crown
+    const crownY = plateauY - 0.35 + height + 0.45;
+    addBox(fortTrimStoneMat, width + 0.85, 0.92, depth + 0.85, tx, crownY, tz);
+    const roofBaseY = crownY + 0.46;
+    // 12 solid perimeter merlons around tower top
+    for (const sx of [-1, 0, 1]) {
+      for (const sz of [-1, 0, 1]) {
+        if (sx === 0 && sz === 0) continue;
+        addBox(
+          fortTrimStoneMat,
+          sx === 0 ? 1.35 : 1.05,
+          0.76,
+          sz === 0 ? 1.35 : 1.05,
+          tx + sx * (width * 0.5 - 0.2),
+          roofBaseY + 0.38,
+          tz + sz * (depth * 0.5 - 0.2)
+        );
       }
     }
-    group.add(inst);
-  }
+    // Recessed arrow-slit glowing ember windows
+    addBox(
+      fortSlitMat,
+      0.26,
+      0.88,
+      0.16,
+      tx,
+      plateauY + height * 0.64,
+      tz + lanternFaceSignZ * (depth * 0.5 + 0.04)
+    );
+  };
 
-  // Sturdy Stone & Timber Overhead North Gate Lintel spanning between flanking watchtowers (100% open underneath)
-  const gateLintStoneMat = applyFogOfWar(
-    new THREE.MeshStandardMaterial({ color: 0x625a50, roughness: 0.92, metalness: 0.05 }),
-    fogUniforms
+  // 4 Corner Towers (overlapping curtain walls cleanly — ZERO gaps)
+  buildStoneTower(ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.minZ, 5.8, 5.8, 7.8, -1);
+  buildStoneTower(ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.minZ, 5.8, 5.8, 7.8, -1);
+  buildStoneTower(ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.maxZ, 5.8, 5.8, 7.8, 1);
+  buildStoneTower(ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.maxZ, 5.8, 5.8, 7.8, 1);
+
+  // 2 Flanking North Gate Towers (leaving 9.8m wide corridor: x = 395.1 .. 404.9)
+  buildStoneTower(GATE_POS.x - 7.0, ASHENFORD_BOUNDS.minZ, 4.2, 4.8, 8.2, -1);
+  buildStoneTower(GATE_POS.x + 7.0, ASHENFORD_BOUNDS.minZ, 4.2, 4.8, 8.2, -1);
+
+  // Arched Stone Gatehouse Span + Raised Iron Portcullis (clear opening >= 4.75m underneath!)
+  addBox(fortStoneMat, 10.6, 1.85, 3.4, GATE_POS.x, plateauY + 5.75, ASHENFORD_BOUNDS.minZ);
+  addBox(fortTrimStoneMat, 11.0, 0.35, 3.8, GATE_POS.x, plateauY + 6.75, ASHENFORD_BOUNDS.minZ);
+  addBox(fortWoodMat, 10.2, 0.34, 3.7, GATE_POS.x, plateauY + 4.78, ASHENFORD_BOUNDS.minZ);
+  for (const gx of [-4.4, -3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3, 4.4]) {
+    addBox(fortIronMat, 0.13, 1.35, 0.13, GATE_POS.x + gx, plateauY + 4.22, ASHENFORD_BOUNDS.minZ - 0.9);
+  }
+  addBox(fortIronMat, 9.6, 0.15, 0.18, GATE_POS.x, plateauY + 3.85, ASHENFORD_BOUNDS.minZ - 0.9);
+  addBox(fortIronMat, 9.6, 0.15, 0.18, GATE_POS.x, plateauY + 4.55, ASHENFORD_BOUNDS.minZ - 0.9);
+
+  // Modular PBR Center Stone Well at WELL_POS (replaces open broken ruin well)
+  addCyl(fortCobbleMat, 2.55, 2.75, 0.18, 16, WELL_POS.x, plateauY + 0.06, WELL_POS.z, 0.42);
+  addCyl(fortStoneMat, 1.38, 1.46, 1.05, 14, WELL_POS.x, plateauY + 0.56, WELL_POS.z, 0.48);
+  addCyl(fortTrimStoneMat, 1.50, 1.48, 0.20, 14, WELL_POS.x, plateauY + 1.08, WELL_POS.z, 0.48);
+  addCyl(wellWaterMat, 1.14, 1.14, 0.10, 14, WELL_POS.x, plateauY + 0.96, WELL_POS.z, 0.35);
+  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x - 1.24, plateauY + 1.98, WELL_POS.z);
+  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x + 1.24, plateauY + 1.98, WELL_POS.z);
+  addBox(fortWoodMat, 2.75, 0.18, 0.22, WELL_POS.x, plateauY + 2.86, WELL_POS.z);
+  addBox(fortIronMat, 1.45, 0.16, 0.16, WELL_POS.x, plateauY + 2.18, WELL_POS.z);
+  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.22, WELL_POS.z + 0.62, 0, 0.58, 0, 0.35);
+  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.22, WELL_POS.z - 0.62, 0, -0.58, 0, 0.35);
+
+  group.add(
+    mergeStaticByMaterial(fortStatic, fogUniforms, {
+      castShadow: false,
+      receiveShadow: true,
+      frustumCulled: false,
+    })
   );
-  const gateLintTimberMat = applyFogOfWar(
-    new THREE.MeshStandardMaterial({ color: 0x4b3320, roughness: 0.9, metalness: 0.04 }),
-    fogUniforms
-  );
-  const gateLintBeam = new THREE.Mesh(new THREE.BoxGeometry(11.6, 1.15, 2.2), gateLintStoneMat);
-  gateLintBeam.position.set(GATE_POS.x, plateauY + 4.35, ASHENFORD_BOUNDS.minZ);
-  const gateLintTrim = new THREE.Mesh(new THREE.BoxGeometry(12.0, 0.34, 2.55), gateLintTimberMat);
-  gateLintTrim.position.set(GATE_POS.x, plateauY + 3.72, ASHENFORD_BOUNDS.minZ);
-  group.add(gateLintBeam, gateLintTrim);
 
   const gatePos = new THREE.Vector3(GATE_POS.x, plateauY + 2.8, ASHENFORD_BOUNDS.minZ - 1.5);
   lightAnchors.push(gatePos);
 
-  // 2. 6 Remastered Stone Watchtowers (4 corners + 2 flanking North Gate towers leaving wide ~8.6m corridor)
-  const towerPositions: Array<[number, number, number, number]> = [
-    [ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.minZ, 1.02, 0],
-    [ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.minZ, 1.02, Math.PI * 0.5],
-    [ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.maxZ, 1.02, -Math.PI * 0.5],
-    [ASHENFORD_BOUNDS.maxX, ASHENFORD_BOUNDS.maxZ, 1.02, Math.PI],
-    [GATE_POS.x - 7.4, ASHENFORD_BOUNDS.minZ, 0.88, 0],
-    [GATE_POS.x + 7.4, ASHENFORD_BOUNDS.minZ, 0.88, 0],
-  ];
-  const towerMats: THREE.Matrix4[] = towerPositions.map(([tx, tz, sc, ry]) => {
-    dummy.position.set(tx, plateauY - 0.15, tz);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    return dummy.matrix.clone();
-  });
-  for (const inst of createInstancedAsset(assets.remasterTower, towerMats, fogUniforms, {
-    castShadow: false,
-    receiveShadow: true,
-    frustumCulled: false,
-  })) {
-    const mats = Array.isArray(inst.material) ? inst.material : [inst.material];
-    for (const m of mats) {
-      if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-        (m as THREE.MeshStandardMaterial).color.setRGB(1.42, 1.38, 1.30);
-      }
-    }
-    group.add(inst);
-  }
-
-  // 3. 15 Irregularly Clustered Houses with Bright-Neutral Roof Tints
+  // 3. 15 Irregularly Clustered Houses with Bright-Neutral Roof Tints + Sealed Plaster Gables
   const straightMats: THREE.Matrix4[] = [];
   const doorMats: THREE.Matrix4[] = [];
   const windowMats: THREE.Matrix4[] = [];
   const roof4x6Mats: THREE.Matrix4[] = [];
+  const gableMats: THREE.Matrix4[] = [];
   const roofTints: number[] = [];
+
+  const gablePlasterMat = applyFogOfWar(
+    new THREE.MeshStandardMaterial({
+      map: assets.plasterAlbedo ?? null,
+      normalMap: assets.plasterNor ?? null,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      color: 0xe2d8c8,
+      roughness: 0.91,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    }),
+    fogUniforms
+  );
+  const gableGeo = createGablePrismGeometry();
 
   const appendHouseToPools = (
     h: AshenfordHouseDef,
@@ -257,6 +479,7 @@ export function buildAshenfordFortress(
     targetDoor: THREE.Matrix4[],
     targetWindow: THREE.Matrix4[],
     targetRoof4x6: THREE.Matrix4[],
+    targetGables: THREE.Matrix4[],
     targetRoofTints: number[]
   ) => {
     const parentObj = new THREE.Object3D();
@@ -312,10 +535,16 @@ export function buildAshenfordFortress(
     childObj.updateMatrix();
     targetRoof4x6.push(new THREE.Matrix4().multiplyMatrices(parentObj.matrix, childObj.matrix));
     targetRoofTints.push(h.roofTintHex);
+
+    childObj.position.set(0, 2.55, 0);
+    childObj.rotation.set(0, 0, 0);
+    childObj.scale.set(width - 0.10, 1.08, depth - 0.12);
+    childObj.updateMatrix();
+    targetGables.push(new THREE.Matrix4().multiplyMatrices(parentObj.matrix, childObj.matrix));
   };
 
   for (const h of ASHENFORD_HOUSES) {
-    appendHouseToPools(h, straightMats, doorMats, windowMats, roof4x6Mats, roofTints);
+    appendHouseToPools(h, straightMats, doorMats, windowMats, roof4x6Mats, gableMats, roofTints);
   }
 
   for (const [src, mats] of [
@@ -334,6 +563,16 @@ export function buildAshenfordFortress(
     receiveShadow: false,
   })) {
     group.add(inst);
+  }
+
+  if (gableMats.length > 0) {
+    const gableInst = new THREE.InstancedMesh(gableGeo, gablePlasterMat, gableMats.length);
+    for (let i = 0; i < gableMats.length; i++) gableInst.setMatrixAt(i, gableMats[i]);
+    gableInst.instanceMatrix.needsUpdate = true;
+    gableInst.castShadow = false;
+    gableInst.receiveShadow = true;
+    gableInst.frustumCulled = false;
+    group.add(gableInst);
   }
 
   // 4. Thematic Ruin & Upgrade Facilities (Blacksmith, Apothecary, Stables, Wall & Watch)
@@ -404,6 +643,7 @@ export function buildAshenfordFortress(
     const bD: THREE.Matrix4[] = [];
     const bW: THREE.Matrix4[] = [];
     const bR6: THREE.Matrix4[] = [];
+    const bGables: THREE.Matrix4[] = [];
     const bTints: number[] = [];
     appendHouseToPools(
       { cx: w.cx, cz: w.cz, wSegs: 2, dSegs: 3, rotY: w.rotY, roofTintHex: 0xdfd4c6, laneTarget: [400, 1020] },
@@ -411,6 +651,7 @@ export function buildAshenfordFortress(
       bD,
       bW,
       bR6,
+      bGables,
       bTints
     );
     for (const [src, mats] of [
@@ -428,6 +669,14 @@ export function buildAshenfordFortress(
       receiveShadow: false,
     })) {
       builtGroup.add(inst);
+    }
+    if (bGables.length > 0) {
+      const bgInst = new THREE.InstancedMesh(gableGeo, gablePlasterMat, bGables.length);
+      for (let i = 0; i < bGables.length; i++) bgInst.setMatrixAt(i, bGables[i]);
+      bgInst.instanceMatrix.needsUpdate = true;
+      bgInst.castShadow = false;
+      bgInst.receiveShadow = true;
+      builtGroup.add(bgInst);
     }
     builtGroup.visible = false;
     group.add(builtGroup);
@@ -514,9 +763,7 @@ export function buildAshenfordFortress(
     c.scale.setScalar(sc);
     stationPropsGroup.add(c);
   };
-  // Central Mossy Stone Well (Stuffin3D_Ruins)
-  placeProp(assets.ruinWell, WELL_POS.x, plateauY, WELL_POS.z, 0.35, 1.05);
-  // Blacksmith (Stuffin3D_Ruins Forge + AgentOnAir_Props Anvil & Grindstone)
+  // Blacksmith (Stuffin3D_Ruins Forge + AgentOnAir_Props Anvil & Grindstone; Central Stone Well built in fortStatic above)
   placeProp(assets.ruinForge, forgePos.x, plateauY, forgePos.z, -Math.PI / 2, 1.0);
   placeProp(assets.propAnvil, smithyFac.cx - 1.1, plateauY, smithyFac.cz + 1.8, 0.6, 1.1);
   placeProp(assets.propGrindstone, smithyFac.cx - 2.6, plateauY, smithyFac.cz - 1.4, -0.5, 1.05);

@@ -1,6 +1,6 @@
 {
   "version": "5.1B",
-  "generatedAt": "2026-12-13T02:12:25.201Z",
+  "generatedAt": "2026-12-13T10:38:00.773Z",
   "textures": [
     {
       "id": "mossy_ground_albedo",
@@ -135,8 +135,8 @@
       "path": "remaster/conifer_fir.glb",
       "rawSourceTris": 58390,
       "rawSubmeshTris": 7847,
-      "tris": 1047,
-      "bytes": 486784,
+      "tris": 1011,
+      "bytes": 481600,
       "bbox": {
         "min": [
           -1.588,
@@ -164,8 +164,8 @@
       "path": "remaster/conifer_pine.glb",
       "rawSourceTris": 58390,
       "rawSubmeshTris": 6545,
-      "tris": 1034,
-      "bytes": 484908,
+      "tris": 1048,
+      "bytes": 486924,
       "bbox": {
         "min": [
           -2.381,
@@ -193,23 +193,23 @@
       "path": "remaster/conifer_dead_1.glb",
       "rawSourceTris": 58390,
       "rawSubmeshTris": 1484,
-      "tris": 829,
-      "bytes": 302176,
+      "tris": 841,
+      "bytes": 303904,
       "bbox": {
         "min": [
-          -1.782,
+          -1.846,
           0,
-          -1.767
+          -1.9
         ],
         "max": [
-          1.782,
+          1.846,
           7.5,
-          1.767
+          1.9
         ],
         "size": [
-          3.564,
+          3.691,
           7.5,
-          3.535
+          3.8
         ]
       },
       "alphaModes": [
@@ -278,23 +278,23 @@
       "path": "remaster/oak_autumn.glb",
       "rawSourceTris": 29629,
       "rawSubmeshTris": 29629,
-      "tris": 1419,
-      "bytes": 453236,
+      "tris": 2038,
+      "bytes": 444456,
       "bbox": {
         "min": [
-          -3.93,
+          -3.763,
           0,
-          -4.028
+          -4.268
         ],
         "max": [
-          3.93,
+          3.763,
           8.2,
-          4.028
+          4.268
         ],
         "size": [
-          7.86,
+          7.526,
           8.2,
-          8.056
+          8.537
         ]
       },
       "alphaModes": [
@@ -306,23 +306,23 @@
       "path": "remaster/cliff_craggy_a.glb",
       "rawSourceTris": 19222,
       "rawSubmeshTris": 19222,
-      "tris": 620,
-      "bytes": 92680,
+      "tris": 1500,
+      "bytes": 177160,
       "bbox": {
         "min": [
           -1.2,
           0,
-          -1.118
+          -1.102
         ],
         "max": [
           1.2,
-          2.516,
-          1.118
+          2.481,
+          1.102
         ],
         "size": [
           2.4,
-          2.516,
-          2.236
+          2.481,
+          2.203
         ]
       },
       "alphaModes": [
@@ -334,23 +334,23 @@
       "path": "remaster/cliff_craggy_b.glb",
       "rawSourceTris": 14246,
       "rawSubmeshTris": 14246,
-      "tris": 580,
-      "bytes": 85380,
+      "tris": 1500,
+      "bytes": 173704,
       "bbox": {
         "min": [
           -1.2,
           0,
-          -1.146
+          -1.161
         ],
         "max": [
           1.2,
           0.973,
-          1.146
+          1.161
         ],
         "size": [
           2.4,
           0.973,
-          2.293
+          2.322
         ]
       },
       "alphaModes": [
@@ -362,23 +362,23 @@
       "path": "remaster/cliff_craggy_c.glb",
       "rawSourceTris": 16056,
       "rawSubmeshTris": 16056,
-      "tris": 650,
-      "bytes": 93956,
+      "tris": 1500,
+      "bytes": 175556,
       "bbox": {
         "min": [
           -1.25,
           0,
-          -0.961
+          -0.963
         ],
         "max": [
           1.25,
-          1.874,
-          0.961
+          1.873,
+          0.963
         ],
         "size": [
           2.5,
-          1.874,
-          1.922
+          1.873,
+          1.927
         ]
       },
       "alphaModes": [
@@ -390,8 +390,8 @@
       "path": "remaster/stone_arch_bridge.glb",
       "rawSourceTris": 13600,
       "rawSubmeshTris": 13600,
-      "tris": 3600,
-      "bytes": 405840,
+      "tris": 13600,
+      "bytes": 1365844,
       "bbox": {
         "min": [
           -0.157,
@@ -412,30 +412,30 @@
       "alphaModes": [
         "OPAQUE"
       ],
-      "deckYRatio": 0.84
+      "deckYRatio": 0.8387
     },
     {
       "id": "ashenford_tower",
       "path": "remaster/ashenford_tower.glb",
       "rawSourceTris": 68186,
       "rawSubmeshTris": 68186,
-      "tris": 1480,
-      "bytes": 173592,
+      "tris": 5772,
+      "bytes": 585628,
       "bbox": {
         "min": [
           -3.532,
           0,
-          -3.538
+          -3.537
         ],
         "max": [
           3.532,
           8.4,
-          3.538
+          3.537
         ],
         "size": [
           7.063,
           8.4,
-          7.075
+          7.074
         ]
       },
       "alphaModes": [
@@ -447,8 +447,8 @@
       "path": "remaster/ashenford_wall_segment.glb",
       "rawSourceTris": 26731,
       "rawSubmeshTris": 26731,
-      "tris": 552,
-      "bytes": 83292,
+      "tris": 2709,
+      "bytes": 290364,
       "bbox": {
         "min": [
           -4,
@@ -457,12 +457,12 @@
         ],
         "max": [
           4,
-          4.929,
+          4.932,
           1.494
         ],
         "size": [
           8,
-          4.929,
+          4.932,
           2.988
         ]
       },
@@ -475,23 +475,23 @@
       "path": "remaster/ruined_watchtower.glb",
       "rawSourceTris": 48516,
       "rawSubmeshTris": 48516,
-      "tris": 4496,
-      "bytes": 515396,
+      "tris": 9500,
+      "bytes": 995788,
       "bbox": {
         "min": [
-          -3.553,
+          -3.571,
           0,
-          -4.695
+          -4.702
         ],
         "max": [
-          3.553,
+          3.571,
           11.2,
-          4.695
+          4.702
         ],
         "size": [
-          7.106,
+          7.142,
           11.2,
-          9.39
+          9.404
         ]
       },
       "alphaModes": [
@@ -503,21 +503,21 @@
       "path": "remaster/sunken_outpost.glb",
       "rawSourceTris": 29194,
       "rawSubmeshTris": 29194,
-      "tris": 3988,
-      "bytes": 492120,
+      "tris": 8500,
+      "bytes": 925272,
       "bbox": {
         "min": [
-          -4.709,
+          -4.697,
           0,
           -5.75
         ],
         "max": [
-          4.709,
+          4.697,
           5.91,
           5.75
         ],
         "size": [
-          9.418,
+          9.395,
           5.91,
           11.5
         ]
@@ -531,8 +531,8 @@
       "path": "remaster/overgrown_wagon.glb",
       "rawSourceTris": 31805,
       "rawSubmeshTris": 31805,
-      "tris": 3362,
-      "bytes": 408132,
+      "tris": 7999,
+      "bytes": 853280,
       "bbox": {
         "min": [
           -2.9,
@@ -541,13 +541,13 @@
         ],
         "max": [
           2.9,
-          3.421,
+          3.444,
           1.508
         ],
         "size": [
           5.8,
-          3.421,
-          3.017
+          3.444,
+          3.015
         ]
       },
       "alphaModes": [
@@ -559,22 +559,22 @@
       "path": "remaster/siege_cannon.glb",
       "rawSourceTris": 15157,
       "rawSubmeshTris": 15157,
-      "tris": 3158,
-      "bytes": 364060,
+      "tris": 15157,
+      "bytes": 1515972,
       "bbox": {
         "min": [
-          -1.631,
+          -1.629,
           0,
           -2.7
         ],
         "max": [
-          1.631,
-          2.843,
+          1.629,
+          2.869,
           2.7
         ],
         "size": [
-          3.262,
-          2.843,
+          3.258,
+          2.869,
           5.4
         ]
       },

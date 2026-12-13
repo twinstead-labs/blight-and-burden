@@ -235,6 +235,15 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       close: vi.fn().mockResolvedValue(undefined),
       createGain: vi.fn(makeGain),
       createBiquadFilter: vi.fn(makeFilter),
+      createDynamicsCompressor: vi.fn(() => ({
+        threshold: { value: -2 },
+        knee: { value: 6 },
+        ratio: { value: 12 },
+        attack: { value: 0.003 },
+        release: { value: 0.12 },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
       createStereoPanner: vi.fn(() => ({ pan: { value: 0 }, connect: vi.fn() })),
       decodeAudioData: vi.fn(async () => ({ duration: 2 } as unknown as AudioBuffer)),
       createBuffer: vi.fn(() => ({ getChannelData: () => new Float32Array(44100) })),
@@ -353,6 +362,15 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
         return g;
       }),
       createBiquadFilter: vi.fn(() => ({ type: 'lowpass', frequency: { value: 20000 }, Q: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() })),
+      createDynamicsCompressor: vi.fn(() => ({
+        threshold: { value: -2 },
+        knee: { value: 6 },
+        ratio: { value: 12 },
+        attack: { value: 0.003 },
+        release: { value: 0.12 },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
       createStereoPanner: vi.fn(() => {
         const p = { pan: { value: 0 }, connect: vi.fn() };
         panNodes.push(p);
@@ -424,10 +442,11 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(busSnap.hasFootstepBus).toBe(true);
     expect(busSnap.hasCombatMusicBus).toBe(true);
     expect(busSnap.hasCombatSfxBus).toBe(true);
-    expect(busSnap.ambienceNominal).toBeCloseTo(1.05, 2);
-    expect(busSnap.footstepNominal).toBeCloseTo(1.05, 2);
-    expect(audio.getAmbientBusGain()).toBeCloseTo(1.05, 2);
-    expect(audio.getFootstepBusGain()).toBeCloseTo(1.05, 2);
+    expect(busSnap.hasMasterLimiter).toBe(true);
+    expect(busSnap.ambienceNominal).toBeCloseTo(0.85, 2);
+    expect(busSnap.footstepNominal).toBeCloseTo(0.85, 2);
+    expect(audio.getAmbientBusGain()).toBeCloseTo(0.85, 2);
+    expect(audio.getFootstepBusGain()).toBeCloseTo(0.85, 2);
 
     // Triggering combat preload loads deferred combat SFX cleanly
     audio.playBattleMusic(true);

@@ -48,6 +48,7 @@ export interface CombatAssetPool {
     roadNor?: THREE.Texture;
     cliffNor?: THREE.Texture;
   };
+  envMap?: THREE.Texture;
 }
 
 interface ArenaUnitVisual {
@@ -239,6 +240,10 @@ export class CombatScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMappingExposure = 1.04;
+    if (assets.envMap) {
+      this.scene.environment = assets.envMap;
+      this.scene.environmentIntensity = 0.65;
+    }
 
     this.overlayLayerEl = document.createElement('div');
     this.overlayLayerEl.className = 'combat-world-overlay';
@@ -619,12 +624,13 @@ export class CombatScene {
     this.localMaterials.push(stumpBarkMat, stumpMossMat);
     this.localGeometries.push(stumpGeo, logGeo, mossCapGeo);
 
+    const isAshOrScorched = this.engine.arenaType === 'ash_crater' || this.engine.zone === 3;
     for (let r = 0; r < COMBAT_ROWS; r++) {
       for (let c = 0; c < COMBAT_COLS; c++) {
         const obs = this.engine.obstacles[r][c];
         if (obs === 'none') continue;
         const yaw = ((c * 7 + r * 13) % 6) * 0.9;
-        if (obs === 'tree') {
+        if (obs === 'tree' && !isAshOrScorched) {
           const grp = new THREE.Group();
           const stump = new THREE.Mesh(stumpGeo, stumpBarkMat);
           stump.position.set(-0.22, 0.36, -0.14);
@@ -639,9 +645,10 @@ export class CombatScene {
           this.scene.add(grp);
           continue;
         }
-        const src = obs === 'ruin' ? this.assets.obstacleScenes.ruin : this.assets.obstacleScenes.rock;
+        const useRuin = obs === 'ruin';
+        const src = useRuin ? this.assets.obstacleScenes.ruin : this.assets.obstacleScenes.rock;
         const prop = src.clone();
-        prop.position.set(tileToWorldX(c), obs === 'rock' ? -0.06 : 0, tileToWorldZ(r));
+        prop.position.set(tileToWorldX(c), obs === 'rock' || isAshOrScorched ? -0.06 : 0, tileToWorldZ(r));
         prop.rotation.y = yaw;
         if (obs === 'ruin') {
           prop.scale.set(0.42, 0.34, 0.42);

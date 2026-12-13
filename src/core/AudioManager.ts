@@ -111,10 +111,10 @@ export interface AudioManagerDeps {
   fetchAudio?: (url: string) => Promise<ArrayBuffer | null>;
 }
 
-const AMBIENCE_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
-const FOOTSTEP_BUS_NOMINAL = 1.05; // +5% over Gate 3.3B
-export const COMBAT_MUSIC_BUS_NOMINAL = 1.29; // +15% bolder battle score (Gate 4.2A)
-export const COMBAT_SFX_BUS_NOMINAL = 0.68; // -15% softer combat SFX blend beneath music (Gate 4.2A)
+const AMBIENCE_BUS_NOMINAL = 0.85;
+const FOOTSTEP_BUS_NOMINAL = 0.85;
+export const COMBAT_MUSIC_BUS_NOMINAL = 0.92;
+export const COMBAT_SFX_BUS_NOMINAL = 0.65;
 const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
   (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
 );
@@ -156,8 +156,9 @@ export class AudioManager {
   private destroyed = false;
 
   // Strict 3-Tier Audio Bus:
-  // Tier 1 (per-track GainNode) -> Tier 2 (category buses -> dreadFilter) -> Tier 3 (masterBus)
+  // Tier 1 (per-track GainNode) -> Tier 2 (category buses -> dreadFilter) -> Tier 3 (masterBus -> masterLimiter)
   private masterBus: GainNode | null = null;
+  private masterLimiter: DynamicsCompressorNode | null = null;
   private dreadFilter: BiquadFilterNode | null = null;
   private ambienceBus: GainNode | null = null;
   private footstepBus: GainNode | null = null;
@@ -462,6 +463,7 @@ export class AudioManager {
 
   public getBusStructureSnapshot(): {
     hasMasterBus: boolean;
+    hasMasterLimiter: boolean;
     hasAmbienceBus: boolean;
     hasFootstepBus: boolean;
     hasCombatMusicBus: boolean;
@@ -474,6 +476,7 @@ export class AudioManager {
   } {
     return {
       hasMasterBus: Boolean(this.masterBus),
+      hasMasterLimiter: Boolean(this.masterLimiter),
       hasAmbienceBus: Boolean(this.ambienceBus),
       hasFootstepBus: Boolean(this.footstepBus),
       hasCombatMusicBus: Boolean(this.combatMusicBus),
@@ -626,12 +629,25 @@ export class AudioManager {
   }
 
   private initSharedDreadGraph(ctx: AudioContext): void {
-    // Tier 3: Single Master Bus
+    // Tier 3: Single Master Bus -> Vitest-safe Master Limiter
     this.masterBus = ctx.createGain();
     const initialMaster = this.state.muted ? 0 : Math.max(0, Math.min(1, this.state.masterVolume));
     this.masterBus.gain.value = initialMaster;
     this.lastScheduledMasterGain = initialMaster;
-    this.masterBus.connect(ctx.destination);
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2;
+      limiter.knee.value = 6;
+      limiter.ratio.value = 12;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.12;
+      this.masterBus.connect(limiter);
+      limiter.connect(ctx.destination);
+      this.masterLimiter = limiter;
+    } else {
+      this.masterLimiter = null;
+      this.masterBus.connect(ctx.destination);
+    }
 
     this.dreadFilter = ctx.createBiquadFilter();
     this.dreadFilter.type = 'lowpass';

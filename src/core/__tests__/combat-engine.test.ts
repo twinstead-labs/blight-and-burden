@@ -957,8 +957,8 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     // 5. AudioManager combat bus levels (+15% music, -15% sfx in Gate 4.2A)
     const am = new AudioManager(new WorldProofState());
     const snap = am.getBusStructureSnapshot();
-    expect(snap.combatMusicNominal).toBeCloseTo(1.29, 2);
-    expect(snap.combatSfxNominal).toBeCloseTo(0.68, 2);
+    expect(snap.combatMusicNominal).toBeCloseTo(0.92, 2);
+    expect(snap.combatSfxNominal).toBeCloseTo(0.65, 2);
     am.destroy();
   });
 

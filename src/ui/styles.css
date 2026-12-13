@@ -17,6 +17,7 @@
 /* ---------- Shared Unified Diegetic Dark-Fantasy UI System (2-Tier) ---------- */
 /* Tier 1: Large Modals & Drawers (.bb-modal) — warm #9a7d52 brass L-corners */
 .bb-modal {
+  max-height: 92vh;
   background:
     linear-gradient(#9a7d52, #9a7d52) top left / 9px 2px no-repeat,
     linear-gradient(#9a7d52, #9a7d52) top left / 2px 9px no-repeat,
@@ -1698,11 +1699,11 @@ body,
   flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: clamp(3px, 0.32vw, 6px);
   max-width: calc(100vw - 24px);
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 3px 6px;
+  padding: clamp(3px, 0.3vw, 6px) clamp(6px, 0.55vw, 10px);
   background: rgba(16, 20, 24, 0.92);
   border: 1px solid var(--border-brass);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
@@ -1711,11 +1712,11 @@ body,
 .ctr-token {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: clamp(4px, 0.35vw, 6px);
   flex: 0 0 auto;
-  height: 28px;
-  padding: 1px 6px 1px 2px;
-  font-size: 9px;
+  height: clamp(28px, 2.0vw, 38px);
+  padding: 2px clamp(5px, 0.45vw, 8px) 2px 2px;
+  font-size: clamp(9px, 0.72vw, 12px);
   font-weight: 700;
   white-space: nowrap;
   border: 1px solid var(--border-iron);
@@ -1730,13 +1731,13 @@ body,
 }
 
 .ctr-spent-dot {
-  font-size: 8.5px;
+  font-size: clamp(8.5px, 0.68vw, 11px);
   color: #8ee0a3;
   margin-left: 1px;
 }
 
 .ctr-lbl {
-  max-width: 64px;
+  max-width: clamp(58px, 4.4vw, 86px);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1762,8 +1763,8 @@ button.ctr-token.ally:disabled {
 
 .ctr-portrait,
 .ctr-enemy-emblem {
-  width: 24px;
-  height: 24px;
+  width: clamp(22px, 1.7vw, 32px);
+  height: clamp(22px, 1.7vw, 32px);
   border-radius: 2px;
   border: 1px solid var(--border-brass);
   flex-shrink: 0;
@@ -1874,8 +1875,8 @@ button.ctr-token.ally:disabled {
   justify-content: center;
   gap: 5px;
   width: 100%;
-  padding: 5px 8px;
-  font-size: 9.5px;
+  padding: clamp(5px, 0.42vw, 8px) clamp(8px, 0.65vw, 12px);
+  font-size: clamp(9.5px, 0.76vw, 12.5px);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1903,10 +1904,10 @@ button.ctr-token.ally:disabled {
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 78px;
-  max-height: 84px;
-  padding: 5px 10px;
+  gap: clamp(8px, 0.8vw, 16px);
+  min-height: clamp(88px, 6.8vw, 118px);
+  max-height: none;
+  padding: clamp(5px, 0.45vw, 8px) clamp(10px, 0.9vw, 16px);
   background: rgba(16, 20, 24, 0.94);
   border: 1px solid var(--border-brass);
   box-shadow: inset 0 0 0 1px rgba(139, 115, 85, 0.24), 0 8px 24px rgba(0, 0, 0, 0.78);
@@ -1916,15 +1917,15 @@ button.ctr-token.ally:disabled {
 .cbb-unit-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-right: 10px;
+  gap: clamp(8px, 0.65vw, 12px);
+  padding-right: clamp(10px, 0.8vw, 14px);
   border-right: 1px solid var(--border-iron);
-  min-width: 192px;
+  min-width: clamp(192px, 14.5vw, 255px);
 }
 
 .cbb-portrait {
-  width: 44px;
-  height: 44px;
+  width: clamp(46px, 3.4vw, 64px);
+  height: clamp(46px, 3.4vw, 64px);
   border: 1px solid var(--border-brass);
   object-fit: cover;
   flex-shrink: 0;
@@ -1943,12 +1944,12 @@ button.ctr-token.ally:disabled {
   justify-content: space-between;
   gap: 6px;
   margin-bottom: 1px;
-  font-size: 11.5px;
+  font-size: clamp(11.5px, 0.88vw, 15px);
   color: var(--text-parchment);
 }
 
 .cbb-lv {
-  font-size: 10px;
+  font-size: clamp(10px, 0.78vw, 13px);
   font-weight: 700;
   color: var(--accent-amber);
 }
@@ -1969,7 +1970,7 @@ button.ctr-token.ally:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 10px;
+  font-size: clamp(10px, 0.78vw, 13px);
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -1979,7 +1980,7 @@ button.ctr-token.ally:disabled {
 }
 
 .cbb-warn {
-  font-size: 9.5px;
+  font-size: clamp(9.5px, 0.72vw, 12px);
   font-weight: 700;
   color: #ea887f;
 }
@@ -1995,11 +1996,11 @@ button.ctr-token.ally:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 12px;
+  min-height: 13px;
 }
 
 .cbb-vp-lbl {
-  font-size: 9px;
+  font-size: clamp(9px, 0.7vw, 12px);
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--accent-amber);
@@ -2007,12 +2008,12 @@ button.ctr-token.ally:disabled {
 
 .cbb-vp-pips {
   display: inline-flex;
-  gap: 5px;
+  gap: clamp(4px, 0.35vw, 7px);
 }
 
 .vp-diamond {
-  width: 7px;
-  height: 7px;
+  width: clamp(7px, 0.54vw, 10px);
+  height: clamp(7px, 0.54vw, 10px);
   transform: rotate(45deg);
   border: 1px solid var(--border-brass);
   background: #14181d;
@@ -2025,7 +2026,7 @@ button.ctr-token.ally:disabled {
 
 .cbb-skills-row {
   display: flex;
-  gap: 6px;
+  gap: clamp(6px, 0.55vw, 10px);
 }
 
 .combat-skill-wrap {
@@ -2033,14 +2034,15 @@ button.ctr-token.ally:disabled {
 }
 
 .combat-skill-card {
-  width: 92px;
-  height: 55px;
+  width: clamp(94px, 6.8vw, 124px);
+  height: auto;
+  min-height: clamp(72px, 5.4vw, 96px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 2px 4px;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 4px 5px;
   background: var(--ledger-panel);
   border: 1px solid var(--border-iron);
   color: var(--text-parchment);
@@ -2063,10 +2065,20 @@ button.ctr-token.ally:disabled {
   cursor: default;
 }
 
+.csc-meta-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
 .csc-icon-slot {
   position: relative;
-  width: 40px;
-  height: 40px;
+  width: clamp(40px, 3.0vw, 54px);
+  height: clamp(40px, 3.0vw, 54px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2087,25 +2099,17 @@ button.ctr-token.ally:disabled {
 
 .csc-key,
 .csc-vp {
-  position: absolute;
-  top: 1px;
-  z-index: 2;
-  padding: 0 3px;
-  font-size: 7.5px;
+  font-size: clamp(8px, 0.62vw, 10.5px);
   font-weight: 700;
-  line-height: 1.25;
-  background: rgba(10, 12, 16, 0.85);
-  border-radius: 2px;
+  line-height: 1.1;
   pointer-events: none;
 }
 
 .csc-key {
-  left: 1px;
   color: var(--text-muted);
 }
 
 .csc-vp {
-  right: 1px;
   color: var(--accent-amber);
 }
 
@@ -2124,7 +2128,7 @@ button.ctr-token.ally:disabled {
 
 .csc-name {
   width: 100%;
-  font-size: 9px;
+  font-size: clamp(9px, 0.72vw, 12px);
   font-weight: 700;
   line-height: 1.1;
   text-align: center;
@@ -2177,10 +2181,10 @@ button.ctr-token.ally:disabled {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 4px;
-  padding-left: 10px;
+  gap: clamp(4px, 0.4vw, 6px);
+  padding-left: clamp(10px, 0.8vw, 14px);
   border-left: 1px solid var(--border-iron);
-  min-width: 174px;
+  min-width: clamp(174px, 12.5vw, 232px);
 }
 
 .cbb-qm-top {
@@ -2648,7 +2652,7 @@ button.ctr-token.ally:disabled {
 .camp-modal,
 .village-modal {
   position: relative;
-  width: min(760px, calc(100vw - 24px));
+  width: min(clamp(760px, 54vw, 960px), calc(100vw - 24px));
   max-height: calc(100vh - 28px);
   overflow-y: auto;
   display: flex;
