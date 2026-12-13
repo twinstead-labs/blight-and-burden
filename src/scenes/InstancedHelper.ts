@@ -89,6 +89,58 @@ export function prepareMatteMaterials(
   });
 }
 
+export type WeatheringPreset = 'mob_warzombie' | 'guard_castle';
+
+const WARZOMBIE_GRIME = new THREE.Color(0x6b6058);
+const GUARD_SLATE = new THREE.Color(0x52575e);
+
+/**
+ * Applies dark-fantasy albedo grime & matte roughness weathering strictly once per material
+ * via `userData.weatheredApplied` so clones & repeated combat spawns never darken cumulatively.
+ */
+export function applyIdempotentWeathering(root: THREE.Object3D, preset: WeatheringPreset): number {
+  let modifiedCount = 0;
+
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if ((!mesh.isMesh && !(obj as THREE.SkinnedMesh).isSkinnedMesh) || !mesh.material) return;
+
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    let anyChanged = false;
+    const nextList = list.map((orig) => {
+      if (!orig) return orig;
+      if (orig.userData?.weatheredApplied === true) {
+        return orig;
+      }
+      const m = orig.clone() as THREE.MeshStandardMaterial;
+      m.userData = { ...(m.userData ?? {}), weatheredApplied: true };
+      if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as { color?: THREE.Color }).color) {
+        if (preset === 'mob_warzombie') {
+          m.color.multiplyScalar(0.68);
+          m.color.lerp(WARZOMBIE_GRIME, 0.18);
+          if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.78);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.15);
+        } else {
+          m.color.multiplyScalar(0.72);
+          m.color.lerp(GUARD_SLATE, 0.28);
+          if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.72);
+          if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.25);
+        }
+        m.needsUpdate = true;
+      }
+      anyChanged = true;
+      modifiedCount++;
+      return m;
+    });
+
+    if (anyChanged) {
+      mesh.material = Array.isArray(mesh.material) ? nextList : nextList[0];
+    }
+  });
+
+  return modifiedCount;
+}
+
 function computeSkinnedMergeTransform(ref: THREE.SkinnedMesh, cand: THREE.SkinnedMesh): THREE.Matrix4 | null {
   if (!ref.skeleton || !cand.skeleton) return null;
   if (ref.skeleton.bones.length !== cand.skeleton.bones.length) return null;

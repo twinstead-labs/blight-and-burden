@@ -83,14 +83,14 @@ describe('Gate 4.3A — 15x11 Biome-Aware Arena, Audio Restoration & Zero-404 Ar
     expect(minRowGap).toBeLessThanOrEqual(5);
   });
 
-  it('registers 9 enemy portrait slots & 18 skill icon slots with null default URLs (zero 404s)', () => {
+  it('registers 9 enemy portrait slots & 18 skill icon slots with active URLs in Gate 5.1A', () => {
     expect(Object.keys(ENEMY_PORTRAIT_SLOTS)).toHaveLength(9);
     for (const [k, slot] of Object.entries(ENEMY_PORTRAIT_SLOTS)) {
       expect(slot.expectedStem).toBe(k);
-      expect(slot.activeUrl).toBeNull();
+      expect(slot.activeUrl).toBe(`./assets/portraits/enemies/${k}.png`);
     }
     for (const mk of Object.keys(MONSTER_KIND_TO_PORTRAIT_SLOT) as Array<keyof typeof MONSTER_KIND_TO_PORTRAIT_SLOT>) {
-      expect(getEnemyPortraitUrl(mk)).toBeNull();
+      expect(getEnemyPortraitUrl(mk)).toMatch(/^\.\/assets\/portraits\/enemies\/[a-z_]+\.png$/);
     }
 
     const allSkillIds = Object.values(SPECIALIST_COMBAT_KITS).flatMap((k) => k.skills.map((s) => s.id));
@@ -99,7 +99,7 @@ describe('Gate 4.3A — 15x11 Biome-Aware Arena, Audio Restoration & Zero-404 Ar
     for (const sid of allSkillIds) {
       expect(SKILL_ICON_SLOTS[sid]).toBeDefined();
       expect(SKILL_ICON_SLOTS[sid].expectedStem).toBe(sid);
-      expect(getSkillIconUrl(sid)).toBeNull();
+      expect(getSkillIconUrl(sid)).toBe(`./assets/icons/skills/${sid}.png`);
     }
   });
 

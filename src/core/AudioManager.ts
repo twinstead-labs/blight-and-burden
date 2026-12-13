@@ -22,13 +22,7 @@ export type AmbLoopKey =
   | 'amb_campfire';
 export type WolfShotKey = 'amb_z1_night_wolf1' | 'amb_z1_night_wolf2';
 
-const ALL_BGM_KEYS: readonly BgmKey[] = [
-  'bgm_village',
-  'bgm_explore_z1',
-  'bgm_mire_z2',
-  'bgm_ash_z3',
-  'bgm_battle',
-];
+const ALL_BGM_KEYS: readonly BgmKey[] = ['bgm_battle'];
 
 const ALL_AMB_LOOP_KEYS: readonly AmbLoopKey[] = [
   'amb_z1_day',

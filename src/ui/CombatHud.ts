@@ -223,7 +223,7 @@ export class CombatHud {
           const spent = isPastSlot || eu.actedThisRound;
           const enemyArt = getEnemyPortraitUrl(eu.monsterKind);
           const enemyAvatar = enemyArt
-            ? `<img class="ctr-portrait" src="${this.resolveAssetSrc(enemyArt)}" alt="${eu.name}" />`
+            ? `<img class="ctr-portrait" data-asset="${enemyArt}" src="${this.resolveAssetSrc(enemyArt)}" alt="${eu.name}" />`
             : `<span class="ctr-enemy-emblem">${enemyEmblemSvg(eu)}</span>`;
           const crown = eu.isBoss ? SVG_BOSS_CROWN : '';
           const spentMark = spent ? '<span class="ctr-spent-dot" title="Acted this round">✓</span>' : '';
@@ -289,7 +289,7 @@ export class CombatHud {
                 : '';
           const artUrl = getSkillIconUrl(sk.id);
           const iconInner = artUrl
-            ? `<img class="csc-art-img" src="${this.resolveAssetSrc(artUrl)}" alt="${sk.name}" />`
+            ? `<img class="csc-art-img" data-asset="${artUrl}" src="${this.resolveAssetSrc(artUrl)}" alt="${sk.name}" />`
             : skillSvg(sk.iconKey);
           const tipNote = upgHint ? `<div class="csc-tip-note">${upgHint}</div>` : '';
           return `
@@ -298,7 +298,7 @@ export class CombatHud {
                 <div class="csc-icon-slot">
                   <span class="csc-key">[${i + 1}]</span>
                   <span class="csc-vp">${sk.vpCost}VP</span>
-                  <div class="csc-icon">${iconInner}</div>
+                  <div class="csc-icon${artUrl ? ' has-art' : ''}">${iconInner}</div>
                 </div>
                 <div class="csc-name">${sk.name}</div>
               </button>

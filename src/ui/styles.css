@@ -1774,6 +1774,10 @@ button.ctr-token.ally:disabled {
   object-fit: cover;
 }
 
+.ctr-token.enemy .ctr-portrait {
+  border-color: #a84844;
+}
+
 .ctr-enemy-emblem {
   display: inline-flex;
   align-items: center;
@@ -2069,6 +2073,7 @@ button.ctr-token.ally:disabled {
   background: rgba(11, 14, 19, 0.92);
   border: 1px solid rgba(154, 125, 82, 0.35);
   border-radius: 3px;
+  overflow: hidden;
   flex-shrink: 0;
 }
 
@@ -2077,12 +2082,14 @@ button.ctr-token.ally:disabled {
   height: 100%;
   object-fit: cover;
   border-radius: 2px;
+  display: block;
 }
 
 .csc-key,
 .csc-vp {
   position: absolute;
   top: 1px;
+  z-index: 2;
   padding: 0 3px;
   font-size: 7.5px;
   font-weight: 700;
@@ -2108,6 +2115,11 @@ button.ctr-token.ally:disabled {
   justify-content: center;
   width: 22px;
   height: 22px;
+}
+
+.csc-icon.has-art {
+  width: 100%;
+  height: 100%;
 }
 
 .csc-name {

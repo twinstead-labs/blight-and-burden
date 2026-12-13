@@ -268,7 +268,7 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     });
 
     audio.unlockFromUserGesture();
-    expect(createMediaCalls).toBe(5);
+    expect(createMediaCalls).toBe(1);
 
     state.partyX = 400;
     state.partyZ = 1014;
@@ -284,7 +284,7 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(audio.getActiveBgmKey()).toBe('bgm_battle');
     audio.playBattleMusic(false);
     expect(audio.getActiveBgmKey()).toBeNull();
-    expect(createMediaCalls).toBe(5);
+    expect(createMediaCalls).toBe(1);
     audio.destroy();
   });
 

@@ -13,6 +13,7 @@ import {
 import { EventBus } from '../core/EventBus.ts';
 import { bindMixamoClips, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
 import { SPECIALIST_COMBAT_KITS } from '../data/combatData.ts';
+import { applyIdempotentWeathering } from './InstancedHelper.ts';
 
 export interface CombatAssetPool {
   mixamoClips: THREE.AnimationClip[];
@@ -833,6 +834,9 @@ export class CombatScene {
           }
         }
       });
+      if (u.rigId === 'mob_warzombie') {
+        applyIdempotentWeathering(root, 'mob_warzombie');
+      }
 
       const wx = tileToWorldX(u.col);
       const wz = tileToWorldZ(u.row);

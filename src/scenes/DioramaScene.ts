@@ -41,7 +41,7 @@ import type { SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
-import { createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
+import { applyIdempotentWeathering, createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
 import { StylizedWindGrass } from './StylizedWindGrass.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import { createBeerLambertWater, type RiverWaterObject } from './WaterShader.ts';
@@ -361,6 +361,7 @@ export class DioramaScene {
   private waystationFlames: Array<{ mesh: THREE.Mesh; x: number; z: number }> = [];
   private poiMarkers: Array<{ poi: PoiDef; beacon: THREE.Object3D }> = [];
   private torchFlames: THREE.Mesh[] = [];
+  private gateGuards: THREE.Object3D[] = [];
   private facilityAnchors: FacilityAnchor[] = [];
   private villageSlots?: Record<VillageFacilityId, VillageSlotHandle>;
   private facilityLightAnchors: LightAnchor[] = [];
@@ -1287,6 +1288,9 @@ export class DioramaScene {
     ]) {
       optimizeSkinnedTemplate(animGltf.scene);
     }
+
+    applyIdempotentWeathering(warzombieGltf.scene, 'mob_warzombie');
+    applyIdempotentWeathering(guardGltf.scene, 'guard_castle');
 
     const mixamoClips = mixamoClipsGltf.animations;
     const npcClips = quaterniusAnimsGltf.animations;
@@ -2306,6 +2310,7 @@ export class DioramaScene {
     const gSerra = spawnMixamoUnit(guardGltf.scene, 394.8, 982.5, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
     const gCorvus = spawnMixamoUnit(guardGltf.scene, 405.2, 982.5, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
     this.townUnitRoots.add(gSerra.root).add(gCorvus.root);
+    this.gateGuards.push(gSerra.root, gCorvus.root);
 
     // 8 Quaternius Animated Townsfolk across Ashenford plazas (4 rigs x 2 tint palettes)
     const villagerBases = [femalePeasantGltf.scene, femaleRangerGltf.scene, malePeasantGltf.scene, maleRangerGltf.scene];
@@ -3140,6 +3145,14 @@ export class DioramaScene {
         if (Math.hypot(hit.x - p.x, hit.z - p.z) <= 7.5) {
           poiName = p.looted ? `${p.name} (Scavenged)` : p.name;
           break;
+        }
+      }
+      if (!poiName) {
+        for (const g of this.gateGuards) {
+          if (Math.hypot(hit.x - g.position.x, hit.z - g.position.z) <= 2.6) {
+            poiName = "Garrison Watchman (Capt. Serra's Holdouts)";
+            break;
+          }
         }
       }
       if (!poiName) {

@@ -1,3 +1,4 @@
+import { ENEMY_PORTRAIT_SLOTS, SKILL_ICON_SLOTS } from '../data/combatArtSlots.ts';
 import { ITEM_CATALOG } from '../data/items.ts';
 import { SPECIALISTS } from '../data/specialists.ts';
 
@@ -53,6 +54,12 @@ export function preloadAllUiAssets(containerEl?: ParentNode): void {
   }
   for (const sp of Object.values(SPECIALISTS)) {
     paths.add(sp.portraitPath);
+  }
+  for (const ep of Object.values(ENEMY_PORTRAIT_SLOTS)) {
+    if (ep.activeUrl) paths.add(ep.activeUrl);
+  }
+  for (const sk of Object.values(SKILL_ICON_SLOTS)) {
+    if (sk.activeUrl) paths.add(sk.activeUrl);
   }
 
   for (const relPath of paths) {
