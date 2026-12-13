@@ -609,28 +609,31 @@ export function buildAshenfordFortress(
     refs.push({ kind: 'floor', idx: ruinFloorMats.length, baseMatrix: wMat.clone() });
     ruinFloorMats.push(wMat.clone());
 
-    for (const [bx, bz, ry, sc] of [
-      [-1.4, -1.1, 0.4, 1.5],
-      [1.3, 0.9, -0.7, 1.4],
-      [-0.8, 1.4, 1.1, 1.3],
-      [1.5, -1.2, 0.2, 1.2],
-    ]) {
-      wChild.position.set(bx, 0.08, bz);
-      wChild.rotation.set(0.08, ry, -0.05);
-      wChild.scale.setScalar(sc);
+    for (const [bx, by, bz, rx, ry, rz, sx, sy, sz] of [
+      [-1.55, 0.14, -1.25, 0.12, 0.45, -0.09, 1.65, 1.35, 1.4],
+      [1.45, 0.16, 0.95, -0.14, -0.78, 0.08, 1.55, 1.25, 1.35],
+      [-0.95, 0.08, 1.45, 0.08, 1.22, -0.11, 1.3, 0.95, 1.2],
+      [1.6, 0.20, -1.35, -0.10, 0.25, 0.14, 1.35, 1.45, 1.15],
+      [-0.1, 0.04, -1.55, 0.05, 0.95, 0.04, 1.15, 0.72, 1.1],
+      [0.35, 0.06, 1.65, -0.06, -1.15, -0.05, 1.1, 0.68, 1.0],
+    ] as const) {
+      wChild.position.set(bx, by, bz);
+      wChild.rotation.set(rx, ry, rz);
+      wChild.scale.set(sx, sy, sz);
       wChild.updateMatrix();
       wMat.multiplyMatrices(wParent.matrix, wChild.matrix);
       refs.push({ kind: 'brick2', idx: ruinBrick2Mats.length, baseMatrix: wMat.clone() });
       ruinBrick2Mats.push(wMat.clone());
     }
 
-    for (const [lx, ly, lz, rx, ry, rz] of [
-      [-0.5, 0.42, 0.0, 0.14, 0.55, 0.28],
-      [0.8, 0.38, -0.3, -0.18, -0.65, -0.22],
-    ]) {
+    for (const [lx, ly, lz, rx, ry, rz, sx] of [
+      [-0.55, 0.46, 0.15, 0.18, 0.55, 0.34, 1.45],
+      [0.85, 0.40, -0.35, -0.22, -0.68, -0.26, 1.38],
+      [0.05, 0.28, -0.95, 0.08, 1.32, 0.12, 1.25],
+    ] as const) {
       wChild.position.set(lx, ly, lz);
       wChild.rotation.set(rx, ry, rz);
-      wChild.scale.set(1.25, 1.0, 1.0);
+      wChild.scale.set(sx, 1.0, 1.0);
       wChild.updateMatrix();
       wMat.multiplyMatrices(wParent.matrix, wChild.matrix);
       refs.push({ kind: 'log', idx: ruinLogMats.length, baseMatrix: wMat.clone() });
@@ -684,9 +687,9 @@ export function buildAshenfordFortress(
   }
 
   const ruinInstPools: Record<RuinKind, THREE.InstancedMesh[]> = {
-    floor: createInstancedAsset(assets.floorBrick, ruinFloorMats, fogUniforms, { tintHex: 0x6b635a, tintStrength: 0.35, castShadow: false, receiveShadow: true, frustumCulled: true }),
-    brick2: createInstancedAsset(assets.propBrick2, ruinBrick2Mats, fogUniforms, { tintHex: 0x625a52, tintStrength: 0.3, castShadow: false, receiveShadow: true, frustumCulled: true }),
-    log: createInstancedAsset(assets.roofLog, ruinLogMats, fogUniforms, { tintHex: 0x4c3726, tintStrength: 0.35, castShadow: false, receiveShadow: true, frustumCulled: true }),
+    floor: createInstancedAsset(assets.floorBrick, ruinFloorMats, fogUniforms, { tintHex: 0x574e44, tintStrength: 0.48, castShadow: false, receiveShadow: true, frustumCulled: true }),
+    brick2: createInstancedAsset(assets.propBrick2, ruinBrick2Mats, fogUniforms, { tintHex: 0x4b433b, tintStrength: 0.56, castShadow: false, receiveShadow: true, frustumCulled: true }),
+    log: createInstancedAsset(assets.roofLog, ruinLogMats, fogUniforms, { tintHex: 0x3b2a1c, tintStrength: 0.52, castShadow: false, receiveShadow: true, frustumCulled: true }),
   };
   for (const list of Object.values(ruinInstPools)) {
     for (const inst of list) group.add(inst);

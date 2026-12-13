@@ -105,8 +105,8 @@ export class StylizedWindGrass extends THREE.Group {
     this.hasAtlasTex = Boolean(opts.grassAtlasTex);
 
     const specs = [
-      { width: 0.90, height: 0.76, perCell: 26 },
-      { width: 1.12, height: 1.04, perCell: 8 },
+      { width: 1.08, height: 0.90, perCell: 18 },
+      { width: 1.36, height: 1.14, perCell: 6 },
     ];
 
     const cellU = this.hasAtlasTex ? 1 / 3 : 1.0;
@@ -173,7 +173,8 @@ export class StylizedWindGrass extends THREE.Group {
           .replace(
             '#include <color_fragment>',
             `#include <color_fragment>
-            diffuseColor.rgb *= mix(1.38, 1.98, vGrassHeightFrac);`
+            vec3 baseGroundTint = diffuseColor.rgb * 0.50 + vec3(0.16, 0.22, 0.11);
+            diffuseColor.rgb = mix(baseGroundTint, diffuseColor.rgb * 1.18, smoothstep(0.0, 0.68, vGrassHeightFrac));`
           )
           .replace(
             '#include <emissivemap_fragment>',

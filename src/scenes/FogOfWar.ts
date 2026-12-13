@@ -198,7 +198,7 @@ export class FogOfWarController {
 
 export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms: FogUniforms): T {
   const prevCacheKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v6` : 'fow_v6');
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v7` : 'fow_v7');
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -242,19 +242,19 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
         float fowW = texture2D(uFogTex, clamp(fowUv - vec2(texStep.x, 0.0), 0.0, 1.0)).r;
         float fowExplored = fowC * 0.36 + (fowN + fowS + fowE + fowW) * 0.16;
         float mistN = (sin(vFogWorldPos.x * 0.13 + sin(vFogWorldPos.z * 0.09) * 1.4) * cos(vFogWorldPos.z * 0.11 - cos(vFogWorldPos.x * 0.08) * 1.2)) * 0.085;
-        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.18, distance(vFogWorldPos.xz, uPartyPos) + mistN * 7.0);
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.46, uVisionRadius * 1.34, distance(vFogWorldPos.xz, uPartyPos) + mistN * 9.0);
 
-        // Tier 1 Unexplored: constant dark charcoal #0e1218 (96% opaque) across ALL times of day
-        vec3 fowCharcoal = vec3(0.055, 0.071, 0.094);
-        vec3 fowShroud = mix(gl_FragColor.rgb * 0.04, fowCharcoal, 0.96);
+        // Tier 1 Unexplored: soft atmospheric slate-mist tinted subtly by day fog (eliminates harsh flashlight ring)
+        vec3 fowSlate = mix(vec3(0.038, 0.048, 0.064), uFogColor * 0.34, 0.45 * dayT);
+        vec3 fowShroud = mix(gl_FragColor.rgb * 0.08, fowSlate, 0.90);
 
-        // Tier 2 Explored Shroud of War: readable 30-35% dimming & subtle desaturation
+        // Tier 2 Explored Shroud of War: readable gentle dimming & soft desaturation
         float fowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.35);
-        vec3 fowMemory = fowDesat * mix(0.58, 0.67, dayT);
+        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.26);
+        vec3 fowMemory = fowDesat * mix(0.66, 0.76, dayT);
         vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
 
-        gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.06, 0.94, clamp(fowExplored + mistN, 0.0, 1.0)));
+        gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.02, 0.94, clamp(fowExplored + mistN, 0.0, 1.0)));
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vFogWorldPos.xz, vFogWorldPos.xz - worldSize)));
         float edgeFade = smoothstep(0.0, 65.0, outDist);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, edgeFade);`

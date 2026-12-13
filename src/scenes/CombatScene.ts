@@ -14,6 +14,7 @@ import { EventBus } from '../core/EventBus.ts';
 import { bindMixamoClips, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
 import { SPECIALIST_COMBAT_KITS } from '../data/combatData.ts';
 import { applyIdempotentWeathering } from './InstancedHelper.ts';
+import { createCombatRiverWater, type CombatWaterObject } from './WaterShader.ts';
 
 export interface CombatAssetPool {
   mixamoClips: THREE.AnimationClip[];
@@ -200,6 +201,7 @@ export class CombatScene {
   private localGeometries: THREE.BufferGeometry[] = [];
   private localMaterials: THREE.Material[] = [];
   private localTextures: THREE.Texture[] = [];
+  private combatWaterObj: CombatWaterObject | null = null;
   private unsubs: Array<() => void> = [];
   private destroyed = false;
   private resultDispatched = false;
@@ -356,7 +358,11 @@ export class CombatScene {
           if (cloned.alphaTest <= 0) cloned.alphaTest = 0.42;
         }
         if (tintHex !== undefined && !mName.includes('bark')) {
-          cloned.color.lerp(new THREE.Color(tintHex), tintStrength);
+          if (this.engine.arenaType === 'ash_crater' || this.engine.zone === 3) {
+            cloned.color.multiplyScalar(0.34).lerp(new THREE.Color(tintHex), tintStrength);
+          } else {
+            cloned.color.lerp(new THREE.Color(tintHex), tintStrength);
+          }
         }
         cloned.roughness = 0.92;
         cloned.metalness = 0.04;
@@ -507,22 +513,25 @@ export class CombatScene {
     this.localGeometries.push(terrainGeo);
     this.localMaterials.push(floorMat);
 
-    // Riverbank water strip outside East perimeter when nearRiver (never overlapping South camera)
+    // ACES/sRGB-synced animated riverbank water strip outside East perimeter when nearRiver
     if (bio.nearRiver) {
-      const riverGeo = new THREE.PlaneGeometry(24, dM + 36);
-      riverGeo.rotateX(-Math.PI / 2);
-      const riverMat = new THREE.MeshStandardMaterial({
-        color: 0x16383e,
-        roughness: 0.14,
-        metalness: 0.55,
-        transparent: true,
-        opacity: 0.88,
-      });
-      const riverMesh = new THREE.Mesh(riverGeo, riverMat);
-      riverMesh.position.set(this.arenaCenterX + wM * 0.5 + 15.5, -0.48, this.arenaCenterZ - 4);
-      this.scene.add(riverMesh);
-      this.localGeometries.push(riverGeo);
-      this.localMaterials.push(riverMat);
+      const tod = this.engine.biomeContext.timeOfDay;
+      const isNightRiver = this.engine.isNight || tod === 'night';
+      const fogColorHex =
+        arenaType === 'canyon_pass'
+          ? 0x242b31
+          : arenaType === 'road_ambush'
+            ? 0x28312b
+            : arenaType === 'forest_clearing'
+              ? 0x222e27
+              : arenaType === 'mire_hollow'
+                ? 0x1d2928
+                : 0x2c2225;
+      const fogDens = arenaType === 'mire_hollow' || arenaType === 'ash_crater' ? 0.0155 : 0.0125;
+      const cw = createCombatRiverWater(26, dM + 38, fogColorHex, fogDens, isNightRiver);
+      cw.mesh.position.set(this.arenaCenterX + wM * 0.5 + 15.5, -0.44, this.arenaCenterZ - 4);
+      this.scene.add(cw.mesh);
+      this.combatWaterObj = cw;
     }
 
     // Build instanced perimeter diorama props outside the playable 15x11 interior (zero chessboard lines!)
@@ -605,8 +614,8 @@ export class CombatScene {
       this.addInstancedBackdrop(
         bd.rock3,
         rockMats,
-        arenaType === 'ash_crater' ? 0x342f33 : arenaType === 'canyon_pass' ? 0x4b4846 : undefined,
-        arenaType === 'ash_crater' ? 0.58 : 0.3
+        arenaType === 'ash_crater' ? 0x2c2726 : arenaType === 'canyon_pass' ? 0x4b4846 : undefined,
+        arenaType === 'ash_crater' ? 0.78 : 0.3
       );
       this.addInstancedBackdrop(bd.bush, bushMats);
       this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
@@ -666,8 +675,9 @@ export class CombatScene {
                 const cloned = mat.clone() as THREE.MeshStandardMaterial;
                 cloned.roughness = 0.92;
                 cloned.metalness = 0.04;
-                if (obs === 'rock' && (this.engine.zone === 3 || arenaType === 'ash_crater')) {
-                  cloned.color.setHex(0x3e393d);
+                if (!useRuin && isAshOrScorched) {
+                  cloned.color.multiplyScalar(0.32).lerp(new THREE.Color(0x2e2927), 0.72);
+                  cloned.roughness = 0.94;
                 }
                 m.material = cloned;
                 this.localMaterials.push(cloned);
@@ -1765,6 +1775,9 @@ export class CombatScene {
   public animateFrame(rawDeltaMs: number): void {
     if (this.destroyed) return;
     const dt = Math.min(rawDeltaMs, 50) / 1000;
+    if (this.combatWaterObj) {
+      this.combatWaterObj.material.uniforms.uTime.value += dt;
+    }
 
     if (this.hitStopMs > 0) {
       this.hitStopMs = Math.max(0, this.hitStopMs - rawDeltaMs);
@@ -2135,6 +2148,8 @@ export class CombatScene {
     for (const g of this.localGeometries) g.dispose();
     for (const m of this.localMaterials) m.dispose();
     for (const t of this.localTextures) t.dispose();
+    this.combatWaterObj?.dispose();
+    this.combatWaterObj = null;
     this.localGeometries = [];
     this.localMaterials = [];
     this.localTextures = [];

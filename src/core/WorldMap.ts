@@ -26,6 +26,9 @@ export const NAV_COLS = WORLD_WIDTH / NAV_CELL_SIZE; // 200
 export const NAV_ROWS = WORLD_DEPTH / NAV_CELL_SIZE; // 280
 
 export const WATER_LEVEL = -0.35;
+export const SWAMP_WATER_LEVEL = 0.34;
+export const OUTPOST_POS = { x: 450, z: 555 } as const;
+export const SWAMP_BASIN_CENTER = { x: 447.5, z: 554.0 } as const;
 
 export const CAPITAL_SIGNPOST_POS = { x: 215, z: 936 } as const;
 export const CAPITAL_BARRICADE_POS = { x: 148, z: 928 } as const;
@@ -622,6 +625,8 @@ export class WorldMap {
       return 0;
     }
 
+    // Stop cobblestone cleanly at North Gate threshold (z = 980) onto natural forked dirt road
+    const gateThresholdFade = smoothstep(978.5, 981.0, z);
     const warp = this.noiseC(x * 0.11, z * 0.11) * 1.45;
     const plazaD = Math.hypot(x - WELL_POS.x, (z - WELL_POS.z) * 1.08) + warp;
     let cob = 1 - smoothstep(6.0, 9.8, plazaD);
@@ -633,34 +638,64 @@ export class WorldMap {
       cob = Math.max(cob, 1 - smoothstep(2.2, 3.6, dGate));
     }
 
-    // Winding West Apothecary lane
-    if (x >= 362 && x <= 402 && z >= 1004 && z <= 1030) {
+    // Winding West & East minor cobble feeders
+    if (x >= 380 && x <= 402 && z >= 1004 && z <= 1028) {
       const cz = 1014 + Math.sin((400 - x) * 0.09) * 4.2;
       const dW = Math.abs(z - cz) + warp * 0.32;
-      cob = Math.max(cob, (1 - smoothstep(1.9, 3.3, dW)) * 0.92);
+      cob = Math.max(cob, (1 - smoothstep(1.6, 2.8, dW)) * 0.85);
     }
-
-    // Winding East Stables/Smithy lane
-    if (x >= 398 && x <= 442 && z >= 999 && z <= 1028) {
+    if (x >= 398 && x <= 422 && z >= 1002 && z <= 1026) {
       const cz = 1014 - Math.sin((x - 400) * 0.085) * 3.1;
       const dE = Math.abs(z - cz) + warp * 0.32;
-      cob = Math.max(cob, (1 - smoothstep(1.9, 3.3, dE)) * 0.92);
+      cob = Math.max(cob, (1 - smoothstep(1.6, 2.8, dE)) * 0.85);
     }
 
-    // Winding South Garrison lane
-    if (z >= 1012 && z <= 1040 && x >= 384 && x <= 416) {
+    return clamp(cob * gateThresholdFade, 0, 1);
+  }
+
+  /**
+   * Worn packed-dirt lanes inside Ashenford connecting plaza & main road to houses, Blacksmith, Apothecary, and Stables.
+   */
+  public getCourtyardDirtWeight(x: number, z: number): number {
+    if (
+      x < ASHENFORD_BOUNDS.minX + 1.5 ||
+      x > ASHENFORD_BOUNDS.maxX - 1.5 ||
+      z < ASHENFORD_BOUNDS.minZ + 1.0 ||
+      z > ASHENFORD_BOUNDS.maxZ - 1.5
+    ) {
+      return 0;
+    }
+
+    const warp = this.noiseC(x * 0.13, z * 0.13) * 0.85;
+    let dirt = 0;
+
+    if (x >= 360 && x <= 402 && z >= 1004 && z <= 1032) {
+      const cz = 1014 + Math.sin((400 - x) * 0.09) * 4.2;
+      const dW = Math.abs(z - cz) + warp * 0.35;
+      dirt = Math.max(dirt, (1 - smoothstep(1.7, 3.2, dW)) * 0.92);
+    }
+    if (x >= 398 && x <= 444 && z >= 998 && z <= 1030) {
+      const cz = 1014 - Math.sin((x - 400) * 0.085) * 3.1;
+      const dE = Math.abs(z - cz) + warp * 0.35;
+      dirt = Math.max(dirt, (1 - smoothstep(1.7, 3.2, dE)) * 0.92);
+    }
+    if (z >= 1012 && z <= 1042 && x >= 384 && x <= 416) {
       const cx = 400 - Math.sin((z - 1014) * 0.12) * 2.7;
-      const dS = Math.abs(x - cx) + warp * 0.32;
-      cob = Math.max(cob, (1 - smoothstep(1.8, 3.1, dS)) * 0.85);
+      const dS = Math.abs(x - cx) + warp * 0.35;
+      dirt = Math.max(dirt, (1 - smoothstep(1.6, 3.0, dS)) * 0.88);
     }
 
-    // 2.5m footpaths directly to house doors and facilities
     for (const [x0, z0, x1, z1] of ASHENFORD_FOOTPATHS) {
-      const dPath = Math.sqrt(distToSegmentSq(x, z, x0, z0, x1, z1));
-      cob = Math.max(cob, (1 - smoothstep(0.9, 1.55, dPath)) * 0.84);
+      const dPath = Math.sqrt(distToSegmentSq(x, z, x0, z0, x1, z1)) + warp * 0.2;
+      dirt = Math.max(dirt, (1 - smoothstep(0.95, 1.85, dPath)) * 0.88);
     }
 
-    return clamp(cob, 0, 1);
+    for (const f of ASHENFORD_FACILITIES) {
+      const df = Math.hypot(x - f.cx, z - f.cz) + warp * 0.25;
+      dirt = Math.max(dirt, (1 - smoothstep(2.4, 5.2, df)) * 0.85);
+    }
+
+    return clamp(dirt, 0, 1);
   }
 
   public getBiomeWeights(x: number, z: number): BiomeWeights {
@@ -684,7 +719,7 @@ export class WorldMap {
       insideFort ? 1 : 0,
       1 - smoothstep(9, 18, Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z)),
       1 - smoothstep(9, 18, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
-      1 - smoothstep(12, 24, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
+      1 - smoothstep(22, 44, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
       ...this.pois.map((p) => 1 - smoothstep(7, 15, Math.hypot(x - p.x, z - p.z)))
     );
 
@@ -765,7 +800,7 @@ export class WorldMap {
       1 - smoothstep(8, 16, Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z)),
       1 - smoothstep(7, 13, Math.hypot(x - CHOKEPOINT_1_POS.x, z - CHOKEPOINT_1_POS.z)),
       1 - smoothstep(7, 13, Math.hypot(x - CHOKEPOINT_2_POS.x, z - CHOKEPOINT_2_POS.z)),
-      1 - smoothstep(16, 28, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
+      1 - smoothstep(28, 48, Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z)),
       ...this.pois.map((p) => (1 - smoothstep(7, 14, Math.hypot(x - p.x, z - p.z))) * 0.9)
     );
     hill = hill * (1 - clearingMask * 0.72) + 0.52 * (clearingMask * 0.72);
@@ -794,20 +829,32 @@ export class WorldMap {
       }
     }
 
-    // Sculpted Boss Crater (535, 105): -3.5m sunken walkable basin ringed by +3.0m jagged rim with SW road breach
+    // 2x Enlarged Volcanic Boss Crater (535, 105): -4.2m sunken walkable basin ringed by +4.4m jagged basalt rim with SW road breach
     const bcDx = x - BOSS_CRATER_POS.x;
     const bcDz = z - BOSS_CRATER_POS.z;
     const bcD = Math.hypot(bcDx, bcDz);
-    if (bcD < 28.0) {
+    if (bcD < 52.0) {
       const ang = Math.atan2(bcDz, bcDx);
       const swRoadAng = Math.atan2(148 - BOSS_CRATER_POS.z, 395 - BOSS_CRATER_POS.x);
       let dAng = Math.abs(ang - swRoadAng);
       if (dAng > Math.PI) dAng = Math.PI * 2 - dAng;
-      const breachMask = 1 - smoothstep(0.18, 0.52, dAng);
-      const bowl = -3.5 * (1 - smoothstep(7.5, 15.5, bcD));
-      const jag = 0.72 + 0.28 * Math.sin(ang * 7.0 + this.noiseC(x * 0.14, z * 0.14) * 3.0);
-      const rim = (1 - smoothstep(0, 7.2, Math.abs(bcD - 18.8))) * 3.0 * jag * (1 - breachMask * 0.92);
+      const breachMask = 1 - smoothstep(0.20, 0.56, dAng);
+      const bowl = -4.2 * (1 - smoothstep(14.0, 29.0, bcD));
+      const jag = 0.72 + 0.28 * Math.sin(ang * 7.0 + this.noiseC(x * 0.12, z * 0.12) * 3.0);
+      const rim = (1 - smoothstep(0, 12.5, Math.abs(bcD - 34.5))) * 4.4 * jag * (1 - breachMask * 0.94);
       hill += bowl + rim;
+    }
+
+    // Sunken Alchemy Outpost shallow swamp basin (y ~ 0.05m under foundation, Tamsin camp (444, 546.5) & East road (458+, 555) stay dry >= 0.52m)
+    const swDx = x - SWAMP_BASIN_CENTER.x;
+    const swDz = z - SWAMP_BASIN_CENTER.z;
+    const swD = Math.hypot(swDx, swDz);
+    if (swD < 15.0) {
+      const basinMask = 1 - smoothstep(5.5, 14.5, swD);
+      const tamsinDryPad = 1 - smoothstep(3.8, 7.6, Math.hypot(x - 444.0, z - 546.5));
+      const eastRoadPad = smoothstep(453.2, 458.5, x) * (1 - smoothstep(4.5, 8.5, Math.abs(z - 554.5)));
+      const effectiveSink = basinMask * Math.max(0, 1 - Math.max(tamsinDryPad, eastRoadPad));
+      hill = hill * (1 - effectiveSink * 0.92) + 0.04 * (effectiveSink * 0.92);
     }
 
     // Ruined Watchtower sits proudly on a raised bluff overlook (y ~ 1.65m)
@@ -850,7 +897,7 @@ export class WorldMap {
       z <= ASHENFORD_BOUNDS.maxZ + 2.5;
     if (inTownBox) return false;
     if (Math.hypot(x - CAPITAL_BARRICADE_POS.x, z - CAPITAL_BARRICADE_POS.z) <= 9.0) return false;
-    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) <= 27.0) return false;
+    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) <= 48.0) return false;
     return this.isChokepointRidgeAt(x, z) || this.getSlopeDeg(x, z) > 24 || this.getHeight(x, z) > 7.5;
   }
 
@@ -901,16 +948,18 @@ export class WorldMap {
     const clumpN = this.noiseC(x * 0.045, z * 0.045) * 0.5 + 0.5;
     const roadShoulder = this.getRoadShoulderBlend(x, z);
     const roadCenter = this.getRoadBlend(x, z);
-    const vergeBoost = roadShoulder > 0.22 && roadCenter <= 0.30 ? 0.55 : 0;
+    const vergeBoost = roadShoulder > 0.22 && roadCenter <= 0.30 ? 0.58 : 0;
+    const riverBankDist = this.riverInfoAt(x, z).bankDist;
+    const bankBoost = riverBankDist > 0.4 && riverBankDist < 7.5 ? (1 - smoothstep(3.5, 7.5, riverBankDist)) * 0.54 : 0;
 
     const gx = clamp(Math.floor(x / 8), 0, 99);
     const gz = clamp(Math.floor(z / 8), 0, 139);
-    const propBoost = (this.grassBoostGrid[gz * 100 + gx] / 255) * 0.65;
-    const boost = Math.min(1, vergeBoost + propBoost);
+    const propBoost = (this.grassBoostGrid[gz * 100 + gx] / 255) * 0.68;
+    const boost = Math.min(1, vergeBoost + bankBoost + propBoost);
 
     return {
-      density: clamp(0.22 + clumpN * 0.52 + boost * 0.58, 0.15, 1.0),
-      scaleMult: 0.72 + clumpN * 0.24 + boost * 0.38,
+      density: clamp(0.14 + clumpN * 0.44 + boost * 0.68, 0.08, 1.0),
+      scaleMult: 0.78 + clumpN * 0.26 + boost * 0.36,
     };
   }
 
@@ -1166,13 +1215,14 @@ export class WorldMap {
       return true;
     }
     if (this.riverInfoAt(x, z).bankDist < 4.5 || this.bridgeAt(x, z)) return true;
+    if (Math.hypot(x - BROKEN_BRIDGE_POS.x, z - BROKEN_BRIDGE_POS.z) < 18) return true;
     if (Math.abs(z - this.ridge1CenterZ(x)) < 14.0 || Math.abs(z - this.ridge2CenterZ(x)) < 14.0) return true;
     if (Math.hypot(x - START_POS.x, z - START_POS.z) < 12) return true;
     if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) < 14) return true;
     if (Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) < 14) return true;
     if (Math.hypot(x - CHOKEPOINT_1_POS.x, z - CHOKEPOINT_1_POS.z) < 14) return true;
     if (Math.hypot(x - CHOKEPOINT_2_POS.x, z - CHOKEPOINT_2_POS.z) < 14) return true;
-    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) < 22) return true;
+    if (Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z) < 38) return true;
     if (Math.hypot(x - CAPITAL_SIGNPOST_POS.x, z - CAPITAL_SIGNPOST_POS.z) < 9) return true;
     if (Math.hypot(x - CAPITAL_BARRICADE_POS.x, z - CAPITAL_BARRICADE_POS.z) < 11) return true;
     for (const p of this.pois) {
