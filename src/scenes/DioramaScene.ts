@@ -246,6 +246,8 @@ export class DioramaScene {
   private craterEmberPoints: THREE.Points | null = null;
   private craterEmberOffsets = new Float32Array(26 * 3);
   private craterGroupRef: THREE.Group | null = null;
+  private craterFissureMat: THREE.MeshBasicMaterial | null = null;
+  private blightFissureTex: THREE.Texture | null = null;
   private signpostAnchors: Array<{ x: number; z: number; label: string }> = [];
 
   // 2-Layer World-Snapped Wind Grass
@@ -302,7 +304,7 @@ export class DioramaScene {
   private readonly _decalYawQuat = new THREE.Quaternion();
 
   // Floating Spore / Ember Drift Particles (1 draw call)
-  private mistTex!: THREE.CanvasTexture;
+  private mistTex!: THREE.Texture;
   private particlesPoints!: THREE.Points;
   private particlesMat!: THREE.PointsMaterial;
   private particleOffsets = new Float32Array(PARTICLE_COUNT * 3);
@@ -333,7 +335,15 @@ export class DioramaScene {
     pursuing: boolean;
   }> = [];
   private wildlife: WildlifeRuntime[] = [];
-  private combatGroundTextures?: { z1: THREE.Texture; z2: THREE.Texture; z3: THREE.Texture; road: THREE.Texture };
+  private combatGroundTextures?: {
+    z1: THREE.Texture;
+    z2: THREE.Texture;
+    z3: THREE.Texture;
+    road: THREE.Texture;
+    z1Nor?: THREE.Texture;
+    roadNor?: THREE.Texture;
+    cliffNor?: THREE.Texture;
+  };
   private combatAssetPool: CombatAssetPool | null = null;
   private activeCombatScene: CombatScene | null = null;
   private pendingGatekeeperPatrol: PatrolRuntime | null = null;
@@ -415,7 +425,8 @@ export class DioramaScene {
     this.renderer.setPixelRatio(computeViewportPixelRatio(this.state.gfxQuality));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -587,17 +598,24 @@ export class DioramaScene {
     };
 
     // 6 1K WebP Albedos + 3 1K WebP Normal Maps (THREE.NoColorSpace) + uFogTex + shadowMap = 11 units (<= 12)
-    const uAlbGrass = loadTex('assets/world/textures/aerial_grass_rock_albedo.webp', true);
-    const uAlbSoil = loadTex('assets/world/textures/forest_soil_albedo.webp', true);
-    const uAlbMud = loadTex('assets/world/textures/mud_road_albedo.webp', true);
+    const uAlbGrass = loadTex('assets/world/textures/mossy_ground_albedo.webp', true);
+    const uAlbSoil = loadTex('assets/world/textures/dusty_road_albedo.webp', true);
+    const uAlbMud = loadTex('assets/world/textures/mire_mud_albedo.webp', true);
     const uAlbAsh = loadTex('assets/world/textures/burned_ash_albedo.webp', true);
     const uAlbCobble = loadTex('assets/world/textures/cobblestone_floor_001_albedo.webp', true);
-    const uAlbCliff = loadTex('assets/world/textures/coast_sand_rocks_02_albedo.webp', true);
-    this.combatGroundTextures = { z1: uAlbGrass, z2: uAlbSoil, z3: uAlbAsh, road: uAlbMud };
+    const uAlbCliff = loadTex('assets/world/textures/craggy_cliff_albedo.webp', true);
 
     const uNorCobble = loadTex('assets/world/textures/cobblestone_floor_001_nor.webp', false);
-    const uNorCliff = loadTex('assets/world/textures/coast_sand_rocks_02_nor.webp', false);
-    const uNorSoil = loadTex('assets/world/textures/forest_soil_nor.webp', false);
+    const uNorCliff = loadTex('assets/world/textures/craggy_cliff_nor.webp', false);
+    const uNorSoil = loadTex('assets/world/textures/mossy_ground_nor.webp', false);
+    this.combatGroundTextures = {
+      z1: uAlbGrass,
+      z2: uAlbMud,
+      z3: uAlbAsh,
+      road: uAlbSoil,
+      z1Nor: uNorSoil,
+      cliffNor: uNorCliff,
+    };
 
     const baseMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -669,7 +687,8 @@ export class DioramaScene {
           baseAlb = mix(baseAlb, cliffAlb * 1.16, cliffFactor * (1.0 - cobW * 0.9));
         }
 
-        diffuseColor.rgb *= mix(vec3(1.0), baseAlb * 1.50, 0.84);`
+        float macroMod = 0.90 + 0.16 * sin(vTerrainWorldPos.x * 0.043 + vTerrainWorldPos.z * 0.021) * cos(vTerrainWorldPos.z * 0.047 - vTerrainWorldPos.x * 0.019);
+        diffuseColor.rgb *= mix(vec3(1.0), baseAlb * 1.48 * macroMod, 0.85);`
       );
 
       // CRITICAL NaN-Safe Tangent Frame & View-Space Transform
@@ -802,10 +821,10 @@ export class DioramaScene {
           colors[i * 3 + 2] = scratch.b;
 
           const slopeFactor = Math.max(0, Math.min(1, (1 - n.y) * 4.5));
-          const wGrass = Math.max(0.05, w.z1 * 0.85 + w.z2 * 0.25 - road * 0.5 - wsDirt * 0.65 - w.mud * 0.4) * (1 - slopeFactor * 0.5);
-          const wSoil = Math.max(0.02, w.z1 * 0.25 + w.z2 * 0.45 + wsDirt * 0.55);
-          const wMud = Math.max(road * 0.95, wsDirt * 0.75, w.mud * 0.92, w.z2 * 0.35);
-          const wAsh = w.z3 * 0.95;
+          const wGrass = Math.max(0.05, w.z1 * 0.92 + w.z2 * 0.15 - road * 0.7 - wsDirt * 0.75 - w.mud * 0.5) * (1 - slopeFactor * 0.5);
+          const wSoil = Math.max(0.02, road * 0.98 + wsDirt * 0.88 + w.z1 * 0.12);
+          const wMud = Math.max(0.02, w.mud * 0.95 + w.z2 * 0.65);
+          const wAsh = Math.max(0.0, w.z3 * 0.96);
 
           const sumW = Math.max(0.0001, wGrass + wSoil + wMud + wAsh);
           weights[i * 4] = wGrass / sumW;
@@ -838,8 +857,18 @@ export class DioramaScene {
 
   private buildWindGrass(): void {
     const map = this.state.map;
+    const grassAtlasTex = new THREE.TextureLoader().load('./assets/world/sprites/grass_tuft_atlas.webp');
+    grassAtlasTex.colorSpace = THREE.SRGBColorSpace;
+    grassAtlasTex.wrapS = THREE.ClampToEdgeWrapping;
+    grassAtlasTex.wrapT = THREE.ClampToEdgeWrapping;
+    grassAtlasTex.minFilter = THREE.LinearMipmapLinearFilter;
+    grassAtlasTex.magFilter = THREE.LinearFilter;
+    grassAtlasTex.generateMipmaps = true;
+    this.ownedTextures.push(grassAtlasTex);
+
     this.windGrass = new StylizedWindGrass({
       heightFn: (x, z) => map.getHeight(x, z),
+      grassAtlasTex,
       acceptFn: (x, z) => {
         if (x < 8 || x > WORLD_WIDTH - 8 || z < 8 || z > WORLD_DEPTH - 8) return { ok: false };
         if (map.getRoadBlend(x, z) > 0.30) return { ok: false };
@@ -856,13 +885,13 @@ export class DioramaScene {
         const acceptH = cellHash01(Math.floor(x * 1.7), Math.floor(z * 1.7), 211);
         if (acceptH > clump.density) return { ok: false };
 
-        let tintHex = 0x9eb864;
+        let tintHex = 0xdee8b4;
         if (w.z2 > 0.45) {
-          tintHex = 0x7c8e58;
+          tintHex = 0xb4c694;
         } else {
           const h = cellHash01(Math.floor(x / 3), Math.floor(z / 3), 91);
-          if (h > 0.72) tintHex = 0xcdb970;
-          else if (h < 0.25) tintHex = 0x7d9552;
+          if (h > 0.72) tintHex = 0xf0e09c;
+          else if (h < 0.25) tintHex = 0xc6db9c;
         }
         return { ok: true, tintHex, scaleMult: clump.scaleMult };
       },
@@ -878,16 +907,26 @@ export class DioramaScene {
   private buildDecalRingBuffer(): void {
     const geo = new THREE.PlaneGeometry(1.05, 1.45);
     geo.rotateX(-Math.PI / 2);
+    const texLoader = new THREE.TextureLoader();
 
     const makeBucket = (kind: TrackBucketKind) => {
-      const tex = createTrackTexture(kind);
+      const tex: THREE.Texture =
+        kind === 'cart'
+          ? (() => {
+              const t = texLoader.load('./assets/world/sprites/cart_rut_decal.webp');
+              t.colorSpace = THREE.SRGBColorSpace;
+              t.wrapS = THREE.ClampToEdgeWrapping;
+              t.wrapT = THREE.ClampToEdgeWrapping;
+              return t;
+            })()
+          : createTrackTexture(kind);
       this.ownedTextures.push(tex);
       const mat = applyFogOfWar(
         new THREE.MeshBasicMaterial({
           map: tex,
-          color: 0x2c2218,
+          color: kind === 'cart' ? 0xd2c4b4 : 0x2c2218,
           transparent: true,
-          opacity: 0.32,
+          opacity: kind === 'cart' ? 0.50 : 0.32,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
@@ -977,22 +1016,16 @@ export class DioramaScene {
       pos[i * 3 + 2] = this.state.partyZ + this.particleOffsets[i * 3 + 2];
     }
     geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mistCanvas = document.createElement('canvas');
-    mistCanvas.width = 64;
-    mistCanvas.height = 64;
-    const mCtx = mistCanvas.getContext('2d');
-    if (mCtx) {
-      const grad = mCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
-      grad.addColorStop(0, 'rgba(255,255,255,0.85)');
-      grad.addColorStop(0.45, 'rgba(255,255,255,0.35)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      mCtx.fillStyle = grad;
-      mCtx.fillRect(0, 0, 64, 64);
-    }
-    const mistTex = new THREE.CanvasTexture(mistCanvas);
+    const texLoader = new THREE.TextureLoader();
+    const mistTex = texLoader.load('./assets/world/sprites/mist_wisp_soft.webp');
     mistTex.colorSpace = THREE.SRGBColorSpace;
     this.mistTex = mistTex;
     this.ownedTextures.push(mistTex);
+
+    const fissureTex = texLoader.load('./assets/world/sprites/blight_fissure_glow.webp');
+    fissureTex.colorSpace = THREE.SRGBColorSpace;
+    this.blightFissureTex = fissureTex;
+    this.ownedTextures.push(fissureTex);
 
     this.particlesMat = new THREE.PointsMaterial({
       map: mistTex,
@@ -1107,18 +1140,10 @@ export class DioramaScene {
       'assets/world/village/Prop_Crate.glb',
       'assets/world/village/Prop_Wagon.glb',
       'assets/world/village/Prop_WoodenFence_Single.glb',
-      'assets/world/nature/Pine_2.glb',
       'assets/world/nature/CommonTree_1.glb',
-      'assets/world/nature/TwistedTree_1.glb',
-      'assets/world/nature/DeadTree_1.glb',
-      'assets/world/nature/DeadTree_2.glb',
-      'assets/world/nature/Rock_Medium_1.glb',
-      'assets/world/nature/Rock_Medium_2.glb',
-      'assets/world/nature/Rock_Medium_3.glb',
       'assets/world/nature/Bush_Common.glb',
       'assets/world/nature/Mushroom_Common.glb',
       'assets/world/props/ruin_castle.glb',
-      'assets/world/props/ruin_stone_house.glb',
       'assets/world/props/ruin_forge.glb',
       'assets/world/props/ruin_well.glb',
       'assets/world/props/village_cart.glb',
@@ -1141,7 +1166,6 @@ export class DioramaScene {
       'assets/world/props/prop_spear.glb',
       'assets/world/props/foliage_bush.glb',
       'assets/world/props/foliage_wildflowers.glb',
-      'assets/world/props/siege_ballista.glb',
       'assets/world/props/siege_tent.glb',
       'assets/world/props/mush_amethyst.glb',
       'assets/world/props/mush_conk.glb',
@@ -1151,6 +1175,22 @@ export class DioramaScene {
       'assets/world/props/palisade_cheval.glb',
       'assets/world/props/palisade_stakes.glb',
       'assets/world/props/palisade_barricade.glb',
+      'assets/world/remaster/conifer_fir.glb',
+      'assets/world/remaster/conifer_pine.glb',
+      'assets/world/remaster/conifer_dead_1.glb',
+      'assets/world/remaster/conifer_dead_2.glb',
+      'assets/world/remaster/oak_green.glb',
+      'assets/world/remaster/oak_autumn.glb',
+      'assets/world/remaster/cliff_craggy_a.glb',
+      'assets/world/remaster/cliff_craggy_b.glb',
+      'assets/world/remaster/cliff_craggy_c.glb',
+      'assets/world/remaster/stone_arch_bridge.glb',
+      'assets/world/remaster/ashenford_tower.glb',
+      'assets/world/remaster/ashenford_wall_segment.glb',
+      'assets/world/remaster/ruined_watchtower.glb',
+      'assets/world/remaster/sunken_outpost.glb',
+      'assets/world/remaster/overgrown_wagon.glb',
+      'assets/world/remaster/siege_cannon.glb',
     ];
 
     let loadedCount = 0;
@@ -1208,18 +1248,10 @@ export class DioramaScene {
       crateGltf,
       wagonGltf,
       fenceGltf,
-      pine2Gltf,
       common1Gltf,
-      twisted1Gltf,
-      dead1Gltf,
-      dead2Gltf,
-      rock1Gltf,
-      rock2Gltf,
-      rock3Gltf,
       bushGltf,
       mushroomGltf,
       ruinCastleGltf,
-      ruinStoneHouseGltf,
       ruinForgeGltf,
       ruinWellGltf,
       villageCartGltf,
@@ -1242,7 +1274,6 @@ export class DioramaScene {
       propSpearGltf,
       foliageBushGltf,
       foliageWildflowersGltf,
-      siegeBallistaGltf,
       siegeTentGltf,
       mushAmethystGltf,
       mushConkGltf,
@@ -1252,6 +1283,22 @@ export class DioramaScene {
       palisadeChevalGltf,
       palisadeStakesGltf,
       palisadeBarricadeGltf,
+      coniferFirGltf,
+      coniferPineGltf,
+      coniferDead1Gltf,
+      coniferDead2Gltf,
+      oakGreenGltf,
+      oakAutumnGltf,
+      cliffCraggyAGltf,
+      cliffCraggyBGltf,
+      cliffCraggyCGltf,
+      stoneArchBridgeGltf,
+      ashenfordTowerGltf,
+      ashenfordWallSegGltf,
+      ruinedWatchtowerGltf,
+      sunkenOutpostGltf,
+      overgrownWagonGltf,
+      siegeCannonGltf,
     ] = await Promise.all(assetPaths.map(loadG));
     if (this.destroyed) return;
     await yieldToFrame();
@@ -1295,6 +1342,21 @@ export class DioramaScene {
     const mixamoClips = mixamoClipsGltf.animations;
     const npcClips = quaterniusAnimsGltf.animations;
 
+    const townTexLoader = new THREE.TextureLoader();
+    const loadTownTex = (rel: string, isAlbedo: boolean): THREE.Texture => {
+      const t = townTexLoader.load(`./${rel}`);
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(1.2, 1.2);
+      t.colorSpace = isAlbedo ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      this.ownedTextures.push(t);
+      return t;
+    };
+    const plasterAlbedo = loadTownTex('assets/world/textures/ashenford_plaster_albedo.webp', true);
+    const plasterNor = loadTownTex('assets/world/textures/ashenford_plaster_nor.webp', false);
+    const roofAlbedo = loadTownTex('assets/world/textures/ashenford_roof_albedo.webp', true);
+    const roofNor = loadTownTex('assets/world/textures/ashenford_roof_nor.webp', false);
+
     // 1. Organic 100x68m Ashenford Garrison-Town
     const villageRes = buildAshenfordFortress(
       this.state.map,
@@ -1312,7 +1374,7 @@ export class DioramaScene {
         crate: crateGltf.scene,
         wagon: wagonGltf.scene,
         fence: fenceGltf.scene,
-        shadeTree: common1Gltf.scene,
+        shadeTree: oakGreenGltf.scene,
         donkeyGltf,
         horseGltf,
         ruinWell: ruinWellGltf.scene,
@@ -1331,6 +1393,12 @@ export class DioramaScene {
         propArcheryTarget: propArcheryTargetGltf.scene,
         foliageBush: foliageBushGltf.scene,
         foliageWildflowers: foliageWildflowersGltf.scene,
+        remasterTower: ashenfordTowerGltf.scene,
+        remasterWall: ashenfordWallSegGltf.scene,
+        plasterAlbedo,
+        plasterNor,
+        roofAlbedo,
+        roofNor,
       },
       this.fogCtrl.uniforms,
       (src) => SkeletonUtils.clone(src)
@@ -1354,14 +1422,16 @@ export class DioramaScene {
 
     // 2. Static 100x100m Nature Macro-Chunks (Zero tree popping, frustumCulled=false)
     const natureAssets: Record<string, { scene: THREE.Object3D; tint?: number; strength?: number; isTree: boolean }> = {
-      pine2: { scene: pine2Gltf.scene, tint: 0x3f5d32, strength: 0.22, isTree: true },
-      common1: { scene: common1Gltf.scene, tint: 0x56713b, strength: 0.22, isTree: true },
-      twisted1: { scene: twisted1Gltf.scene, tint: 0x4b4840, strength: 0.3, isTree: true },
-      dead1: { scene: dead1Gltf.scene, tint: 0x423d3e, strength: 0.25, isTree: true },
-      dead2: { scene: dead2Gltf.scene, tint: 0x3d3839, strength: 0.25, isTree: true },
-      rock1: { scene: rock1Gltf.scene, tint: 0x625e57, strength: 0.25, isTree: false },
-      rock2: { scene: rock2Gltf.scene, tint: 0x595551, strength: 0.25, isTree: false },
-      rock3: { scene: rock3Gltf.scene, tint: 0x4d4a4e, strength: 0.28, isTree: false },
+      pine2: { scene: coniferFirGltf.scene, tint: 0x5d724c, strength: 0.14, isTree: true },
+      pine_alt: { scene: coniferPineGltf.scene, tint: 0x556c47, strength: 0.14, isTree: true },
+      common1: { scene: oakGreenGltf.scene, tint: 0x6f844e, strength: 0.12, isTree: true },
+      oak_autumn: { scene: oakAutumnGltf.scene, tint: 0xc29e68, strength: 0.10, isTree: true },
+      twisted1: { scene: coniferDead1Gltf.scene, tint: 0x56504a, strength: 0.28, isTree: true },
+      dead1: { scene: coniferDead1Gltf.scene, tint: 0x4b4647, strength: 0.25, isTree: true },
+      dead2: { scene: coniferDead2Gltf.scene, tint: 0x454042, strength: 0.25, isTree: true },
+      rock1: { scene: cliffCraggyAGltf.scene, tint: 0x68645d, strength: 0.20, isTree: false },
+      rock2: { scene: cliffCraggyBGltf.scene, tint: 0x5f5b56, strength: 0.20, isTree: false },
+      rock3: { scene: cliffCraggyCGltf.scene, tint: 0x484447, strength: 0.38, isTree: false },
       bush: { scene: bushGltf.scene, tint: 0x9cb86e, strength: 0.25, isTree: false },
       mushroom: { scene: mushroomGltf.scene, tint: 0x7c4a9c, strength: 0.35, isTree: false },
       foliage_bush: { scene: foliageBushGltf.scene, tint: 0x8ea85e, strength: 0.22, isTree: false },
@@ -1374,16 +1444,17 @@ export class DioramaScene {
     };
 
     const pickTreeColorHex = (zone: 1 | 2 | 3, kind: string, v: number): number => {
-      if (zone === 3) return v < 0.5 ? 0xb4afa8 : 0x99938f;
-      if (zone === 2) return v < 0.5 ? 0x8ea17b : 0xa39f85;
+      if (zone === 3) return v < 0.5 ? 0xaba49e : 0x928b87;
+      if (zone === 2) return v < 0.5 ? 0x94a682 : 0xa59f88;
+      if (kind === 'oak_autumn') return v < 0.5 ? 0xf5ead8 : 0xe4d5be;
       if (kind.startsWith('common')) {
-        if (v < 0.32) return 0xc99c4a;
-        if (v < 0.62) return 0xb8ad58;
-        return 0xa0ba75;
+        if (v < 0.32) return 0xd8c896;
+        if (v < 0.62) return 0xcfd69d;
+        return 0xc2d8a8;
       }
-      if (v < 0.25) return 0x9ab56e;
-      if (v < 0.75) return 0xadc27c;
-      return 0xbcb162;
+      if (v < 0.35) return 0xc5d6ae;
+      if (v < 0.72) return 0xd2deb8;
+      return 0xdcd29f;
     };
 
     // Extract mossy Leaves_NormalTree texture so Bush_Common uses vibrant Z1 green instead of dark reddish Leaves_TwistedTree
@@ -1415,19 +1486,29 @@ export class DioramaScene {
         if (!mesh.isMesh || !mesh.geometry || !mesh.material) return;
         const srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
         const mat = srcMat.clone();
+        const mName = (mat.name || '').toLowerCase();
         if (mat instanceof THREE.MeshStandardMaterial) {
           if (kind === 'bush' && commonLeafTex) {
             mat.map = commonLeafTex;
             mat.needsUpdate = true;
           }
           if (mat.map && mat.vertexColors) mat.vertexColors = false;
+          const isFoliageMat =
+            mName.includes('leaf') || mName.includes('leaves') || mName.startsWith('branchmat') || mat.alphaTest > 0;
+          if (info.isTree && isFoliageMat) {
+            mat.side = THREE.DoubleSide;
+            mat.transparent = false;
+            if (mat.alphaTest <= 0) mat.alphaTest = 0.42;
+          }
           mat.roughness = Math.max(mat.roughness ?? 0.85, 0.85);
           mat.metalness = Math.min(mat.metalness ?? 0.08, 0.22);
-          if (tintColor) mat.color.lerp(tintColor, info.strength ?? 0.22);
+          if (tintColor && !mName.includes('bark') && !mName.includes('branch.')) {
+            mat.color.lerp(tintColor, info.strength ?? 0.20);
+          }
         }
         applyFogOfWar(mat, this.fogCtrl.uniforms);
-        const mName = (mat.name || '').toLowerCase();
-        const tintable = (info.isTree && !mName.includes('bark')) || kind.startsWith('rock');
+        const tintable =
+          (info.isTree && !mName.includes('bark') && !mName.includes('branches')) || kind.startsWith('rock');
         list.push({ geometry: mesh.geometry, material: mat, localMatrix: mesh.matrixWorld.clone(), tintable, isTree: info.isTree });
       });
       if (list.length > 0) preparedMeshesByKind.set(kind, list);
@@ -1487,13 +1568,20 @@ export class DioramaScene {
     };
 
     const dummy = new THREE.Object3D();
-    const treeScaleMult = (kind: string): number => (kind === 'twisted1' ? 0.55 : kind.startsWith('dead') ? 0.8 : 1.0);
+    const treeScaleMult = (kind: string): number => (kind === 'twisted1' ? 0.92 : kind.startsWith('dead') ? 0.95 : 1.0);
     for (const t of [...this.state.map.trees, ...this.state.map.vistaTrees, ...this.state.map.cliffPines]) {
+      let resolvedKind: string = t.kind;
+      const groveParity = (Math.floor(t.x / MACRO_CHUNK_SIZE) + Math.floor(t.z / MACRO_CHUNK_SIZE)) & 1;
+      if (t.kind === 'pine2' && groveParity === 1) {
+        resolvedKind = 'pine_alt';
+      } else if (t.kind === 'common1' && t.zone === 1 && groveParity === 1) {
+        resolvedKind = 'oak_autumn';
+      }
       dummy.position.set(t.x, t.y, t.z);
       dummy.rotation.set(0, t.yaw, 0);
-      dummy.scale.setScalar(t.scale * treeScaleMult(t.kind));
+      dummy.scale.setScalar(t.scale * treeScaleMult(resolvedKind));
       dummy.updateMatrix();
-      addToMacroCell(t.kind, t.x, t.z, dummy.matrix.clone(), pickTreeColorHex(t.zone, t.kind, t.tintVariant), true);
+      addToMacroCell(resolvedKind, t.x, t.z, dummy.matrix.clone(), pickTreeColorHex(t.zone, resolvedKind, t.tintVariant), true);
     }
     for (const p of [...this.state.map.props, ...this.state.map.cliffBoulders, ...this.state.map.riverProps]) {
       const baseSc = p.kind.startsWith('mush_')
@@ -1582,6 +1670,39 @@ export class DioramaScene {
       const width = b.broken ? b.halfWidth * 1.65 : 7.5;
       const plankCount = 16;
 
+      if (!b.broken) {
+        const bridgeH = 3.2;
+        const bridgeMesh = stoneArchBridgeGltf.scene.clone();
+        prepareMatteMaterials(bridgeMesh, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true });
+        bridgeMesh.position.set(b.x, 1.24 - 0.84 * bridgeH, b.z);
+        bridgeMesh.rotation.set(0, b.yaw, 0);
+        bridgeMesh.scale.set(7.4 / 0.314, bridgeH / 0.245, (span * 1.18) / 1.0);
+        this.scene.add(bridgeMesh);
+
+        const cY = Math.cos(b.yaw);
+        const sY = Math.sin(b.yaw);
+        for (const [lxLocal, lzLocal] of [[-width * 0.48, -b.halfLength + 0.55], [width * 0.48, b.halfLength - 0.55]] as const) {
+          const wx = b.x + lxLocal * cY + lzLocal * sY;
+          const wz = b.z - lxLocal * sY + lzLocal * cY;
+          const ly = 0.58 + 0.52;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 0.24), bridgeTrimMat);
+          post.position.set(wx, ly + 0.5, wz);
+          bridgeLanternStatic.add(post);
+
+          const lantern = propLanternGltf.scene.clone();
+          lantern.position.set(wx, ly + 1.38, wz);
+          lantern.scale.setScalar(1.1);
+          bridgeLanternStatic.add(lantern);
+
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), bridgeLanternGlowMat);
+          orb.position.set(wx, ly + 1.56, wz);
+          this.scene.add(orb);
+          this.torchFlames.push(orb);
+          this.lightAnchors.push({ pos: new THREE.Vector3(wx, ly + 1.8, wz), color: 0xffa642, intensity: 4.0, distance: 18, requireExplored: true });
+        }
+        continue;
+      }
+
       for (let i = 0; i < plankCount; i++) {
         const u = (i + 0.5) / plankCount;
         const zOff = (u - 0.5) * span;
@@ -1609,92 +1730,6 @@ export class DioramaScene {
             }
           }
           continue;
-        }
-
-        const t = Math.max(0, 1 - Math.abs(zOff) / b.halfLength);
-        const deckY = 0.58 + Math.sin(t * Math.PI * 0.5) * 0.78;
-        const slope = Math.cos(t * Math.PI * 0.5) * (zOff >= 0 ? -0.15 : 0.15);
-
-        childBridgeObj.position.set(0, deckY - 0.10, zOff);
-        childBridgeObj.rotation.set(slope, 0, 0);
-        childBridgeObj.scale.set(width, 0.22, span / plankCount - 0.05);
-        childBridgeObj.updateMatrix();
-        mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-        plankMats.push(mComb.clone());
-
-        if (i % 3 === 0 || i === plankCount - 1) {
-          for (const sx of [-width * 0.48, width * 0.48]) {
-            childBridgeObj.position.set(sx, deckY + 0.48, zOff);
-            childBridgeObj.rotation.set(0, 0, 0);
-            childBridgeObj.scale.set(0.32, 1.05, 0.32);
-            childBridgeObj.updateMatrix();
-            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-            postMats.push(mComb.clone());
-          }
-        }
-      }
-
-      if (!b.broken) {
-        for (const endDir of [-1, 1]) {
-          childBridgeObj.position.set(0, 0.44, endDir * (b.halfLength + 1.15));
-          childBridgeObj.rotation.set(endDir * -0.15, 0, 0);
-          childBridgeObj.scale.set(width + 0.45, 0.2, 2.4);
-          childBridgeObj.updateMatrix();
-          mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-          plankMats.push(mComb.clone());
-        }
-
-        // Thicker upper & lower wooden side rails + crossbeams
-        for (const sx of [-width * 0.48, width * 0.48]) {
-          for (const railY of [1.44, 1.02]) {
-            childBridgeObj.position.set(sx, railY, 0);
-            childBridgeObj.rotation.set(0, 0, 0);
-            childBridgeObj.scale.set(0.26, 0.2, span);
-            childBridgeObj.updateMatrix();
-            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-            postMats.push(mComb.clone());
-          }
-        }
-
-        // 4 Stone Corner Pillars flanking both abutments + 2 glowing bridge lanterns
-        for (const sx of [-width * 0.56, width * 0.56]) {
-          for (const sz of [-b.halfLength + 0.55, b.halfLength - 0.55]) {
-            childBridgeObj.position.set(sx, -0.35, sz);
-            childBridgeObj.rotation.set(0, 0, 0);
-            childBridgeObj.scale.set(0.24, 0.34, 0.24);
-            childBridgeObj.updateMatrix();
-            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-            pillarMats.push(mComb.clone());
-
-            childBridgeObj.position.set(sx, 0.12, sz);
-            childBridgeObj.rotation.set(0, 0, 0);
-            childBridgeObj.scale.set(1.5, 1.55, 1.5);
-            childBridgeObj.updateMatrix();
-            mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-            pierMats.push(mComb.clone());
-          }
-        }
-
-        const cY = Math.cos(b.yaw);
-        const sY = Math.sin(b.yaw);
-        for (const [lxLocal, lzLocal] of [[-width * 0.48, -b.halfLength + 0.55], [width * 0.48, b.halfLength - 0.55]] as const) {
-          const wx = b.x + lxLocal * cY + lzLocal * sY;
-          const wz = b.z - lxLocal * sY + lzLocal * cY;
-          const ly = 0.58 + 0.52;
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 0.24), bridgeTrimMat);
-          post.position.set(wx, ly + 0.5, wz);
-          bridgeLanternStatic.add(post);
-
-          const lantern = propLanternGltf.scene.clone();
-          lantern.position.set(wx, ly + 1.38, wz);
-          lantern.scale.setScalar(1.1);
-          bridgeLanternStatic.add(lantern);
-
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), bridgeLanternGlowMat);
-          orb.position.set(wx, ly + 1.56, wz);
-          this.scene.add(orb);
-          this.torchFlames.push(orb);
-          this.lightAnchors.push({ pos: new THREE.Vector3(wx, ly + 1.8, wz), color: 0xffa642, intensity: 4.0, distance: 18, requireExplored: true });
         }
       }
 
@@ -1743,10 +1778,10 @@ export class DioramaScene {
     placeStaticIn(capStatic, propSignpostGltf.scene, capSignX, capSignY, capSignZ, 0.45, 1.35);
     this.signpostAnchors.push({ x: capSignX, z: capSignZ, label: '← Valenhold (Allied Capital) · 140 Leagues' });
 
-    for (const [ox, oz, sc] of [[-2.5, 1.8, 3.4], [1.8, -1.6, 3.1], [0.2, 2.6, 2.8], [-1.8, -2.5, 2.9]]) {
+    for (const [ox, oz, sc] of [[-2.5, 1.8, 3.0], [1.8, -1.6, 2.7], [0.2, 2.6, 2.4], [-1.8, -2.5, 2.5]]) {
       const rx = CAPITAL_BARRICADE_POS.x + ox;
       const rz = CAPITAL_BARRICADE_POS.z + oz;
-      placeStaticIn(capStatic, rock2Gltf.scene, rx, this.state.map.getHeight(rx, rz) - 0.7, rz, ox, sc);
+      placeStaticIn(capStatic, cliffCraggyBGltf.scene, rx, this.state.map.getHeight(rx, rz) - 0.55, rz, ox, sc);
     }
     const stakeY1 = this.state.map.getHeight(CAPITAL_BARRICADE_POS.x - 3.0, CAPITAL_BARRICADE_POS.z - 2.8);
     const stakeY2 = this.state.map.getHeight(CAPITAL_BARRICADE_POS.x + 2.8, CAPITAL_BARRICADE_POS.z + 2.6);
@@ -1762,11 +1797,11 @@ export class DioramaScene {
     // Natural Gatekeeper Canyon Clusters (trimmed to <= 450k tris) + Grounded Fallen Gear
     for (const cp of [CHOKEPOINT_1_POS, CHOKEPOINT_2_POS]) {
       const passStatic = new THREE.Group();
-      for (const [ox, oz, sc] of [[-9.2, 0.8, 2.8], [9.2, -0.8, 2.8]]) {
+      for (const [ox, oz, sc] of [[-9.2, 0.8, 2.6], [9.2, -0.8, 2.6]]) {
         const bx = cp.x + ox;
         const bz = cp.z + oz;
         if (this.state.map.getDistanceToRoadM(bx, bz) < 6.5) continue;
-        placeStaticIn(passStatic, rock3Gltf.scene, bx, this.state.map.getHeight(bx, bz) - sc * 0.45, bz, ox, sc);
+        placeStaticIn(passStatic, cliffCraggyCGltf.scene, bx, this.state.map.getHeight(bx, bz) - sc * 0.35, bz, ox, sc);
       }
       placeStaticIn(passStatic, propShieldGltf.scene, cp.x - 3.5, this.state.map.getHeight(cp.x - 3.5, cp.z + 3.4) + 0.04, cp.z + 3.4, 0.7, 1.15, 0.28);
       placeStaticIn(passStatic, propSpearGltf.scene, cp.x + 3.2, this.state.map.getHeight(cp.x + 3.2, cp.z + 3.0) + 0.08, cp.z + 3.0, -0.45, 1.15, 1.25);
@@ -1870,29 +1905,29 @@ export class DioramaScene {
     const bossY = this.state.map.getHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z);
     const bossColsStatic = new THREE.Group();
     for (const [ox, oz, scY] of [
-      [-12.5, -9.5, 2.7],
-      [12.5, -9.5, 2.5],
-      [-13.0, 9.5, 2.4],
-      [12.5, 9.5, 2.6],
-      [-7.2, -12.8, 2.0],
-      [8.0, -12.4, 2.2],
+      [-12.5, -9.5, 2.5],
+      [12.5, -9.5, 2.3],
+      [-13.0, 9.5, 2.2],
+      [12.5, 9.5, 2.4],
+      [-7.2, -12.8, 1.9],
+      [8.0, -12.4, 2.1],
     ] as const) {
       const rock = placeStaticIn(
         bossColsStatic,
-        rock3Gltf.scene,
+        cliffCraggyCGltf.scene,
         BOSS_CRATER_POS.x + ox,
-        this.state.map.getHeight(BOSS_CRATER_POS.x + ox, BOSS_CRATER_POS.z + oz) - 1.15,
+        this.state.map.getHeight(BOSS_CRATER_POS.x + ox, BOSS_CRATER_POS.z + oz) - 0.95,
         BOSS_CRATER_POS.z + oz,
         ox * 0.9,
         1.0
       );
-      rock.scale.set(1.55, scY, 1.55);
+      rock.scale.set(1.5, scY, 1.5);
     }
     const bossColsGroup = new THREE.Group();
     bossColsGroup.add(
       mergeStaticByMaterial(bossColsStatic, this.fogCtrl.uniforms, {
-        tintHex: 0x2a252a,
-        tintStrength: 0.72,
+        tintHex: 0x262226,
+        tintStrength: 0.78,
         castShadow: false,
         receiveShadow: true,
       })
@@ -1921,6 +1956,29 @@ export class DioramaScene {
     scorchDisc.rotation.x = -Math.PI / 2;
     scorchDisc.position.set(BOSS_CRATER_POS.x, bossY + 0.06, BOSS_CRATER_POS.z);
     bossColsGroup.add(scorchDisc);
+
+    if (this.blightFissureTex) {
+      const craterFissureMat = applyFogOfWar(
+        new THREE.MeshBasicMaterial({
+          map: this.blightFissureTex,
+          color: 0xe8b4ff,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+        this.fogCtrl.uniforms
+      );
+      this.craterFissureMat = craterFissureMat;
+      const fissureDisc = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 14.5), craterFissureMat);
+      fissureDisc.rotation.x = -Math.PI / 2;
+      fissureDisc.position.set(BOSS_CRATER_POS.x, bossY + 0.09, BOSS_CRATER_POS.z);
+      fissureDisc.visible = !this.state.finalBossDefeated;
+      bossColsGroup.add(fissureDisc);
+    }
 
     const cEmberArr = new Float32Array(26 * 3);
     for (let k = 0; k < 26; k++) {
@@ -1961,19 +2019,19 @@ export class DioramaScene {
       const py = this.state.map.getHeight(poi.x, poi.z);
 
       if (poi.kind === 'watchtower') {
-        placeStaticIn(poiStatic, ruinCastleGltf.scene, poi.x, this.state.map.getHeight(poi.x, poi.z), poi.z, 0.35, 1.15);
-        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 4.2, this.state.map.getHeight(poi.x - 4.2, poi.z + 2.8), poi.z + 2.8, 0.7, 0.95);
-        placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x - 2.0, this.state.map.getHeight(poi.x - 2.0, poi.z + 3.4), poi.z + 3.4, 0.2, 1.1);
-        placeStaticIn(poiStatic, propLanternGltf.scene, poi.x + 2.5, this.state.map.getHeight(poi.x + 2.5, poi.z + 1.8), poi.z + 1.8, 0, 1.15);
-        placeStaticIn(poiStatic, propBannerGltf.scene, poi.x + 3.4, this.state.map.getHeight(poi.x + 3.4, poi.z - 2.2), poi.z - 2.2, -0.4, 1.15);
+        placeStaticIn(poiStatic, ruinedWatchtowerGltf.scene, poi.x, this.state.map.getHeight(poi.x, poi.z) - 0.35, poi.z, 0.35, 1.0);
+        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 4.8, this.state.map.getHeight(poi.x - 4.8, poi.z + 3.0), poi.z + 3.0, 0.7, 0.95);
+        placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z + 3.8), poi.z + 3.8, 0.2, 1.1);
+        placeStaticIn(poiStatic, propLanternGltf.scene, poi.x + 3.0, this.state.map.getHeight(poi.x + 3.0, poi.z + 2.2), poi.z + 2.2, 0, 1.15);
+        placeStaticIn(poiStatic, propBannerGltf.scene, poi.x + 3.8, this.state.map.getHeight(poi.x + 3.8, poi.z - 2.2), poi.z - 2.2, -0.4, 1.15);
       } else if (poi.kind === 'convoy') {
-        placeStaticIn(poiStatic, villageCartGltf.scene, poi.x, py - 0.1, poi.z, 0.65, 1.0, 0.18, 0.42);
-        placeStaticIn(poiStatic, crateGltf.scene, poi.x + 2.4, this.state.map.getHeight(poi.x + 2.4, poi.z + 1.4), poi.z + 1.4, 0.3, 1.25);
-        placeStaticIn(poiStatic, villageBarrelGltf.scene, poi.x - 2.2, this.state.map.getHeight(poi.x - 2.2, poi.z + 1.1), poi.z + 1.1, 0, 1.1, 1.2);
-        placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x + 1.6, this.state.map.getHeight(poi.x + 1.6, poi.z - 1.8), poi.z - 1.8, 1.1, 1.0);
+        placeStaticIn(poiStatic, overgrownWagonGltf.scene, poi.x, py - 0.14, poi.z, 0.65, 1.0, 0.08, 0.18);
+        placeStaticIn(poiStatic, crateGltf.scene, poi.x + 2.6, this.state.map.getHeight(poi.x + 2.6, poi.z + 1.6), poi.z + 1.6, 0.3, 1.25);
+        placeStaticIn(poiStatic, villageBarrelGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z + 1.3), poi.z + 1.3, 0, 1.1, 1.2);
+        placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x + 1.8, this.state.map.getHeight(poi.x + 1.8, poi.z - 2.0), poi.z - 2.0, 1.1, 1.0);
 
         const dClip = resolveMixamoClip(mixamoClips, 'death');
-        for (const [gxOff, gzOff, rot] of [[-2.6, -1.8, 0.8], [3.1, -0.6, -1.3]] as const) {
+        for (const [gxOff, gzOff, rot] of [[-2.9, -2.0, 0.8], [3.3, -0.7, -1.3]] as const) {
           const deadGuard = SkeletonUtils.clone(guardGltf.scene);
           prepareMatteMaterials(deadGuard, this.fogCtrl.uniforms, { tintHex: 0x625a54, tintStrength: 0.32, castShadow: false, receiveShadow: false });
           const gx = poi.x + gxOff;
@@ -1992,15 +2050,16 @@ export class DioramaScene {
           }
         }
       } else if (poi.kind === 'outpost') {
-        placeStaticIn(poiStatic, ruinStoneHouseGltf.scene, poi.x - 1.5, this.state.map.getHeight(poi.x - 1.5, poi.z - 1.0), poi.z - 1.0, 0.4, 1.1);
-        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 2.4, this.state.map.getHeight(poi.x + 2.4, poi.z + 1.4), poi.z + 1.4, -0.3, 1.2);
-        placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 3.2, this.state.map.getHeight(poi.x + 3.2, poi.z + 0.7), poi.z + 0.7, 0.5, 1.35);
+        placeStaticIn(poiStatic, sunkenOutpostGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z - 2.2) - 0.35, poi.z - 2.2, 0.4, 1.0);
+        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 2.4, this.state.map.getHeight(poi.x + 2.4, poi.z + 1.6), poi.z + 1.6, -0.3, 1.2);
+        placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 3.2, this.state.map.getHeight(poi.x + 3.2, poi.z + 0.9), poi.z + 0.9, 0.5, 1.35);
       } else {
-        // Siege Battery — ballista & stakes oriented NORTH (-Z toward Boss Crater)
-        placeStaticIn(poiStatic, siegeBallistaGltf.scene, poi.x, py, poi.z, Math.PI, 1.05);
-        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 4.5, this.state.map.getHeight(poi.x - 4.5, poi.z + 2.2), poi.z + 2.2, 0.3, 1.0);
-        placeStaticIn(poiStatic, palisadeChevalGltf.scene, poi.x + 2.6, this.state.map.getHeight(poi.x + 2.6, poi.z - 3.6), poi.z - 3.6, Math.PI, 1.05);
-        placeStaticIn(poiStatic, palisadeStakesGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z - 3.6), poi.z - 3.6, Math.PI, 1.05);
+        // Siege Battery — twin remastered siege cannons aimed NORTH (-Z toward Boss Crater)
+        placeStaticIn(poiStatic, siegeCannonGltf.scene, poi.x - 1.9, this.state.map.getHeight(poi.x - 1.9, poi.z) - 0.14, poi.z, Math.PI + 0.08, 0.95);
+        placeStaticIn(poiStatic, siegeCannonGltf.scene, poi.x + 2.1, this.state.map.getHeight(poi.x + 2.1, poi.z + 0.5) - 0.14, poi.z + 0.5, Math.PI - 0.08, 0.92);
+        placeStaticIn(poiStatic, siegeTentGltf.scene, poi.x - 5.2, this.state.map.getHeight(poi.x - 5.2, poi.z + 2.6), poi.z + 2.6, 0.3, 1.0);
+        placeStaticIn(poiStatic, palisadeChevalGltf.scene, poi.x + 2.8, this.state.map.getHeight(poi.x + 2.8, poi.z - 4.0), poi.z - 4.0, Math.PI, 1.05);
+        placeStaticIn(poiStatic, palisadeStakesGltf.scene, poi.x - 2.8, this.state.map.getHeight(poi.x - 2.8, poi.z - 4.0), poi.z - 4.0, Math.PI, 1.05);
       }
 
       poiGroup.add(mergeStaticByMaterial(poiStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
@@ -2374,16 +2433,16 @@ export class DioramaScene {
       donkeyGltf,
       cartPropScene: wagonGltf.scene,
       obstacleScenes: {
-        tree: pine2Gltf.scene,
-        rock: rock2Gltf.scene,
+        tree: coniferFirGltf.scene,
+        rock: cliffCraggyBGltf.scene,
         ruin: propBrick2Gltf.scene,
       },
       backdropScenes: {
-        pine: pine2Gltf.scene,
-        deadTree: dead1Gltf.scene,
-        twistedTree: twisted1Gltf.scene,
-        rock2: rock2Gltf.scene,
-        rock3: rock3Gltf.scene,
+        pine: coniferFirGltf.scene,
+        deadTree: coniferDead1Gltf.scene,
+        twistedTree: coniferDead1Gltf.scene,
+        rock2: cliffCraggyBGltf.scene,
+        rock3: cliffCraggyCGltf.scene,
         bush: foliageBushGltf.scene,
         wildflowers: foliageWildflowersGltf.scene,
         mushAmethyst: mushAmethystGltf.scene,
@@ -2469,7 +2528,7 @@ export class DioramaScene {
       for (const [ox, oz, sc, ry] of [[-1.6, -1.2, 1.35, 0.4], [1.7, -0.9, 1.2, -0.8], [-0.4, 1.5, 1.1, 1.6]] as const) {
         const rx = lair.x + ox;
         const rz = lair.z + oz;
-        placeStaticIn(moundStatic, rock3Gltf.scene, rx, this.state.map.getHeight(rx, rz) - 0.35, rz, ry, sc);
+        placeStaticIn(moundStatic, cliffCraggyCGltf.scene, rx, this.state.map.getHeight(rx, rz) - 0.35, rz, ry, sc);
       }
       placeStaticIn(moundStatic, palisadeStakesGltf.scene, lair.x - 2.3, this.state.map.getHeight(lair.x - 2.3, lair.z + 0.6), lair.z + 0.6, 0.6, 0.85);
       placeStaticIn(moundStatic, palisadeStakesGltf.scene, lair.x + 2.2, this.state.map.getHeight(lair.x + 2.2, lair.z + 0.9), lair.z + 0.9, -0.7, 0.85);
@@ -2479,10 +2538,21 @@ export class DioramaScene {
 
       const activeGroup = new THREE.Group();
       const glowMat = applyFogOfWar(
-        new THREE.MeshBasicMaterial({ color: 0x9b4dca, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false }),
+        new THREE.MeshBasicMaterial({
+          map: this.blightFissureTex,
+          color: 0xd8a8ff,
+          transparent: true,
+          opacity: 0.62,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
         this.fogCtrl.uniforms
       );
-      const glowDisc = new THREE.Mesh(new THREE.CircleGeometry(4.4, 18), glowMat);
+      const glowDisc = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 7.2), glowMat);
       glowDisc.rotation.x = -Math.PI / 2;
       glowDisc.position.set(lair.x, ly + 0.08, lair.z);
       activeGroup.add(glowDisc);
@@ -3289,11 +3359,11 @@ export class DioramaScene {
     const terrBack = isHigh ? 67 : 65;
     const terrRight = isHigh ? 105 : 101;
 
-    const folFwd = isHigh ? 68 : 58;
-    const folBack = isHigh ? 32 : 24;
-    const folRight = isHigh ? 60 : 46;
-    const macroRad = isHigh ? 84 : 70;
-    const decorRad = isHigh ? 64 : 38;
+    const folFwd = isHigh ? 62 : 50;
+    const folBack = isHigh ? 28 : 20;
+    const folRight = isHigh ? 54 : 40;
+    const macroRad = isHigh ? 78 : 64;
+    const decorRad = isHigh ? 58 : 30;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -3327,7 +3397,7 @@ export class DioramaScene {
     }
 
     if (this.villageGroup) {
-      this.villageGroup.visible = focusZ >= 895;
+      this.villageGroup.visible = focusZ >= 918;
     }
 
     const inTown = this.state.isInsideAshenford(focusX, focusZ);
@@ -3425,6 +3495,9 @@ export class DioramaScene {
       }
     }
     if (this.craterEmberPoints && this.craterGroupRef?.visible) {
+      if (this.craterFissureMat) {
+        this.craterFissureMat.opacity = this.state.finalBossDefeated ? 0 : 0.72 + Math.sin(nowMs * 0.0028) * 0.22;
+      }
       const pos = this.craterEmberPoints.geometry.attributes.position as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;
       const baseY = this.state.map.getHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z);
@@ -3524,7 +3597,7 @@ export class DioramaScene {
       const vis = !cleared && this.fogCtrl.getExplored(bl.def.x, bl.def.z) >= 0.35 && distSq <= 105 * 105;
       if (bl.activeGroup.visible !== vis) bl.activeGroup.visible = vis;
       if (vis) {
-        bl.glowMat.opacity = 0.28 + Math.sin(nowMs * 0.0032) * 0.14;
+        bl.glowMat.opacity = 0.56 + Math.sin(nowMs * 0.0032) * 0.22;
         const pos = bl.smokePoints.geometry.attributes.position as THREE.BufferAttribute;
         const arr = pos.array as Float32Array;
         const baseY = this.state.map.getHeight(bl.def.x, bl.def.z);
@@ -4088,6 +4161,9 @@ export class DioramaScene {
       (result, recoveryAction) => {
         this.activeCombatScene?.dispose();
         this.activeCombatScene = null;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+        this.renderer.toneMappingExposure = 1.04;
         this.audio.playBattleMusic(false);
 
         this.state.applyCombatResult(result);
@@ -4467,54 +4543,54 @@ export class DioramaScene {
 
     if (h >= 6 && h < 12) {
       const t = (h - 6) / 6;
-      sunHex = t < 0.3 ? 0xffdfb8 : 0xffebd2;
-      sunInt = 1.65 + t * 0.15;
+      sunHex = t < 0.3 ? 0xffdfb8 : 0xffe4be;
+      sunInt = 1.82 + t * 0.12;
       sunElev = 28 + t * 8;
       sunAzim = 32 - t * 6;
-      skyHex = 0xb8d2f0;
-      gndHex = 0x5c5848;
-      hemiInt = 1.05;
-      fogHex = 0xa5bfd0;
+      skyHex = 0xb4cde8;
+      gndHex = 0x524c3e;
+      hemiInt = 0.98;
+      fogHex = 0x9bb4c4;
     } else if (h >= 12 && h < 17) {
-      sunHex = 0xfff2dc;
-      sunInt = 1.82;
+      sunHex = 0xffefd4;
+      sunInt = 1.94;
       sunElev = 38;
       sunAzim = 22;
-      skyHex = 0xc0daf4;
-      gndHex = 0x625e4d;
-      hemiInt = 1.12;
-      fogHex = 0xb2cad8;
+      skyHex = 0xbed6ef;
+      gndHex = 0x585242;
+      hemiInt = 1.04;
+      fogHex = 0xa8c0cf;
     } else if (h >= 17 && h < 20) {
-      // Dusk: warm golden hour sun (#f5a45b) + purple-slate fill (#6a5a6e)
+      // Dusk: warm golden hour sun (#f29a4b) + violet-slate shadows (#6c5c76)
       const t = (h - 17) / 3;
-      sunHex = this._cA.setHex(0xf5a45b).lerp(this._cB.setHex(0xd48e66), t).getHex();
-      sunInt = 1.82 - t * 0.55;
+      sunHex = this._cA.setHex(0xf29a4b).lerp(this._cB.setHex(0xcf825a), t).getHex();
+      sunInt = 1.90 - t * 0.56;
       sunElev = 28 - t * 6;
       sunAzim = 30;
-      skyHex = this._cA.setHex(0xc49a8e).lerp(this._cB.setHex(0x6a5a6e), t).getHex();
-      gndHex = this._cA.setHex(0x6e5c52).lerp(this._cB.setHex(0x3f3c4e), t).getHex();
-      hemiInt = 1.22 - t * 0.28;
-      fogHex = this._cA.setHex(0xa88488).lerp(this._cB.setHex(0x383f59), t).getHex();
+      skyHex = this._cA.setHex(0xb98d84).lerp(this._cB.setHex(0x6c5c76), t).getHex();
+      gndHex = this._cA.setHex(0x68564d).lerp(this._cB.setHex(0x3c3a4c), t).getHex();
+      hemiInt = 1.14 - t * 0.26;
+      fogHex = this._cA.setHex(0x9c7c82).lerp(this._cB.setHex(0x3b405a), t).getHex();
       nightFactor = t * 0.72;
     } else {
-      // Night: readable silver-blue moonlight (+10% lift) + 16m warm lantern pool
+      // Night: readable silver-blue moonlight + warm 16m lantern pool
       nightFactor = 1;
-      sunHex = 0x86ace6;
-      sunInt = 0.62;
+      sunHex = 0x8cb4ec;
+      sunInt = 0.68;
       sunElev = 34;
       sunAzim = -20;
-      skyHex = 0x6488c4;
-      gndHex = 0x202c40;
-      hemiInt = 0.54;
-      fogHex = 0x1a2538;
+      skyHex = 0x688cc6;
+      gndHex = 0x222f44;
+      hemiInt = 0.56;
+      fogHex = 0x1c283d;
     }
 
     const bw = this.state.map.getBiomeWeights(this.state.partyX, this.state.partyZ);
     this._cA.setHex(fogHex);
-    this._cB.setHex(0x3a4e42);
-    this._cC.setHex(0x42383a);
-    this._cA.lerp(this._cB, bw.z2 * (0.35 + nightFactor * 0.2));
-    this._cA.lerp(this._cC, bw.z3 * (0.45 + nightFactor * 0.2));
+    this._cB.setHex(0x445a4c);
+    this._cC.setHex(0x463a3a);
+    this._cA.lerp(this._cB, bw.z2 * (0.38 + nightFactor * 0.2));
+    this._cA.lerp(this._cC, bw.z3 * (0.48 + nightFactor * 0.2));
 
     this.sceneFog.color.copy(this._cA);
     this.fogCtrl.uniforms.uFogColor.value.copy(this._cA);

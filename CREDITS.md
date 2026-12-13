@@ -26,7 +26,16 @@
 
 ## Third-Party PBR Terrain Textures
 - **Poly Haven** (`https://polyhaven.com`) — **CC0 1.0 Universal Public Domain (`https://creativecommons.org/publicdomain/zero/1.0/`)**:
-  - `forrest_ground_01` (`forest_soil`), `brown_mud_leaves_01` (`mud_road`), `rocks_ground_01` (`rocky_cliff`), `burned_ground_01` (`burned_ash`), `aerial_grass_rock`, `coast_sand_rocks_02`, `cobblestone_floor_001`.
+  - `forrest_ground_01` (`forest_soil` / `mossy_ground`), `brown_mud_leaves_01` (`mud_road`), `brown_mud` (`mire_mud`), `dirt_aerial_02` (`dusty_road`), `rocks_ground_01` (`rocky_cliff`), `burned_ground_01` (`burned_ash`), `aerial_grass_rock` (`craggy_cliff`), `coast_sand_rocks_02`, `cobblestone_floor_001`, `worn_plaster_wall` (`ashenford_plaster`), `roof_tiles` (`ashenford_roof`).
+
+## Gate 5.1B Dark-Fantasy Foliage, Landmarks & Sprites
+- **Sketchfab Tree Packs**:
+  - `"Realistic Trees Collection"` (`https://skfb.ly/pDzJR`) by **Jungle Jim** — **CC-BY 4.0** (`http://creativecommons.org/licenses/by/4.0/`).
+  - `"Coniferous Forest Assets Pack"` (`https://skfb.ly/pBtIF`) by **Dari** — **CC-BY 4.0** (`http://creativecommons.org/licenses/by/4.0/`).
+  - `"Golden Ancient Oak"` (`https://sketchfab.com/3d-models/golden-ancient-oak-01a3f11bfcdb4d36b6115b524fd4e4f9`) — **CC0 1.0 Universal Public Domain**.
+- **Generated 2D Foliage/Atmosphere Sprites & 3D Landmarks**:
+  - Concept art & 2D foliage/decal/UI sprite sheets generated with **Nano Banana 3**.
+  - 3D bridges, frontier stone fortresses, ruined watchtowers/outposts, siege cannons, and craggy cliffs converted via **Microsoft TRELLIS** (**MIT License**).
 
 ## Third-Party RPG Music Packs (OGG Loops Only)
 - **Free Fantasy Music Pack** by **TomMusic** (`https://tommusic.itch.io/`, `https://www.gamedevmarket.net/member/TomMusic/`) — `5 A Safe Space LOOP` (`bgm_village.ogg`).

@@ -44,6 +44,9 @@ export interface CombatAssetPool {
     z2: THREE.Texture;
     z3: THREE.Texture;
     road?: THREE.Texture;
+    z1Nor?: THREE.Texture;
+    roadNor?: THREE.Texture;
+    cliffNor?: THREE.Texture;
   };
 }
 
@@ -222,17 +225,20 @@ export class CombatScene {
 
     const fogHex =
       engine.arenaType === 'canyon_pass'
-        ? 0x1b2126
+        ? 0x242b31
         : engine.arenaType === 'road_ambush'
-          ? 0x202824
+          ? 0x28312b
           : engine.arenaType === 'forest_clearing'
-            ? 0x192520
+            ? 0x222e27
             : engine.arenaType === 'mire_hollow'
-              ? 0x162122
-              : 0x1b141b;
-    const fogDensity = engine.arenaType === 'mire_hollow' || engine.arenaType === 'ash_crater' ? 0.017 : 0.0135;
+              ? 0x1d2928
+              : 0x2c2225;
+    const fogDensity = engine.arenaType === 'mire_hollow' || engine.arenaType === 'ash_crater' ? 0.0155 : 0.0125;
     this.scene.background = new THREE.Color(fogHex);
     this.scene.fog = new THREE.FogExp2(fogHex, fogDensity);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMappingExposure = 1.04;
 
     this.overlayLayerEl = document.createElement('div');
     this.overlayLayerEl.className = 'combat-world-overlay';
@@ -277,13 +283,13 @@ export class CombatScene {
     const isNight = this.engine.isNight || tod === 'night';
     const isDusk = !isNight && tod === 'dusk';
     const isAsh = this.engine.arenaType === 'ash_crater' || this.engine.zone === 3;
-    const hemiSky = isNight ? 0x708bc4 : isDusk ? 0xc8a384 : isAsh ? 0xd9cbbd : 0xdce8f8;
-    const hemiGround = isNight ? 0x262936 : isAsh ? 0x4b3c35 : 0x3b3830;
-    const hemiInt = isNight ? (isAsh ? 1.02 : 0.88) : isAsh ? 1.28 : 1.15;
+    const hemiSky = isNight ? 0x7e9cd8 : isDusk ? 0xc8a088 : isAsh ? 0xd9cabd : 0xd8e6f6;
+    const hemiGround = isNight ? 0x2c3446 : isAsh ? 0x56463f : 0x504a3d;
+    const hemiInt = isNight ? (isAsh ? 1.12 : 0.96) : isAsh ? 1.42 : 1.24;
     const hemi = new THREE.HemisphereLight(hemiSky, hemiGround, hemiInt);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(isNight ? 0x90b4e8 : isDusk ? 0xffcaa0 : 0xfff0d4, isNight ? 1.05 : 1.75);
+    const sun = new THREE.DirectionalLight(isNight ? 0x98bdef : isDusk ? 0xf5ab69 : 0xffedd0, isNight ? 1.10 : 2.04);
     sun.position.set(this.arenaCenterX + 18, 28, this.arenaCenterZ + 16);
     sun.target.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     sun.castShadow = gfx === 'high';
@@ -337,7 +343,14 @@ export class CombatScene {
       let mat: THREE.Material;
       if (baseMat && (baseMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const cloned = (baseMat as THREE.MeshStandardMaterial).clone();
-        if (tintHex !== undefined) {
+        const mName = (cloned.name || '').toLowerCase();
+        const isFoliage = mName.includes('leaf') || mName.includes('leaves') || mName.startsWith('branchmat') || cloned.alphaTest > 0;
+        if (isFoliage) {
+          cloned.side = THREE.DoubleSide;
+          cloned.transparent = false;
+          if (cloned.alphaTest <= 0) cloned.alphaTest = 0.42;
+        }
+        if (tintHex !== undefined && !mName.includes('bark')) {
           cloned.color.lerp(new THREE.Color(tintHex), tintStrength);
         }
         cloned.roughness = 0.92;
@@ -468,8 +481,16 @@ export class CombatScene {
     terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     terrainGeo.computeVertexNormals();
 
+    const floorNor =
+      arenaType === 'canyon_pass' || arenaType === 'ash_crater'
+        ? this.assets.groundTextures.cliffNor
+        : arenaType === 'road_ambush'
+          ? this.assets.groundTextures.roadNor ?? this.assets.groundTextures.z1Nor
+          : this.assets.groundTextures.z1Nor;
     const floorMat = new THREE.MeshStandardMaterial({
       map: baseTex,
+      normalMap: floorNor ?? null,
+      normalScale: new THREE.Vector2(0.7, 0.7),
       vertexColors: true,
       roughness: 0.94,
       metalness: 0.03,
@@ -638,6 +659,9 @@ export class CombatScene {
                 const cloned = mat.clone() as THREE.MeshStandardMaterial;
                 cloned.roughness = 0.92;
                 cloned.metalness = 0.04;
+                if (obs === 'rock' && (this.engine.zone === 3 || arenaType === 'ash_crater')) {
+                  cloned.color.setHex(0x3e393d);
+                }
                 m.material = cloned;
                 this.localMaterials.push(cloned);
               }

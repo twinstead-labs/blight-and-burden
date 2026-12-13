@@ -116,13 +116,13 @@ export function applyIdempotentWeathering(root: THREE.Object3D, preset: Weatheri
       m.userData = { ...(m.userData ?? {}), weatheredApplied: true };
       if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as { color?: THREE.Color }).color) {
         if (preset === 'mob_warzombie') {
-          m.color.multiplyScalar(0.68);
-          m.color.lerp(WARZOMBIE_GRIME, 0.18);
+          m.color.multiplyScalar(0.78);
+          m.color.lerp(WARZOMBIE_GRIME, 0.15);
           if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.78);
           if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.15);
         } else {
-          m.color.multiplyScalar(0.72);
-          m.color.lerp(GUARD_SLATE, 0.28);
+          m.color.multiplyScalar(0.80);
+          m.color.lerp(GUARD_SLATE, 0.22);
           if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.72);
           if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.25);
         }
