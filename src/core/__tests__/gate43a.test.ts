@@ -68,19 +68,19 @@ describe('Gate 4.3A — 15x11 Biome-Aware Arena, Audio Restoration & Zero-404 Ar
     const transport = engine.units.find((u) => u.isTransport)!;
     const enemies = engine.units.filter((u) => u.team === 'enemy');
     for (const a of allies) {
-      expect(a.row === 7 || a.row === 8).toBe(true);
-      expect(a.col).toBeGreaterThanOrEqual(4);
-      expect(a.col).toBeLessThanOrEqual(10);
+      expect(a.row === 9 || a.row === 10).toBe(true);
+      expect(a.col).toBeGreaterThanOrEqual(2);
+      expect(a.col).toBeLessThanOrEqual(12);
     }
-    expect(transport.row).toBe(9);
+    expect(transport.row).toBe(10);
     for (const e of enemies) {
-      expect(e.row === 2 || e.row === 3).toBe(true);
+      expect(e.row === 1 || e.row === 2).toBe(true);
     }
 
-    // Center-to-center row distance is 4-5 tiles (Row 2-3 vs Row 7-8) -> Round 1-2 engagement
+    // Center-to-center row distance is 7-8 tiles (Row 1-2 vs Row 9) -> Round 2 melee clash
     const minRowGap = Math.min(...allies.map((a) => a.row)) - Math.max(...enemies.map((e) => e.row));
-    expect(minRowGap).toBeGreaterThanOrEqual(4);
-    expect(minRowGap).toBeLessThanOrEqual(5);
+    expect(minRowGap).toBeGreaterThanOrEqual(7);
+    expect(minRowGap).toBeLessThanOrEqual(8);
   });
 
   it('registers 9 enemy portrait slots & 18 skill icon slots with active URLs in Gate 5.1A', () => {

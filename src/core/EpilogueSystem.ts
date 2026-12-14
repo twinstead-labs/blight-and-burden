@@ -200,8 +200,8 @@ export function canLoadSafeCheckpoint(storage?: StorageLike | null): SafeCheckpo
 }
 
 export function isQaHotkeyAllowed(
-  isDev: boolean,
+  _isDev: boolean,
   ev: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
 ): boolean {
-  return isDev || (ev.ctrlKey && ev.shiftKey && ev.altKey);
+  return Boolean(ev.ctrlKey && ev.shiftKey && ev.altKey);
 }

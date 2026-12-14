@@ -38,11 +38,12 @@ import {
   type WildlifeSpawnDef,
 } from '../core/WorldMap.ts';
 import type { SavePayloadV1 } from '../core/SaveManager.ts';
+import { computeTimeLightingParams } from '../core/TimeSystem.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { buildEnemySquadForEncounter, HOMEWARD_PURSUIT_SQUADS, MONSTER_PROFILES, type HomewardPursuitDef } from '../data/combatData.ts';
 import type { SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
-import { CombatScene, type CombatAssetPool } from './CombatScene.ts';
+import { CombatScene, disposeCombatCache, prewarmCombatCache, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
 import { applyIdempotentWeathering, createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
 import { StylizedWindGrass } from './StylizedWindGrass.ts';
@@ -280,7 +281,9 @@ export class DioramaScene {
   private activeCaravanMixers: THREE.AnimationMixer[] = [];
   private cullableUnits: CullableEntry[] = [];
   private heroUnit!: AnimatedUnit;
-  private followers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }> = [];
+  private followers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number; isWalking: boolean }> = [];
+  private donkeyIsWalking = false;
+  private donkeySmoothedSpeed = 0;
   private spawnFollowerUnitFn: ((specId: SpecialistId, x: number, z: number) => AnimatedUnit | null) | null = null;
   private recruitNpcs = new Map<
     RecruitId,
@@ -2811,6 +2814,17 @@ export class DioramaScene {
     await yieldToFrame();
     if (!this.destroyed) {
       this.audio.markFirstInteractiveFrameRendered();
+      const triggerPrewarm = () => {
+        if (!this.destroyed && this.combatAssetPool) {
+          prewarmCombatCache(this.renderer, this.combatAssetPool);
+        }
+      };
+      const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void };
+      if (typeof w.requestIdleCallback === 'function') {
+        w.requestIdleCallback(triggerPrewarm, { timeout: 900 });
+      } else {
+        window.setTimeout(triggerPrewarm, 350);
+      }
     }
   }
 
@@ -2907,13 +2921,20 @@ export class DioramaScene {
 
   private sampleBreadcrumbByDist(followDistM: number): WorldPoint {
     if (this.breadcrumbs.length === 0) return { x: this.state.partyX, z: this.state.partyZ };
-    const targetArc = this.totalArcLen - followDistM;
+    const last = this.breadcrumbs[this.breadcrumbs.length - 1];
+    const liveStep = Math.hypot(this.state.partyX - last.x, this.state.partyZ - last.z);
+    const effectiveTotal = this.totalArcLen + liveStep;
+    const targetArc = effectiveTotal - followDistM;
     if (targetArc <= this.breadcrumbs[0].arcLen) {
       return { x: this.breadcrumbs[0].x, z: this.breadcrumbs[0].z };
     }
-    const last = this.breadcrumbs[this.breadcrumbs.length - 1];
     if (targetArc >= last.arcLen) {
-      return { x: last.x, z: last.z };
+      if (liveStep <= 0.0001) return { x: this.state.partyX, z: this.state.partyZ };
+      const tTail = Math.max(0, Math.min(1, (targetArc - last.arcLen) / liveStep));
+      return {
+        x: last.x + (this.state.partyX - last.x) * tTail,
+        z: last.z + (this.state.partyZ - last.z) * tTail,
+      };
     }
     let lo = 0;
     let hi = this.breadcrumbs.length - 1;
@@ -2949,28 +2970,76 @@ export class DioramaScene {
 
   private setUnitMode(unit: AnimatedUnit, mode: 'idle' | 'walk' | 'run'): void {
     const targetAction =
-      mode === 'run' ? unit.runAction ?? unit.walkAction : mode === 'walk' ? unit.walkAction : unit.idleAction;
-    if (unit.activeMode === mode && targetAction && targetAction.isRunning() && targetAction.getEffectiveWeight() > 0.85) {
+      mode === 'run'
+        ? unit.runAction ?? unit.walkAction ?? unit.idleAction
+        : mode === 'walk'
+          ? unit.walkAction ?? unit.idleAction
+          : unit.idleAction;
+    if (!targetAction) return;
+
+    if (unit.activeMode === mode && targetAction.isRunning() && targetAction.getEffectiveWeight() > 0.9) {
       return;
     }
+
     const prevAction =
-      unit.activeMode === 'run' ? unit.runAction ?? unit.walkAction : unit.activeMode === 'walk' ? unit.walkAction : unit.idleAction;
+      unit.activeMode === 'run'
+        ? unit.runAction ?? unit.walkAction
+        : unit.activeMode === 'walk'
+          ? unit.walkAction
+          : unit.idleAction;
     unit.activeMode = mode;
-    if (targetAction && targetAction !== prevAction) {
-      targetAction.stopFading();
-      targetAction.enabled = true;
-      targetAction.setEffectiveTimeScale(1);
-      targetAction.setEffectiveWeight(1);
-      targetAction.reset().fadeIn(0.14).play();
-      if (prevAction) {
-        prevAction.stopFading();
-        prevAction.fadeOut(0.14);
+
+    const allActions = [unit.idleAction, unit.walkAction, unit.runAction];
+    for (const act of allActions) {
+      if (!act || act === targetAction) continue;
+      if (act === prevAction && act.isRunning() && act.getEffectiveWeight() > 0.15) {
+        act.stopFading();
+        act.fadeOut(0.15);
+      } else {
+        act.stop();
       }
-    } else if (targetAction) {
-      targetAction.stopFading();
-      targetAction.enabled = true;
+    }
+
+    const canBlend = Boolean(prevAction && prevAction !== targetAction && prevAction.isRunning() && prevAction.getEffectiveWeight() > 0.15);
+    targetAction.stopFading();
+    targetAction.enabled = true;
+    targetAction.paused = false;
+    targetAction.setEffectiveTimeScale(1);
+    if (canBlend) {
+      targetAction.reset().setEffectiveWeight(1).fadeIn(0.15).play();
+    } else {
       targetAction.setEffectiveWeight(1);
-      targetAction.play();
+      if (!targetAction.isRunning()) targetAction.play();
+    }
+  }
+
+  private enforceValidPoseWeight(unit: AnimatedUnit): void {
+    const acts = [unit.idleAction, unit.walkAction, unit.runAction];
+    let weightSum = 0;
+    for (const act of acts) {
+      if (act && act.enabled && act.isRunning()) {
+        weightSum += act.getEffectiveWeight();
+      }
+    }
+    if (weightSum < 0.75) {
+      const fallback =
+        unit.activeMode === 'run'
+          ? unit.runAction ?? unit.walkAction ?? unit.idleAction
+          : unit.activeMode === 'walk'
+            ? unit.walkAction ?? unit.idleAction
+            : unit.idleAction;
+      if (fallback) {
+        for (const act of acts) {
+          if (act && act !== fallback) act.stop();
+        }
+        fallback.stopFading();
+        fallback.enabled = true;
+        fallback.paused = false;
+        fallback.setEffectiveTimeScale(1);
+        fallback.setEffectiveWeight(1);
+        fallback.play();
+        unit.mixer.update(0.016);
+      }
     }
   }
 
@@ -3010,7 +3079,7 @@ export class DioramaScene {
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
       if (e.shiftKey) this.keysDown.add('shift');
-      const qaAllowed = isQaHotkeyAllowed(Boolean((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV), e);
+      const qaAllowed = isQaHotkeyAllowed(false, e);
       if (k === 'z' || k === 'home') {
         const twoPi = Math.PI * 2;
         this.cameraYaw = ((((this.cameraYaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
@@ -3024,20 +3093,18 @@ export class DioramaScene {
         this.syncDefeatedGatekeepers();
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
+        this.updateAtmosphereAndLights(0);
       } else if (qaAllowed && k === 'f5') {
         e.preventDefault();
         this.activeWaypoints = [];
         this.pendingRecruitClick = null;
-        const warpX = BROKEN_BRIDGE_POS.x;
-        const warpZ = BROKEN_BRIDGE_POS.z + 8.5;
-        this.state.partyX = warpX;
-        this.state.partyZ = warpZ;
-        this.fogCtrl.revealAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, Math.max(28, this.state.getSightRadiusM()), true);
-        this.fogCtrl.revealAt(warpX, warpZ, Math.max(28, this.state.getSightRadiusM()), true);
+        this.state.partyX = START_POS.x;
+        this.state.partyZ = START_POS.z;
+        this.fogCtrl.revealAt(START_POS.x, START_POS.z, Math.max(28, this.state.getSightRadiusM()), true);
         this.snapFormationImmediately();
         EventBus.emit('state:changed', undefined);
         EventBus.emit('toast:show', {
-          text: 'QA: Warped to Broken 2-Arch Bridge overlook (Zone 1)',
+          text: 'QA: Warped to Ashenford Gate',
           tone: 'amber',
         });
       } else if (qaAllowed && k === 'f6') {
@@ -3056,6 +3123,22 @@ export class DioramaScene {
         });
       } else if (qaAllowed && k === 'f7') {
         e.preventDefault();
+        this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
+        const warpX = BROKEN_BRIDGE_POS.x;
+        const warpZ = BROKEN_BRIDGE_POS.z + 8.5;
+        this.state.partyX = warpX;
+        this.state.partyZ = warpZ;
+        this.fogCtrl.revealAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, Math.max(28, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(warpX, warpZ, Math.max(28, this.state.getSightRadiusM()), true);
+        this.snapFormationImmediately();
+        EventBus.emit('state:changed', undefined);
+        EventBus.emit('toast:show', {
+          text: 'QA: Warped to Broken 2-Arch Bridge overlook (Zone 1)',
+          tone: 'amber',
+        });
+      } else if (qaAllowed && k === 'f8') {
+        e.preventDefault();
         const tamsinDef = RECRUIT_DEFS.tamsin;
         this.activeWaypoints = [];
         this.pendingRecruitClick = null;
@@ -3068,23 +3151,10 @@ export class DioramaScene {
           text: 'QA: Warped beside Tamsin (Zone 2 Sunken Outpost) — press [Space] or click Tamsin',
           tone: 'amber',
         });
-      } else if (qaAllowed && k === 'f8') {
-        e.preventDefault();
-        const patrol =
-          this.state.spawner.activePatrols.find((p) => p.zone === 1) ?? this.state.spawner.activePatrols[0];
-        if (patrol) {
-          this.encounterCooldownMs = 0;
-          this.enterCombat({
-            zone: patrol.zone,
-            riskTier: patrol.riskTier,
-            encounterTitle: patrol.name,
-            patrolId: patrol.id,
-            enemies: patrol.members,
-          });
-        }
       } else if (qaAllowed && k === 'f9') {
         e.preventDefault();
         this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
         const warpX = BOSS_CRATER_POS.x - 24.0;
         const warpZ = BOSS_CRATER_POS.z + 21.0;
         const wy = this.state.map.getWalkableHeight(warpX, warpZ);
@@ -3105,6 +3175,7 @@ export class DioramaScene {
         e.preventDefault();
         this.activeWaypoints = [];
         this.pendingRecruitClick = null;
+        this.state.isDefeatRecovery = false;
         this.state.finalBossDefeated = true;
         this.state.carryingBlightCore = true;
         this.state.campaignCompleted = false;
@@ -3127,12 +3198,19 @@ export class DioramaScene {
         this.encounterCooldownMs = 0;
         this.fogCtrl.revealAt(warpX, warpZ, 55, true);
         this.fogCtrl.revealAt(GATE_POS.x, GATE_POS.z, 55, true);
+        this.audio.enableHomewardPreviewUntilGate();
         this.snapFormationImmediately();
         this.state.syncInventoryChanges();
         EventBus.emit('toast:show', {
           text: 'QA: Homeward March active (32m north of Ashenford Gate) — march south to deliver Blight Core',
           tone: 'amber',
         });
+      } else if (qaAllowed && k === 'f11') {
+        e.preventDefault();
+        this.state.cycleTimeDebug();
+        this.fogCtrl.uniforms.uDayFactor.value = this.state.time.getDayFactor();
+        this.fogCtrl.uniforms.uVisionRadius.value = this.state.getSightRadiusM();
+        this.updateAtmosphereAndLights(0);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -3251,8 +3329,7 @@ export class DioramaScene {
       EventBus.on('interact:trigger', () => {
         if (this.activeCombatScene) return;
         if (
-          this.state.carryingBlightCore &&
-          !this.state.campaignCompleted &&
+          this.state.canTriggerCoreDelivery() &&
           (this.state.isInsideAshenford() ||
             Math.hypot(this.state.partyX - GATE_POS.x, this.state.partyZ - GATE_POS.z) <= 22)
         ) {
@@ -3760,8 +3837,7 @@ export class DioramaScene {
       curTerrain = step.curTerrain;
       this.state.updateTime(dt, movedM > 0.002);
       if (
-        this.state.carryingBlightCore &&
-        !this.state.campaignCompleted &&
+        this.state.canTriggerCoreDelivery() &&
         (this.state.isInsideAshenford() ||
           Math.hypot(this.state.partyX - GATE_POS.x, this.state.partyZ - GATE_POS.z) <= 18)
       ) {
@@ -3776,6 +3852,12 @@ export class DioramaScene {
 
     for (let i = 0; i < this.activeCaravanMixers.length; i++) {
       this.activeCaravanMixers[i].update(dt);
+    }
+    if (this.heroUnit) {
+      this.enforceValidPoseWeight(this.heroUnit);
+    }
+    for (let i = 0; i < this.followers.length; i++) {
+      this.enforceValidPoseWeight(this.followers[i].unit);
     }
 
     const px = this.state.partyX;
@@ -4090,8 +4172,9 @@ export class DioramaScene {
   }
 
   private updateFollowersAndCart(dt: number): void {
-    const posAlpha = 1 - Math.exp(-13 * dt);
-    const rotAlpha = 1 - Math.exp(-11 * dt);
+    const posAlpha = dt > 0 ? 1 - Math.exp(-8.5 * dt) : 1;
+    const rotAlpha = dt > 0 ? 1 - Math.exp(-9.5 * dt) : 1;
+    const spdAlpha = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
 
     for (const f of this.followers) {
       const target = this.sampleBreadcrumbByDist(f.distM);
@@ -4100,7 +4183,7 @@ export class DioramaScene {
       const nz = curPos.z + (target.z - curPos.z) * posAlpha;
       const stepDist = Math.hypot(nx - curPos.x, nz - curPos.z);
       const speed = dt > 0.0001 ? stepDist / dt : 0;
-      f.currentSpeedMps += (speed - f.currentSpeedMps) * Math.min(1, dt * 10);
+      f.currentSpeedMps += (speed - f.currentSpeedMps) * spdAlpha;
 
       const y = this.state.map.getWalkableHeight(nx, nz);
       curPos.set(nx, y, nz);
@@ -4114,11 +4197,15 @@ export class DioramaScene {
         f.unit.root.quaternion.slerp(this._qTarget, rotAlpha);
       }
 
-      const moving = f.currentSpeedMps > 0.18 || (this.heroMoving && leadDist > 0.05);
-      const fMode = !moving ? 'idle' : f.currentSpeedMps > 7.5 || this.heroSprinting ? 'run' : 'walk';
+      if (!f.isWalking && f.currentSpeedMps > 0.35) {
+        f.isWalking = true;
+      } else if (f.isWalking && f.currentSpeedMps < 0.12 && !this.heroMoving) {
+        f.isWalking = false;
+      }
+      const fMode = !f.isWalking ? 'idle' : f.currentSpeedMps > 7.5 || this.heroSprinting ? 'run' : 'walk';
       this.setUnitMode(f.unit, fMode);
       const fAct = fMode === 'run' ? (f.unit.runAction ?? f.unit.walkAction) : f.unit.walkAction;
-      if (fAct && moving) {
+      if (fAct && f.isWalking) {
         fAct.timeScale = THREE.MathUtils.clamp(f.currentSpeedMps / (fMode === 'run' ? 5.2 : 3.4), 0.65, 1.8);
       }
     }
@@ -4130,6 +4217,7 @@ export class DioramaScene {
     const dnz = dCur.z + (dTarget.z - dCur.z) * posAlpha;
     const dStep = Math.hypot(dnx - dCur.x, dnz - dCur.z);
     const dSpeed = dt > 0.0001 ? dStep / dt : 0;
+    this.donkeySmoothedSpeed += (dSpeed - this.donkeySmoothedSpeed) * spdAlpha;
     const dy = this.state.map.getWalkableHeight(dnx, dnz);
     dCur.set(dnx, dy, dnz);
     this.setContactShadow(this.donkeyUnit.shadowIdx, dnx, dy, dnz, this.donkeyUnit.shadowScale, this.donkeyUnit.root.visible);
@@ -4140,10 +4228,14 @@ export class DioramaScene {
       this._qTarget.setFromAxisAngle(this._up, Math.atan2(ddx, ddz));
       this.donkeyUnit.root.quaternion.slerp(this._qTarget, rotAlpha);
     }
-    const donkeyMoving = dSpeed > 0.18 || (this.heroMoving && Math.hypot(ddx, ddz) > 0.05);
-    this.setUnitMode(this.donkeyUnit, donkeyMoving ? 'walk' : 'idle');
-    if (this.donkeyUnit.walkAction && donkeyMoving) {
-      this.donkeyUnit.walkAction.timeScale = THREE.MathUtils.clamp(dSpeed / 3.4, 0.65, 1.8);
+    if (!this.donkeyIsWalking && this.donkeySmoothedSpeed > 0.35) {
+      this.donkeyIsWalking = true;
+    } else if (this.donkeyIsWalking && this.donkeySmoothedSpeed < 0.12 && !this.heroMoving) {
+      this.donkeyIsWalking = false;
+    }
+    this.setUnitMode(this.donkeyUnit, this.donkeyIsWalking ? 'walk' : 'idle');
+    if (this.donkeyUnit.walkAction && this.donkeyIsWalking) {
+      this.donkeyUnit.walkAction.timeScale = THREE.MathUtils.clamp(this.donkeySmoothedSpeed / 3.4, 0.65, 1.8);
     }
 
     if (this.state.transport === 'cart') {
@@ -4263,7 +4355,7 @@ export class DioramaScene {
   }
 
   private triggerCampaignDelivery(): void {
-    if (!this.state.carryingBlightCore || this.state.campaignCompleted) return;
+    if (!this.state.canTriggerCoreDelivery()) return;
     this.activeWaypoints = [];
     this.keysDown.clear();
     this.isPointerDown = false;
@@ -4395,6 +4487,7 @@ export class DioramaScene {
       seed: Math.round(this.state.partyX * 13 + this.state.partyZ * 7 + this.state.day * 97),
     });
 
+    const tEnterStart = performance.now();
     this.activeCombatScene = new CombatScene(
       this.renderer,
       this.parentEl,
@@ -4402,6 +4495,7 @@ export class DioramaScene {
       this.combatAssetPool,
       this.state.gfxQuality,
       (result, recoveryAction) => {
+        const tExitStart = performance.now();
         this.activeCombatScene?.dispose();
         this.activeCombatScene = null;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -4425,6 +4519,13 @@ export class DioramaScene {
             EventBus.emit('save:request', 'Defeat Recovery');
           }
           this.encounterCooldownMs = 3000;
+          const prevPerf = ((window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ as Record<string, number> | undefined) ?? {};
+          const mergedPerf = {
+            ...prevPerf,
+            lastExitMs: Number((performance.now() - tExitStart).toFixed(1)),
+          };
+          (window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ = mergedPerf;
+          document.getElementById('hud-root')?.setAttribute('data-combat-perf', JSON.stringify(mergedPerf));
           return;
         }
 
@@ -4433,6 +4534,13 @@ export class DioramaScene {
           const pushZ = Math.min(968, this.state.partyZ + 5.5);
           this.state.partyZ = pushZ;
           this.snapFormationImmediately();
+          const prevPerf = ((window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ as Record<string, number> | undefined) ?? {};
+          const mergedPerf = {
+            ...prevPerf,
+            lastExitMs: Number((performance.now() - tExitStart).toFixed(1)),
+          };
+          (window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ = mergedPerf;
+          document.getElementById('hud-root')?.setAttribute('data-combat-perf', JSON.stringify(mergedPerf));
           return;
         }
 
@@ -4456,9 +4564,24 @@ export class DioramaScene {
           });
         }
         EventBus.emit('save:request', `Victory: ${opts.encounterTitle}`);
+        const prevPerf = ((window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ as Record<string, number> | undefined) ?? {};
+        const mergedPerf = {
+          ...prevPerf,
+          lastExitMs: Number((performance.now() - tExitStart).toFixed(1)),
+        };
+        (window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ = mergedPerf;
+        document.getElementById('hud-root')?.setAttribute('data-combat-perf', JSON.stringify(mergedPerf));
       },
       () => this.state.syncInventoryChanges()
     );
+    const enterMs = Number((performance.now() - tEnterStart).toFixed(1));
+    const prevPerf = ((window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ as Record<string, number> | undefined) ?? {};
+    const mergedEnterPerf = {
+      ...prevPerf,
+      lastEnterMs: enterMs,
+    };
+    (window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ = mergedEnterPerf;
+    document.getElementById('hud-root')?.setAttribute('data-combat-perf', JSON.stringify(mergedEnterPerf));
   }
 
   private updatePatrolsStalkersAndWildlife(dt: number): void {
@@ -4773,60 +4896,19 @@ export class DioramaScene {
     this.fogCtrl.uniforms.uDayFactor.value = this.state.time.getDayFactor();
     this.fogCtrl.uniforms.uVisionRadius.value = this.state.getSightRadiusM();
 
-    const h = this.state.time.timeHours;
-    let sunHex = 0xffebd2;
-    let sunInt = 1.72;
-    let sunElev = 32;
-    let sunAzim = 28;
-    let skyHex = 0xb8d2f0;
-    let gndHex = 0x5c5848;
-    let hemiInt = 1.05;
-    let fogHex = 0xa8c2d2;
-    let nightFactor = 0;
+    const lp = computeTimeLightingParams(this.state.time.timeHours);
+    const sunHex = lp.sunHex;
+    const sunInt = lp.sunInt;
+    const sunElev = lp.sunElevY;
+    const sunAzim = lp.sunAzimX;
+    const sunAzimZ = lp.sunAzimZ;
+    const skyHex = lp.skyHex;
+    const gndHex = lp.gndHex;
+    const hemiInt = lp.hemiInt;
+    const fogHex = lp.fogHex;
+    const nightFactor = lp.nightFactor;
 
-    if (h >= 6 && h < 12) {
-      const t = (h - 6) / 6;
-      sunHex = t < 0.3 ? 0xffdfb8 : 0xffe4be;
-      sunInt = 1.82 + t * 0.12;
-      sunElev = 28 + t * 8;
-      sunAzim = 32 - t * 6;
-      skyHex = 0xb4cde8;
-      gndHex = 0x524c3e;
-      hemiInt = 0.98;
-      fogHex = 0x9bb4c4;
-    } else if (h >= 12 && h < 17) {
-      sunHex = 0xffefd4;
-      sunInt = 1.94;
-      sunElev = 38;
-      sunAzim = 22;
-      skyHex = 0xbed6ef;
-      gndHex = 0x585242;
-      hemiInt = 1.04;
-      fogHex = 0xa8c0cf;
-    } else if (h >= 17 && h < 20) {
-      // Dusk: warm golden hour sun (#f29a4b) + violet-slate shadows (#6c5c76)
-      const t = (h - 17) / 3;
-      sunHex = this._cA.setHex(0xf29a4b).lerp(this._cB.setHex(0xcf825a), t).getHex();
-      sunInt = 1.90 - t * 0.56;
-      sunElev = 28 - t * 6;
-      sunAzim = 30;
-      skyHex = this._cA.setHex(0xb98d84).lerp(this._cB.setHex(0x6c5c76), t).getHex();
-      gndHex = this._cA.setHex(0x68564d).lerp(this._cB.setHex(0x3c3a4c), t).getHex();
-      hemiInt = 1.14 - t * 0.26;
-      fogHex = this._cA.setHex(0x9c7c82).lerp(this._cB.setHex(0x3b405a), t).getHex();
-      nightFactor = t * 0.72;
-    } else {
-      // Night: readable silver-blue moonlight + warm 16m lantern pool
-      nightFactor = 1;
-      sunHex = 0x8cb4ec;
-      sunInt = 0.68;
-      sunElev = 34;
-      sunAzim = -20;
-      skyHex = 0x688cc6;
-      gndHex = 0x222f44;
-      hemiInt = 0.62;
-      fogHex = 0x1c283d;
-    }
+    this.scene.environmentIntensity = lp.environmentIntensity;
 
     const bw = this.state.map.getBiomeWeights(this.state.partyX, this.state.partyZ);
     this._cA.setHex(fogHex);
@@ -4838,21 +4920,21 @@ export class DioramaScene {
     this.sceneFog.color.copy(this._cA);
     this.fogCtrl.uniforms.uFogColor.value.copy(this._cA);
 
-    const baseFogDens = BASE_FOG_DENSITY * (1 + bw.z2 * 0.22 + bw.z3 * 0.32 + nightFactor * 0.16);
+    const baseFogDens = BASE_FOG_DENSITY * lp.fogDensityMult * (1 + bw.z2 * 0.22 + bw.z3 * 0.32);
     const dynFog = baseFogDens * (DEFAULT_ZOOM_DIST / Math.max(DEFAULT_ZOOM_DIST, this.zoomDist));
     this.sceneFog.density = dynFog;
     this.waterObj.material.uniforms.uFogDensity.value = dynFog;
-    this.waterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, 22).normalize();
+    this.waterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, sunAzimZ).normalize();
     this.waterObj.material.uniforms.uSkyColor.value.setHex(skyHex);
     if (this.swampWaterObj) {
       this.swampWaterObj.material.uniforms.uFogDensity.value = dynFog;
-      this.swampWaterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, 22).normalize();
+      this.swampWaterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, sunAzimZ).normalize();
       this.swampWaterObj.material.uniforms.uSkyColor.value.setHex(skyHex);
     }
 
     this.sunLight.color.setHex(sunHex);
     this.sunLight.intensity = sunInt;
-    this.sunLight.position.set(snapX + sunAzim, sunElev, snapZ + 22);
+    this.sunLight.position.set(snapX + sunAzim, sunElev, snapZ + sunAzimZ);
     this.hemiLight.color.setHex(skyHex);
     this.hemiLight.groundColor.setHex(gndHex);
     this.hemiLight.intensity = hemiInt;
@@ -4878,12 +4960,12 @@ export class DioramaScene {
     }
     const dreadIntensity = minThreatDist < 25 ? Math.max(0, Math.min(1, 1 - minThreatDist / 25)) : 0;
 
-    const isDuskOrNight = h >= 17 || h < 6;
     if (this.bramwellTorchGroup) {
-      this.bramwellTorchGroup.visible = isDuskOrNight;
+      this.bramwellTorchGroup.visible = lp.torchOn;
     }
 
-    const torchOwner = this.followers[1]?.unit.root.position ?? this.heroUnit?.root.position;
+    const bramFollower = this.followers.find((f) => f.specialistId === 'cook');
+    const torchOwner = bramFollower?.unit.root.position ?? this.heroUnit?.root.position;
     if (torchOwner) {
       this.partyLight.position.set(torchOwner.x, torchOwner.y + 2.1, torchOwner.z);
     }
@@ -4891,9 +4973,11 @@ export class DioramaScene {
       dreadIntensity > 0.05
         ? Math.sin(this.dreadFlickerPhase) * 0.55 + Math.cos(this.dreadFlickerPhase * 1.7) * 0.45
         : Math.sin(this.dreadFlickerPhase * 0.25) * 0.10;
-    this.partyLight.distance = nightFactor > 0.2 ? 32 : 22;
-    this.partyLight.intensity = isDuskOrNight
-      ? Math.max(0.85, 2.3 + nightFactor * 3.7 + flicker * (0.4 + dreadIntensity * 2.4))
+    this.partyLight.color.setHex(0xff9b3d);
+    this.partyLight.decay = 1.3;
+    this.partyLight.distance = nightFactor > 0.3 ? 34 : 26;
+    this.partyLight.intensity = lp.torchOn
+      ? Math.max(2.6, 3.8 + nightFactor * 4.4 + flicker * (0.55 + dreadIntensity * 2.4))
       : 0;
 
     if (this.lightAnchors.length > 0) {
@@ -5025,6 +5109,8 @@ export class DioramaScene {
         time: this.state.time.getFormattedTime(),
         phase: this.state.time.getPhaseLabel(),
         dayFactor: Number(this.state.time.getDayFactor().toFixed(2)),
+        envIntensity: Number((this.scene.environmentIntensity ?? 0.65).toFixed(2)),
+        torchOn: Boolean(this.bramwellTorchGroup?.visible),
         gfxQuality: this.state.gfxQuality,
         shadowMapSize,
         activeTrees: this.lastActiveTreeCount,
@@ -5113,7 +5199,11 @@ export class DioramaScene {
 
   public resetNewExpedition(): void {
     this.activeWaypoints = [];
+    this.pendingGatekeeperPatrol = null;
+    this.pendingRecruitClick = null;
+    this.encounterCooldownMs = 0;
     this.state.resetToNewExpedition();
+    this.audio.resetForNewExpedition();
     this.fogCtrl.resetToInitial();
     this.cameraYaw = 0;
     this.targetCameraYaw = 0;
@@ -5134,7 +5224,7 @@ export class DioramaScene {
   private syncPartyFollowers(): void {
     const desiredIds = this.state.party.slice(1).map((m) => m.id);
     const desiredSet = new Set(desiredIds);
-    const existingById = new Map<SpecialistId, { specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }>();
+    const existingById = new Map<SpecialistId, { specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number; isWalking: boolean }>();
 
     for (const f of this.followers) {
       if (!desiredSet.has(f.specialistId)) {
@@ -5151,7 +5241,7 @@ export class DioramaScene {
       }
     }
 
-    const nextFollowers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number }> = [];
+    const nextFollowers: Array<{ specialistId: SpecialistId; unit: AnimatedUnit; distM: number; currentSpeedMps: number; isWalking: boolean }> = [];
     desiredIds.forEach((specId, idx) => {
       const distM = (idx + 1) * 1.85;
       const existing = existingById.get(specId);
@@ -5164,7 +5254,7 @@ export class DioramaScene {
       const pt = this.sampleBreadcrumbByDist(distM);
       const unit = this.spawnFollowerUnitFn(specId, pt.x, pt.z);
       if (unit) {
-        nextFollowers.push({ specialistId: specId, unit, distM, currentSpeedMps: 0 });
+        nextFollowers.push({ specialistId: specId, unit, distM, currentSpeedMps: 0, isWalking: false });
       }
     });
     this.followers = nextFollowers;
@@ -5205,6 +5295,7 @@ export class DioramaScene {
       this.heroUnit.root.rotation.set(0, pyaw, 0);
       this.setContactShadow(this.heroUnit.shadowIdx, px, y, pz, this.heroUnit.shadowScale, true);
       this.setUnitMode(this.heroUnit, 'idle');
+      this.enforceValidPoseWeight(this.heroUnit);
       this.heroUnit.mixer.update(0.016);
     }
     this.followers.forEach((f) => {
@@ -5213,8 +5304,10 @@ export class DioramaScene {
       f.unit.root.position.set(pt.x, fy, pt.z);
       f.unit.root.rotation.set(0, pyaw, 0);
       f.currentSpeedMps = 0;
+      f.isWalking = false;
       this.setContactShadow(f.unit.shadowIdx, pt.x, fy, pt.z, f.unit.shadowScale, true);
       this.setUnitMode(f.unit, 'idle');
+      this.enforceValidPoseWeight(f.unit);
       f.unit.mixer.update(0.016);
     });
     if (this.donkeyUnit) {
@@ -5222,6 +5315,8 @@ export class DioramaScene {
       const dy = this.state.map.getWalkableHeight(dPt.x, dPt.z);
       this.donkeyUnit.root.position.set(dPt.x, dy, dPt.z);
       this.donkeyUnit.root.rotation.set(0, pyaw, 0);
+      this.donkeySmoothedSpeed = 0;
+      this.donkeyIsWalking = false;
       this.setContactShadow(this.donkeyUnit.shadowIdx, dPt.x, dy, dPt.z, this.donkeyUnit.shadowScale, this.state.transport !== 'backpack');
       this.setUnitMode(this.donkeyUnit, 'idle');
       this.donkeyUnit.mixer.update(0.016);
@@ -5257,6 +5352,9 @@ export class DioramaScene {
     this.destroyed = true;
     this.activeCombatScene?.dispose();
     this.activeCombatScene = null;
+    if (this.combatAssetPool) {
+      disposeCombatCache(this.combatAssetPool);
+    }
     cancelAnimationFrame(this.rafId);
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];

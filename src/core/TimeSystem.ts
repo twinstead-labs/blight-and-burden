@@ -3,7 +3,115 @@ export const START_TIME_HOURS = 8.5; // Day 1 starts at 08:30 (Morning)
 
 export type DayPhase = 'morning' | 'day' | 'dusk' | 'night';
 
-const DEBUG_PHASE_CYCLE: readonly number[] = [8.5, 13.5, 18.75, 22.5];
+const DEBUG_PHASE_CYCLE: readonly number[] = [8.5, 13.0, 18.75, 22.5];
+
+export interface TimeLightingParams {
+  phase: DayPhase;
+  sunHex: number;
+  sunInt: number;
+  sunAzimX: number;
+  sunElevY: number;
+  sunAzimZ: number;
+  skyHex: number;
+  gndHex: number;
+  hemiInt: number;
+  fogHex: number;
+  fogDensityMult: number;
+  environmentIntensity: number;
+  nightFactor: number;
+  torchOn: boolean;
+}
+
+function lerpHex(hexA: number, hexB: number, t: number): number {
+  const k = Math.max(0, Math.min(1, t));
+  const ar = (hexA >> 16) & 0xff;
+  const ag = (hexA >> 8) & 0xff;
+  const ab = hexA & 0xff;
+  const br = (hexB >> 16) & 0xff;
+  const bg = (hexB >> 8) & 0xff;
+  const bb = hexB & 0xff;
+  const r = Math.round(ar + (br - ar) * k);
+  const g = Math.round(ag + (bg - ag) * k);
+  const b = Math.round(ab + (bb - ab) * k);
+  return (r << 16) | (g << 8) | b;
+}
+
+export function computeTimeLightingParams(timeHours: number): TimeLightingParams {
+  const h = ((timeHours % 24) + 24) % 24;
+  if (h >= 6 && h < 12) {
+    const t = (h - 6) / 6;
+    return {
+      phase: 'morning',
+      sunHex: lerpHex(0xffd3a0, 0xffdfb8, t),
+      sunInt: 1.72 + t * 0.2,
+      sunAzimX: 42 - t * 18,
+      sunElevY: 20 + t * 18,
+      sunAzimZ: 16,
+      skyHex: 0xb6cde8,
+      gndHex: 0x544a3a,
+      hemiInt: 0.92,
+      fogHex: 0x9bb2c2,
+      fogDensityMult: 1.0,
+      environmentIntensity: 0.55,
+      nightFactor: 0,
+      torchOn: false,
+    };
+  }
+  if (h >= 12 && h < 17) {
+    const t = (h - 12) / 5;
+    return {
+      phase: 'day',
+      sunHex: 0xfff2dc,
+      sunInt: 2.02,
+      sunAzimX: 14 - t * 18,
+      sunElevY: 50,
+      sunAzimZ: 18,
+      skyHex: 0xc2daf4,
+      gndHex: 0x5c5646,
+      hemiInt: 1.06,
+      fogHex: 0xaac2d1,
+      fogDensityMult: 0.96,
+      environmentIntensity: 0.65,
+      nightFactor: 0,
+      torchOn: false,
+    };
+  }
+  if (h >= 17 && h < 20) {
+    const t = (h - 17) / 3;
+    return {
+      phase: 'dusk',
+      sunHex: lerpHex(0xf28c3e, 0xc45638, t),
+      sunInt: 1.55 - t * 0.65,
+      sunAzimX: -32 - t * 18,
+      sunElevY: 22 - t * 9,
+      sunAzimZ: 12,
+      skyHex: lerpHex(0xb6776e, 0x564468, t),
+      gndHex: lerpHex(0x59423a, 0x29263b, t),
+      hemiInt: 0.86 - t * 0.34,
+      fogHex: lerpHex(0x90676c, 0x2e314d, t),
+      fogDensityMult: 1.05 + t * 0.14,
+      environmentIntensity: 0.36 - t * 0.1,
+      nightFactor: 0.25 + t * 0.5,
+      torchOn: true,
+    };
+  }
+  return {
+    phase: 'night',
+    sunHex: 0x7da7e8,
+    sunInt: 0.46,
+    sunAzimX: -28,
+    sunElevY: 34,
+    sunAzimZ: -20,
+    skyHex: 0x415e8f,
+    gndHex: 0x151e30,
+    hemiInt: 0.4,
+    fogHex: 0x121c2e,
+    fogDensityMult: 1.24,
+    environmentIntensity: 0.15,
+    nightFactor: 1,
+    torchOn: true,
+  };
+}
 
 export interface TimeStepResult {
   phaseChanged: boolean;

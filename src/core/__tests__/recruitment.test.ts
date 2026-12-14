@@ -229,7 +229,7 @@ describe('Gate 4.1B — Specialist Recruitment & 5-6 Crew Scaling', () => {
     expect(allies).toHaveLength(6);
     const occupied = new Set<string>();
     for (const u of allies) {
-      expect(u.row === 7 || u.row === 8).toBe(true);
+      expect(u.row === 9 || u.row === 10).toBe(true);
       expect(engine.obstacles[u.row][u.col]).toBe('none');
       const key = `${u.col},${u.row}`;
       expect(occupied.has(key)).toBe(false);

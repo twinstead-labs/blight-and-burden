@@ -232,11 +232,12 @@ describe('Gate 4.3B — Homeward March, 100% Creep Loss & Dynamic Epilogue', () 
     }
   });
 
-  it('guards Ctrl+Shift+Alt+F10 in production while allowing bare F10 only in DEV', () => {
+  it('guards Ctrl+Shift+Alt+F5-F11 strictly across BOTH DEV and production modes', () => {
     expect(isQaHotkeyAllowed(false, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(false);
     expect(isQaHotkeyAllowed(false, { ctrlKey: true, shiftKey: true, altKey: false })).toBe(false);
     expect(isQaHotkeyAllowed(false, { ctrlKey: true, shiftKey: true, altKey: true })).toBe(true);
-    expect(isQaHotkeyAllowed(true, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(true);
+    expect(isQaHotkeyAllowed(true, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(false);
+    expect(isQaHotkeyAllowed(true, { ctrlKey: true, shiftKey: true, altKey: true })).toBe(true);
   });
 
   it('maintains SaveManager backward compatibility and persists campaignCompleted, endingTier & pursuitClearedIds', () => {

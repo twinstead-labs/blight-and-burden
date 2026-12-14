@@ -21,7 +21,7 @@ import { GridInventory } from './GridInventory.ts';
 import { MonsterSpawner } from './MonsterSpawner.ts';
 import { SPECIALIST_TO_RECRUIT_KEY, type RecruitId } from './RecruitmentSystem.ts';
 import type { CampaignTelemetry, SavePayloadV1 } from './SaveManager.ts';
-import { TimeSystem } from './TimeSystem.ts';
+import { START_TIME_HOURS, TimeSystem } from './TimeSystem.ts';
 import {
   DEFAULT_VILLAGE_LEVELS,
   getUnlockedTransportFromStables,
@@ -171,6 +171,7 @@ export class WorldProofState {
   public campaignCompleted = false;
   public endingTier: EndingTierId | null = null;
   public campaignFailed = false;
+  public isDefeatRecovery = false;
   public readonly party: CrewMember[];
   public readonly inventory: GridInventory;
   public readonly visitedWaystations = new Set<string>();
@@ -326,6 +327,20 @@ export class WorldProofState {
 
   public canSprint(): boolean {
     return this.party.some((m) => m.stamina > 0);
+  }
+
+  public hasBlightCoreInInventory(): boolean {
+    return this.inventory.countItem('blight_core') > 0;
+  }
+
+  public canTriggerCoreDelivery(): boolean {
+    return (
+      !this.isDefeatRecovery &&
+      this.carryingBlightCore &&
+      this.finalBossDefeated &&
+      !this.campaignCompleted &&
+      this.hasBlightCoreInInventory()
+    );
   }
 
   public checkCampaignCreepLoss(): boolean {
@@ -495,6 +510,13 @@ export class WorldProofState {
     this.totalDistanceM += dist;
 
     const terrain = this.map.terrainAt(newX, newZ);
+    if (
+      this.isDefeatRecovery &&
+      !this.isInsideAshenford(newX, newZ) &&
+      Math.hypot(newX - GATE_POS.x, newZ - GATE_POS.z) > 22
+    ) {
+      this.isDefeatRecovery = false;
+    }
     let toast: ToastPayload | undefined;
     let lootedSalvageId: string | undefined;
 
@@ -860,6 +882,7 @@ export class WorldProofState {
     this.campaignCompleted = Boolean(save.campaignCompleted);
     this.endingTier = save.endingTier ?? null;
     this.campaignFailed = false;
+    this.isDefeatRecovery = false;
     this.pursuitClearedIds.clear();
     (save.pursuitClearedIds ?? []).forEach((id) => this.pursuitClearedIds.add(id));
     this.transport = save.transportTier ?? 'backpack';
@@ -1012,6 +1035,7 @@ export class WorldProofState {
   }
 
   public recoverPartyAtAshenfordGate(): void {
+    this.isDefeatRecovery = true;
     this.partyX = START_POS.x;
     this.partyZ = START_POS.z;
     for (const m of this.party) {
@@ -1035,11 +1059,43 @@ export class WorldProofState {
   }
 
   public resetToNewExpedition(): void {
+    this.isDefeatRecovery = false;
+    this.carryingBlightCore = false;
+    this.finalBossDefeated = false;
+    this.campaignCompleted = false;
+    this.campaignFailed = false;
+    this.endingTier = null;
+    this.blightCreep = 0;
+    this.coreRadHourAccum = 0;
+    this.pursuitClearedIds.clear();
+    this.clearedLairIds.clear();
+    this.lootedPois.clear();
+    this.discoveredPois.clear();
+    this.lootedSalvageIds.clear();
+    this.visitedWaystations.clear();
+    this.discoveredHavens.clear();
+    this.discoveredHavens.add('ashenford');
+    this.inventory.removeAllByItemId('blight_core');
+
     const fresh = new WorldProofState();
     this.applySavedState(fresh.buildSavePayload(''));
+
+    this.isDefeatRecovery = false;
+    this.carryingBlightCore = false;
+    this.finalBossDefeated = false;
+    this.campaignCompleted = false;
+    this.campaignFailed = false;
+    this.endingTier = null;
+    this.blightCreep = 0;
+    this.coreRadHourAccum = 0;
+    this.pursuitClearedIds.clear();
+    this.inventory.removeAllByItemId('blight_core');
+    this.time.day = 1;
+    this.time.timeHours = START_TIME_HOURS;
+    this.day = 1;
     this.totalDistanceM = 0;
     this.lastHudBroadcastDist = 0;
-    EventBus.emit('state:changed', undefined);
+    this.syncInventoryChanges();
   }
 
   public toggleMute(): void {

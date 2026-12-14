@@ -3,6 +3,7 @@ import { EventBus, type CombatSfxKind } from './EventBus.ts';
 import { BLACKSMITH_FORGE_POS } from './ashenfordLayout.ts';
 import {
   BOSS_CRATER_POS,
+  GATE_POS,
   WAYSTATION_1_POS,
   WAYSTATION_2_POS,
   ZONE_1_MIN_Z,
@@ -78,21 +79,21 @@ const ALL_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = [
 ];
 
 const COMBAT_SFX_KEY_TO_FILE: Partial<Record<CombatSfxKind, { file: CombatSfxFileKey; gain: number; jitter: boolean }>> = {
-  combat_start: { file: 'sfx_combat_start', gain: 0.52, jitter: false },
-  sword_hit: { file: 'sfx_sword_hit', gain: 0.51, jitter: true },
-  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.52, jitter: true },
-  shield_block: { file: 'sfx_shield_block', gain: 0.51, jitter: true },
-  magic_cast: { file: 'sfx_magic_cast', gain: 0.51, jitter: true },
-  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.50, jitter: true },
-  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.58, jitter: true },
-  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.52, jitter: true },
-  monster_roar: { file: 'sfx_monster_roar', gain: 0.58, jitter: true },
-  monster_die: { file: 'sfx_monster_die', gain: 0.53, jitter: true },
-  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.60, jitter: false },
-  player_die: { file: 'sfx_player_die', gain: 0.54, jitter: true },
-  heal_potion: { file: 'sfx_heal_potion', gain: 0.51, jitter: true },
-  victory: { file: 'sfx_victory', gain: 0.58, jitter: false },
-  defeat: { file: 'sfx_defeat', gain: 0.58, jitter: false },
+  combat_start: { file: 'sfx_combat_start', gain: 0.28, jitter: false },
+  sword_hit: { file: 'sfx_sword_hit', gain: 0.27, jitter: true },
+  bow_shoot: { file: 'sfx_bow_shoot', gain: 0.28, jitter: true },
+  shield_block: { file: 'sfx_shield_block', gain: 0.27, jitter: true },
+  magic_cast: { file: 'sfx_magic_cast', gain: 0.27, jitter: true },
+  hit_flesh_monster: { file: 'sfx_hit_flesh_monster', gain: 0.26, jitter: true },
+  hit_flesh_boss: { file: 'sfx_hit_flesh_boss', gain: 0.31, jitter: true },
+  hit_flesh_player_men: { file: 'sfx_hit_flesh_player_men', gain: 0.28, jitter: true },
+  monster_roar: { file: 'sfx_monster_roar', gain: 0.30, jitter: true },
+  monster_die: { file: 'sfx_monster_die', gain: 0.28, jitter: true },
+  monster_boss_die: { file: 'sfx_monster_boss_die', gain: 0.32, jitter: false },
+  player_die: { file: 'sfx_player_die', gain: 0.29, jitter: true },
+  heal_potion: { file: 'sfx_heal_potion', gain: 0.27, jitter: true },
+  victory: { file: 'sfx_victory', gain: 0.31, jitter: false },
+  defeat: { file: 'sfx_defeat', gain: 0.31, jitter: false },
 };
 
 export interface AudioEnvParams {
@@ -111,10 +112,10 @@ export interface AudioManagerDeps {
   fetchAudio?: (url: string) => Promise<ArrayBuffer | null>;
 }
 
-const AMBIENCE_BUS_NOMINAL = 0.85;
-const FOOTSTEP_BUS_NOMINAL = 0.85;
+const AMBIENCE_BUS_NOMINAL = 0.68;
+const FOOTSTEP_BUS_NOMINAL = 0.76;
 export const COMBAT_MUSIC_BUS_NOMINAL = 0.92;
-export const COMBAT_SFX_BUS_NOMINAL = 0.65;
+export const COMBAT_SFX_BUS_NOMINAL = 0.56;
 const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
   (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
 );
@@ -177,6 +178,9 @@ export class AudioManager {
   // Cadence & Dread Modulation State
   private strideTimerS = 0.25;
   private inBattleMode = false;
+  private homewardTensionActive = false;
+  private homewardPreviewUntilGate = false;
+  private homewardReliefPlayed = false;
   private targetDread = 0;
   private currentDread = 0;
   private lastFilterHz = 20000;
@@ -461,6 +465,43 @@ export class AudioManager {
     return this.footstepBus?.gain.value ?? FOOTSTEP_BUS_NOMINAL;
   }
 
+  public isHomewardTensionActive(): boolean {
+    return this.homewardTensionActive;
+  }
+
+  public enableHomewardPreviewUntilGate(): void {
+    this.homewardPreviewUntilGate = true;
+    this.homewardReliefPlayed = false;
+  }
+
+  public resetForNewExpedition(): void {
+    this.inBattleMode = false;
+    this.battleAmbActive = false;
+    this.homewardTensionActive = false;
+    this.homewardPreviewUntilGate = false;
+    this.homewardReliefPlayed = false;
+    this.pendingCombatStartSfx = false;
+    this.targetDread = 0;
+    this.currentDread = 0;
+    this.lastFilterHz = 20000;
+    this.lastAmbienceBusScalar = AMBIENCE_BUS_NOMINAL;
+    this.stopBattleAmbience();
+    if (this.dreadFilter) {
+      this.dreadFilter.frequency.value = 20000;
+      this.dreadFilter.Q.value = 0.707;
+    }
+    this.activeBgmKey = null;
+    for (const k of ALL_BGM_KEYS) {
+      this.bgmTargets.set(k, 0);
+      const gNode = this.bgmGains.get(k);
+      if (gNode) this.rampGainSafe(gNode.gain, 0, 0.15);
+    }
+    for (const a of this.bgmEls.values()) {
+      if (!a.paused) a.pause();
+    }
+    this.syncAudioDebugAttrs();
+  }
+
   public getBusStructureSnapshot(): {
     hasMasterBus: boolean;
     hasMasterLimiter: boolean;
@@ -523,6 +564,7 @@ export class AudioManager {
     muted: boolean;
     activeLoopCount: number;
     activeLoopKeys: string[];
+    homewardTension: boolean;
   } {
     const activeLoopKeys: string[] = [];
     for (const [k, entry] of this.ambLoops) {
@@ -530,7 +572,7 @@ export class AudioManager {
         activeLoopKeys.push(k);
       }
     }
-    if (this.inBattleMode && this.activeBgmKey && (this.bgmTargets.get(this.activeBgmKey) ?? 0) > 0.005) {
+    if ((this.inBattleMode || this.homewardTensionActive) && this.activeBgmKey && (this.bgmTargets.get(this.activeBgmKey) ?? 0) > 0.005) {
       activeLoopKeys.push(this.activeBgmKey);
     }
     if (this.battleAmbActive && this.battleAmbSource) {
@@ -548,6 +590,7 @@ export class AudioManager {
       muted: this.state.muted,
       activeLoopCount: activeLoopKeys.length,
       activeLoopKeys,
+      homewardTension: this.homewardTensionActive,
     };
   }
 
@@ -636,11 +679,11 @@ export class AudioManager {
     this.lastScheduledMasterGain = initialMaster;
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.value = -2;
-      limiter.knee.value = 6;
+      limiter.threshold.value = -4;
+      limiter.knee.value = 10;
       limiter.ratio.value = 12;
-      limiter.attack.value = 0.003;
-      limiter.release.value = 0.12;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.15;
       this.masterBus.connect(limiter);
       limiter.connect(ctx.destination);
       this.masterLimiter = limiter;
@@ -652,7 +695,7 @@ export class AudioManager {
     this.dreadFilter = ctx.createBiquadFilter();
     this.dreadFilter.type = 'lowpass';
     this.dreadFilter.frequency.value = 20000;
-    this.dreadFilter.Q.value = 0.85;
+    this.dreadFilter.Q.value = 0.707;
     this.dreadFilter.connect(this.masterBus);
 
     // Tier 2: Category Buses
@@ -938,13 +981,17 @@ export class AudioManager {
       this.pendingCombatStartSfx = false;
       this.setCombatAmbienceActive(false);
     }
-    if (enabled) this.switchBgm('bgm_battle', true);
-    else this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+    if (enabled) {
+      this.homewardTensionActive = false;
+      this.switchBgm('bgm_battle', true, 0.21);
+    } else {
+      this.syncBgmForPosition(this.state.partyX, this.state.partyZ, true);
+    }
   }
 
   public syncBgmForPosition(_x: number, _z: number, _forcePlay = false): void {
-    if (this.destroyed || !this.unlocked || this.inBattleMode) return;
-    // Pure-Ambience Overworld: zero BGM outside combat (Ashenford included)
+    if (this.destroyed || !this.unlocked || this.inBattleMode || this.homewardTensionActive) return;
+    // Pure-Ambience Overworld: zero BGM outside combat & Homeward March tension
     this.activeBgmKey = null;
     for (const k of ALL_BGM_KEYS) {
       this.bgmTargets.set(k, 0);
@@ -954,13 +1001,15 @@ export class AudioManager {
     }
   }
 
-  private switchBgm(target: BgmKey, forcePlay = false): void {
-    if (this.activeBgmKey === target && !forcePlay) return;
+  private switchBgm(target: BgmKey, forcePlay = false, gainOverride?: number): void {
+    const desiredVol = target === 'bgm_battle' ? (gainOverride ?? 0.21) : 0;
+    const prevTarget = this.bgmTargets.get(target) ?? 0;
+    if (this.activeBgmKey === target && !forcePlay && Math.abs(prevTarget - desiredVol) < 0.002) return;
     this.activeBgmKey = target;
 
     for (const k of ALL_BGM_KEYS) {
       // Tier 1 gain depends solely on track role, never masterVolume
-      const vol = k === 'bgm_battle' ? 0.21 : 0;
+      const vol = k === 'bgm_battle' ? desiredVol : 0;
       const gTarget = k === target ? vol : 0;
       this.bgmTargets.set(k, gTarget);
       const gNode = this.bgmGains.get(k);
@@ -1095,7 +1144,7 @@ export class AudioManager {
     src.loop = false;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = 0.14 + Math.random() * 0.10;
+    gain.gain.value = 0.075 + Math.random() * 0.045;
     const dest: AudioNode = this.ambienceBus ?? this.dreadFilter ?? this.ctx.destination;
 
     src.connect(gain);
@@ -1180,10 +1229,52 @@ export class AudioManager {
     const zone: 1 | 2 | 3 = this.currentAudioZone === 'ashenford' ? 1 : this.currentAudioZone;
     const fireDist = env.fireDist ?? this.computeDynamicFireDist();
 
+    if (!this.state.carryingBlightCore || this.state.campaignCompleted) {
+      this.homewardPreviewUntilGate = false;
+      this.homewardReliefPlayed = false;
+    }
+
+    const distToGate = Math.hypot(this.state.partyX - GATE_POS.x, this.state.partyZ - GATE_POS.z);
+    if (distToGate <= 22 || inTownOrGate) {
+      this.homewardPreviewUntilGate = false;
+    }
+
+    const prevTension = this.homewardTensionActive;
+    const shouldTension =
+      !this.inBattleMode &&
+      this.state.carryingBlightCore &&
+      !this.state.campaignCompleted &&
+      !inTownOrGate &&
+      (distToGate > 130 || this.homewardPreviewUntilGate);
+    this.homewardTensionActive = shouldTension;
+
+    if (shouldTension) {
+      // Duck wilderness ambience & route muffled tension bgm_battle through dreadFilter
+      if (this.dreadFilter) {
+        this.lastFilterHz = Math.min(this.lastFilterHz, 2400);
+        this.dreadFilter.frequency.value = this.lastFilterHz;
+      }
+      if (this.unlocked && !this.state.muted) {
+        this.switchBgm('bgm_battle', !prevTension, 0.14);
+      }
+    } else if (prevTension && !this.inBattleMode) {
+      // Crossfade smoothly out of Homeward March tension into calm relief ambience
+      this.activeBgmKey = null;
+      for (const k of ALL_BGM_KEYS) {
+        this.bgmTargets.set(k, 0);
+        const gNode = this.bgmGains.get(k);
+        if (gNode) this.rampGainSafe(gNode.gain, 0, 0.45);
+      }
+      if (this.state.carryingBlightCore && !this.state.campaignCompleted && !this.homewardReliefPlayed) {
+        this.homewardReliefPlayed = true;
+        this.playBuffer('ui_click', 0.16, 1.12, false, this.combatSfxBus);
+      }
+    }
+
     const craterDist = Math.hypot(this.state.partyX - BOSS_CRATER_POS.x, this.state.partyZ - BOSS_CRATER_POS.z);
     const craterProx = Math.max(0, Math.min(1, 1 - craterDist / 160));
 
-    // Set Tier-1 target gains & playbackRates (independent of masterVolume)
+    // Set Tier-1 target gains & playbackRates (per-track headroom normalized against crackle)
     const setTarget = (key: AmbLoopKey, gain: number, playbackRate = 1.0) => {
       const entry = this.ambLoops.get(key);
       if (!entry) return;
@@ -1191,18 +1282,18 @@ export class AudioManager {
       entry.targetRate = playbackRate;
     };
 
-    if (this.inBattleMode || inTownOrGate) {
+    if (this.inBattleMode || inTownOrGate || this.homewardTensionActive) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.40 : 0, 1.0);
+      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.38 : 0, 1.0);
     } else {
       setTarget('amb_ashenford', 0, 1.0);
-      setTarget('amb_z1_day', zone === 1 ? 0.51 * (1 - nightBlend) : 0, 1.0);
-      setTarget('amb_z1_night', zone === 1 ? 0.51 * nightBlend : 0, 1.0);
-      setTarget('amb_z2_mire', zone === 2 ? 0.53 : 0, 1.0 - 0.1 * nightBlend);
-      setTarget('amb_z3_ash', zone === 3 ? 0.55 : 0, 1.0 - 0.12 * nightBlend);
+      setTarget('amb_z1_day', zone === 1 ? 0.45 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.40 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.28 : 0, 1.0 - 0.08 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.30 : 0, 1.0 - 0.10 * nightBlend);
 
       const nightDreadTarget =
-        zone === 1 ? 0.13 : zone === 2 ? 0.28 : 0.38 + 0.13 * craterProx;
+        zone === 1 ? 0.07 : zone === 2 ? 0.14 : 0.20 + 0.07 * craterProx;
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
@@ -1210,10 +1301,10 @@ export class AudioManager {
     const campFireFloor =
       !this.inBattleMode && (this.campFireOverlayActive || (!inTownOrGate && env.campFireBoost))
         ? this.campFireOverlayActive
-          ? 0.30
-          : 0.24
+          ? 0.24
+          : 0.20
         : 0;
-    setTarget('amb_campfire', Math.max(linFire * linFire * 0.29, campFireFloor), 1.0);
+    setTarget('amb_campfire', Math.max(linFire * linFire * 0.24, campFireFloor), 1.0);
 
     // Ramp-safe Tier-1 crossfades (cancelScheduledValues + setValueAtTime + linearRampToValueAtTime)
     const maxSwellStep = (this.inBattleMode ? 0.9 : 0.135) * clampedDt;
@@ -1292,7 +1383,7 @@ export class AudioManager {
                   ? 'footstep_mud'
                   : 'footstep_grass';
           const rateJitter = 0.94 + Math.random() * 0.12;
-          const vol = terrain === 'mud' ? 0.009 : terrain === 'village' ? 0.0072 : 0.0084;
+          const vol = terrain === 'mud' || terrain === 'spore' ? 0.0074 : terrain === 'village' ? 0.0068 : 0.0076;
           this.playBuffer(key, vol, rateJitter, true, this.footstepBus);
         }
       }

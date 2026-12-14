@@ -342,18 +342,18 @@ export class CombatEngine {
     const preferredSlots: Array<[number, number]> =
       partySlice.length <= 4
         ? [
-            [4, 7],
-            [6, 7],
-            [8, 7],
-            [10, 7],
+            [4, 9],
+            [6, 9],
+            [8, 9],
+            [10, 9],
           ]
         : [
-            [4, 7],
-            [6, 7],
-            [8, 7],
-            [10, 7],
-            [5, 8],
-            [9, 8],
+            [2, 9],
+            [4, 9],
+            [6, 9],
+            [8, 9],
+            [10, 9],
+            [12, 9],
           ];
     const occupiedCrew = new Set<string>();
     const pickDeployTile = (idx: number): [number, number] => {
@@ -366,8 +366,9 @@ export class CombatEngine {
           return [pc, pr];
         }
       }
-      for (const r of [7, 8]) {
+      for (const r of [9, 10]) {
         for (let c = 0; c < COMBAT_COLS; c++) {
+          if (r === 10 && c === 7) continue; // reserve [7,10] for Pack Mule / Cart
           const k = `${c},${r}`;
           if (this.obstacles[r]?.[c] === 'none' && !occupiedCrew.has(k)) {
             occupiedCrew.add(k);
@@ -375,7 +376,7 @@ export class CombatEngine {
           }
         }
       }
-      return pref ?? [Math.min(COMBAT_COLS - 1, 4 + idx), 7];
+      return pref ?? [Math.min(COMBAT_COLS - 1, 4 + idx), 9];
     };
 
     partySlice.forEach((m, idx) => {
@@ -437,7 +438,7 @@ export class CombatEngine {
         level: 1,
         xp: 0,
         col: 7,
-        row: 9,
+        row: 10,
         facingYaw: Math.PI,
         hp: trHp,
         maxHp: trHp,
@@ -465,12 +466,12 @@ export class CombatEngine {
 
     const enemyMult = opts.riskTier === 'veteran' ? 1.15 : opts.riskTier === 'stalker' ? 1.2 : 1.0;
     const enemySlots: Array<[number, number]> = [
+      [7, 1],
+      [5, 1],
+      [9, 1],
+      [4, 2],
+      [10, 2],
       [7, 2],
-      [5, 2],
-      [9, 2],
-      [4, 3],
-      [10, 3],
-      [7, 3],
     ];
     opts.enemies.slice(0, 6).forEach((mk, idx) => {
       const prof = MONSTER_PROFILES[mk];
@@ -478,8 +479,8 @@ export class CombatEngine {
       const atk = Math.round(prof.atk * (prof.isBoss ? 1.0 : enemyMult));
       const def = Math.round(prof.def * (prof.isBoss ? 1.0 : enemyMult));
       const [col, row] = prof.isBoss
-        ? [7, 2]
-        : enemySlots[idx] ?? [clamp(4 + idx * 2, 1, COMBAT_COLS - 2), 2 + (idx % 2)];
+        ? [7, 1]
+        : enemySlots[idx] ?? [clamp(4 + idx * 2, 1, COMBAT_COLS - 2), 1 + (idx % 2)];
 
       this.units.push({
         id: `enemy_${mk}_${idx}`,

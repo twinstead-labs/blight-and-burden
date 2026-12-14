@@ -940,10 +940,10 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     fTorin.actedThisRound = false;
     expect(fsEngine.getMovePath(fTorin.id, rom.col + 3, rom.row)?.triggersAoO).toBe(true);
 
-    // 3. QA Hotkey Production Guard
+    // 3. QA Hotkey Strict Ctrl+Shift+Alt Guard (ALL Modes)
     expect(isQaHotkeyAllowed(false, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(false);
     expect(isQaHotkeyAllowed(false, { ctrlKey: true, shiftKey: true, altKey: true })).toBe(true);
-    expect(isQaHotkeyAllowed(true, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(true);
+    expect(isQaHotkeyAllowed(true, { ctrlKey: false, shiftKey: false, altKey: false })).toBe(false);
 
     // 4. WorldMapModal 5:7 Coordinate Mapping Calibration
     const rect = { left: 100, top: 50, width: 350, height: 490 }; // exact 5:7 aspect
@@ -954,11 +954,11 @@ describe('Gate 3.2 — Lv.1-8 Progression & CombatEngine (12x9)', () => {
     expect(br.wx).toBeCloseTo(800, 1);
     expect(br.wz).toBeCloseTo(1120, 1);
 
-    // 5. AudioManager combat bus levels (+15% music, -15% sfx in Gate 4.2A)
+    // 5. AudioManager combat bus levels (normalized headroom mix)
     const am = new AudioManager(new WorldProofState());
     const snap = am.getBusStructureSnapshot();
     expect(snap.combatMusicNominal).toBeCloseTo(0.92, 2);
-    expect(snap.combatSfxNominal).toBeCloseTo(0.65, 2);
+    expect(snap.combatSfxNominal).toBeCloseTo(0.56, 2);
     am.destroy();
   });
 

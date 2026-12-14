@@ -443,10 +443,10 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(busSnap.hasCombatMusicBus).toBe(true);
     expect(busSnap.hasCombatSfxBus).toBe(true);
     expect(busSnap.hasMasterLimiter).toBe(true);
-    expect(busSnap.ambienceNominal).toBeCloseTo(0.85, 2);
-    expect(busSnap.footstepNominal).toBeCloseTo(0.85, 2);
-    expect(audio.getAmbientBusGain()).toBeCloseTo(0.85, 2);
-    expect(audio.getFootstepBusGain()).toBeCloseTo(0.85, 2);
+    expect(busSnap.ambienceNominal).toBeCloseTo(0.68, 2);
+    expect(busSnap.footstepNominal).toBeCloseTo(0.76, 2);
+    expect(audio.getAmbientBusGain()).toBeCloseTo(0.68, 2);
+    expect(audio.getFootstepBusGain()).toBeCloseTo(0.76, 2);
 
     // Triggering combat preload loads deferred combat SFX cleanly
     audio.playBattleMusic(true);
@@ -461,27 +461,27 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       audio.update(0.1, 0, 'road', { isNight: false, timeHours: 10, inAshenford: false, riverDist: 99, fireDist: 99 });
     }
     expect(audio.getDreadFilterFrequency()).toBeGreaterThanOrEqual(18000);
-    expect(audio.getAmbienceGain('amb_z1_day')).toBeCloseTo(0.51, 2);
+    expect(audio.getAmbienceGain('amb_z1_day')).toBeCloseTo(0.45, 2);
     expect(audio.getAmbienceGain('amb_night_dread')).toBeLessThan(0.02);
 
-    // Night in Zone 2 drops amb_z2_mire playbackRate to 0.90 and raises amb_night_dread (~0.28)
+    // Night in Zone 2 drops amb_z2_mire playbackRate to 0.92 and raises normalized amb_night_dread (~0.14)
     state.partyZ = 450;
     for (let i = 0; i < 42; i++) {
       audio.update(0.1, 0, 'mud', { isNight: true, timeHours: 22.5, inAshenford: false, riverDist: 99, fireDist: 99 });
     }
-    expect(audio.getAmbienceRate('amb_z2_mire')).toBeCloseTo(0.90, 2);
-    expect(audio.getAmbienceGain('amb_z2_mire')).toBeCloseTo(0.53, 2);
-    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.24);
+    expect(audio.getAmbienceRate('amb_z2_mire')).toBeCloseTo(0.92, 2);
+    expect(audio.getAmbienceGain('amb_z2_mire')).toBeCloseTo(0.28, 2);
+    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.12);
 
-    // Night in Zone 3 near Boss Crater drops amb_z3_ash rate to 0.88 and escalates dread up to ~0.51
+    // Night in Zone 3 near Boss Crater drops amb_z3_ash rate to 0.90 and escalates dread up to ~0.27
     state.partyX = BOSS_CRATER_POS.x;
     state.partyZ = BOSS_CRATER_POS.z + 5;
     for (let i = 0; i < 42; i++) {
       audio.update(0.1, 0, 'crater', { isNight: true, timeHours: 23, inAshenford: false, riverDist: 99, fireDist: 99 });
     }
-    expect(audio.getAmbienceRate('amb_z3_ash')).toBeCloseTo(0.88, 2);
-    expect(audio.getAmbienceGain('amb_z3_ash')).toBeCloseTo(0.55, 2);
-    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.45);
+    expect(audio.getAmbienceRate('amb_z3_ash')).toBeCloseTo(0.90, 2);
+    expect(audio.getAmbienceGain('amb_z3_ash')).toBeCloseTo(0.30, 2);
+    expect(audio.getAmbienceGain('amb_night_dread')).toBeGreaterThan(0.24);
 
     // Campfire audible within < 13m of WAYSTATION_1_POS
     state.partyX = WAYSTATION_1_POS.x + 2;
@@ -489,9 +489,9 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     for (let i = 0; i < 42; i++) {
       audio.update(0.1, 0, 'forest', { isNight: false, timeHours: 14, inAshenford: false, riverDist: 99 });
     }
-    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.16);
+    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.14);
 
-    // Inside Ashenford (z >= 978) mutes all wilderness loops, fades in amb_ashenford (0.40), and keeps plaza road clear of campfire
+    // Inside Ashenford (z >= 978) mutes all wilderness loops, fades in amb_ashenford (0.38), and keeps plaza road clear of campfire
     state.partyX = WELL_POS.x;
     state.partyZ = WELL_POS.z - 8.5;
     for (let i = 0; i < 42; i++) {
@@ -499,7 +499,7 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     }
     expect(audio.getAmbienceGain('amb_z1_day')).toBe(0);
     expect(audio.getAmbienceGain('amb_z1_night')).toBe(0);
-    expect(audio.getAmbienceGain('amb_ashenford')).toBeCloseTo(0.40, 2);
+    expect(audio.getAmbienceGain('amb_ashenford')).toBeCloseTo(0.38, 2);
     expect(audio.getAmbienceGain('amb_campfire')).toBeLessThan(0.01);
 
     // Blacksmith Forge hearth triggers amb_campfire within < 13m
@@ -508,7 +508,7 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     for (let i = 0; i < 40; i++) {
       audio.update(0.1, 0, 'village', { isNight: false, timeHours: 14, inAshenford: true, riverDist: 99 });
     }
-    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.16);
+    expect(audio.getAmbienceGain('amb_campfire')).toBeGreaterThan(0.14);
 
     // Guard: GFX High <-> Low toggles & Pause/Resume MUST NEVER duplicate ambient sources or reset masterGain to 1.0
     state.setMasterVolume(0.65);
@@ -522,7 +522,7 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(audio.getActiveAmbienceSourceCount()).toBe(7);
     expect(sources.filter((s) => s.loop).length).toBe(loopSourcesAtStart);
     expect(sources.slice(0, loopSourcesAtStart).every((s) => s.startCount === 1)).toBe(true);
-    expect(audio.getAmbienceGain('amb_ashenford')).toBeCloseTo(0.40, 2);
+    expect(audio.getAmbienceGain('amb_ashenford')).toBeCloseTo(0.38, 2);
     // Ramp-safe guard invoked during crossfades
     expect(cancelSpy).toHaveBeenCalled();
     expect(setValueSpy).toHaveBeenCalled();
