@@ -17,7 +17,7 @@ function assertValidWebp(relPath: string): void {
 }
 
 describe('Gate 5.1B — Wartales 3D World Remaster, DoubleSide Foliage & ACES Calibration', () => {
-  it('contains all 12 PBR WebP terrain/Ashenford maps and 8 alpha-clean 2D sprites', () => {
+  it('contains all 14 PBR WebP terrain/Ashenford maps (including neutral grey stone) and clean sliced sprites without blight_fissure_glow', () => {
     const texStems = [
       'mossy_ground_albedo',
       'mossy_ground_nor',
@@ -31,33 +31,47 @@ describe('Gate 5.1B — Wartales 3D World Remaster, DoubleSide Foliage & ACES Ca
       'ashenford_plaster_nor',
       'ashenford_roof_albedo',
       'ashenford_roof_nor',
+      'ashenford_stone_albedo',
+      'ashenford_stone_nor',
     ];
     for (const s of texStems) {
       assertValidWebp(path.join('textures', `${s}.webp`));
     }
 
     const spriteStems = [
-      'grass_tuft_0',
-      'grass_tuft_1',
-      'grass_tuft_2',
-      'grass_tuft_atlas',
+      'door_1',
+      'door_2',
+      'window_day',
+      'window_night_glow',
       'village_door_window_atlas',
       'mist_wisp_soft',
-      'blight_fissure_glow',
       'cart_rut_decal',
     ];
     for (const s of spriteStems) {
       assertValidWebp(path.join('sprites', `${s}.webp`));
     }
+    expect(fs.existsSync(path.join(WORLD_DIR, 'sprites', 'blight_fissure_glow.webp'))).toBe(false);
   });
 
-  it('validates all 16 optimized remaster GLBs, minY=0 grounding, triangle caps, bridge deck ratio, and zero KHR_materials_pbrSpecularGlossiness', () => {
+  it('validates all 16 remaster GLBs + all 13 un-simplified biome_treegen GLBs, minY=0 grounding, and FogOfWar pure slate-mix shader', () => {
     const manifestPath = path.join(WORLD_DIR, 'remaster', 'remaster_manifest.json');
     expect(fs.existsSync(manifestPath)).toBe(true);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-    expect(manifest.version).toBe('5.1B');
+    expect(manifest.version).toBe('5.1D-2');
     expect(manifest.models).toHaveLength(16);
+    expect(manifest.biome).toHaveLength(13);
+
+    for (const b of manifest.biome) {
+      const fullPath = path.join(WORLD_DIR, b.path);
+      expect(fs.existsSync(fullPath), `Missing biome GLB: ${b.path}`).toBe(true);
+      expect(b.tris).toBe(b.rawTris);
+      expect(b.bbox.min[1], `${b.file} should be grounded at minY=0`).toBeGreaterThanOrEqual(-0.02);
+    }
+
+    const fowSrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'scenes', 'FogOfWar.ts'), 'utf8');
+    expect(fowSrc).toContain('mix(fowRevealed, slateMistColor, shroud)');
+    expect(fowSrc).not.toContain('gl_FragColor.rgb * 0.08');
 
     const triCaps: Record<string, number> = {
       conifer_fir: 2600,

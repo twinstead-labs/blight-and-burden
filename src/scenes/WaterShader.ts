@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  OUTPOST_POS,
+  SWAMP_BASIN_CENTER,
   SWAMP_WATER_LEVEL,
   WATER_LEVEL,
   WORLD_DEPTH,
@@ -10,7 +10,7 @@ import {
 import type { FogUniforms } from './FogOfWar.ts';
 
 export { SWAMP_WATER_LEVEL };
-export const OUTPOST_SWAMP_CENTER = { x: OUTPOST_POS.x - 2.5, z: OUTPOST_POS.z - 1.0 } as const;
+export const OUTPOST_SWAMP_CENTER = SWAMP_BASIN_CENTER;
 
 export interface RiverWaterObject {
   mesh: THREE.Mesh;
@@ -35,17 +35,20 @@ const FOW_SLATE_MIST_GLSL = `
   float dayT = clamp(uDayFactor, 0.0, 1.0);
   float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
   float mistN = (sin(vWorldPos.x * 0.13 + sin(vWorldPos.z * 0.09) * 1.4) * cos(vWorldPos.z * 0.11 - cos(vWorldPos.x * 0.08) * 1.2)) * 0.085;
-  float fowActive = 1.0 - smoothstep(uVisionRadius * 0.46, uVisionRadius * 1.34, distance(vWorldPos.xz, uPartyPos) + mistN * 9.0);
+  float fDist = distance(vWorldPos.xz, uPartyPos) + mistN * 10.0;
+  float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.48, fDist);
 
-  vec3 fowSlate = mix(vec3(0.038, 0.048, 0.064), uFogColor * 0.34, 0.45 * dayT);
-  vec3 fowShroud = mix(waterCol * 0.08, fowSlate, 0.90);
+  // Calibrated dark atmospheric slate mist (pure mix(), never multiply-to-black!)
+  vec3 slateMistColor = mix(vec3(0.056, 0.076, 0.104), uFogColor * mix(0.42, 0.62, dayT), 0.50);
 
   float fowLum = dot(waterCol, vec3(0.299, 0.587, 0.114));
-  vec3 fowDesat = mix(waterCol, vec3(fowLum), 0.26);
-  vec3 fowMemory = fowDesat * mix(0.66, 0.76, dayT);
+  vec3 fowDesat = mix(waterCol, vec3(fowLum), 0.28);
+  vec3 fowMemory = mix(fowDesat, slateMistColor, 0.34);
   vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
 
-  vec3 finalCol = mix(fowShroud, fowRevealed, smoothstep(0.02, 0.94, fowExplored));
+  float exploredMask = smoothstep(0.02, 0.94, fowExplored);
+  float shroud = mix(0.88, clamp((1.0 - fowActive) * 0.34, 0.0, 0.42), exploredMask);
+  vec3 finalCol = mix(fowRevealed, slateMistColor, shroud);
 
   float outDist = length(max(vec2(0.0), max(vec2(0.0) - vWorldPos.xz, vWorldPos.xz - worldSize)));
   float edgeFade = smoothstep(0.0, 65.0, outDist);
@@ -201,17 +204,17 @@ export function createBeerLambertWater(
         vec3 deepCol = mix(vec3(0.015, 0.052, 0.074), vec3(0.032, 0.060, 0.044), mireMask);
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        // 2-layer scrolling ripple & normal perturbation aligned with river flow (no static bands)
+        // 2-layer scrolling ripple & normal perturbation flowing LONGITUDINALLY along river channel (rotated 90 deg, no sideways accordion bands!)
         vec2 fDir = normalize(length(vFlowDir) > 0.1 ? vFlowDir : mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
         vec2 cDir = vec2(-fDir.y, fDir.x);
         float along = dot(vWorldPos.xz, fDir);
         float across = dot(vWorldPos.xz, cDir);
 
-        vec2 uv1 = vec2(along * 0.44 - uTime * 1.15, across * 0.72) + vec2(sin(across * 0.55 + uTime * 0.45), cos(along * 0.30)) * 0.46;
-        vec2 uv2 = vec2(along * 0.78 - uTime * 1.65, across * 1.08 - uTime * 0.28) + vec2(cos(uv1.y * 1.25), sin(uv1.x * 1.25)) * 0.38;
+        vec2 uv1 = vec2(along * 0.16 - uTime * 0.72, across * 1.48) + vec2(sin(across * 0.85 + uTime * 0.45), cos(along * 0.22)) * 0.35;
+        vec2 uv2 = vec2(along * 0.24 - uTime * 1.02, across * 2.05 - uTime * 0.22) + vec2(cos(uv1.y * 1.2), sin(uv1.x * 1.1)) * 0.28;
 
-        float r1 = sin(uv1.x * 2.6 + cos(uv1.y * 2.2) * 1.45) * cos(uv1.y * 2.1 - uTime * 0.85);
-        float r2 = sin(uv2.x * 3.3 - sin(uv2.y * 2.9) * 1.25) * cos(uv2.y * 3.1 + uTime * 1.05);
+        float r1 = sin(uv1.x * 2.1 + cos(uv1.y * 1.9) * 1.15) * cos(uv1.y * 2.3 - uTime * 0.75);
+        float r2 = sin(uv2.x * 2.6 - sin(uv2.y * 2.4) * 1.05) * cos(uv2.y * 2.9 + uTime * 0.92);
         float ripple = r1 * 0.56 + r2 * 0.44;
 
         vec3 n = normalize(vec3((r1 - r2) * 0.22, 1.0, ripple * 0.22));
@@ -267,8 +270,8 @@ export function createSwampWaterPool(
   fogUniforms: FogUniforms,
   fogDensity: number
 ): SwampWaterObject {
-  const poolSize = 30.0;
-  const segs = 36;
+  const poolSize = 54.0;
+  const segs = 44;
   const geom = new THREE.PlaneGeometry(poolSize, poolSize, segs, segs);
   geom.rotateX(-Math.PI / 2);
 
@@ -285,7 +288,7 @@ export function createSwampWaterPool(
     const d = Math.max(0, SWAMP_WATER_LEVEL - groundY);
     depths[i] = d;
     const r = Math.hypot(lx, lz);
-    const radFade = 1 - Math.max(0, Math.min(1, (r - 10.5) / 4.2));
+    const radFade = 1 - Math.max(0, Math.min(1, (r - 19.5) / 7.2));
     edgeFades[i] = radFade;
   }
 
@@ -346,10 +349,10 @@ export function createSwampWaterPool(
       void main() {
         if (vDepth <= 0.008 || vEdgeFade <= 0.01) discard;
 
-        // Murky dark-olive peat swamp pool
-        float absorb = exp(-vDepth * 5.2);
-        vec3 shallowPeat = vec3(0.088, 0.105, 0.056);
-        vec3 deepPeat = vec3(0.036, 0.055, 0.036);
+        // Murky dark olive-peat mire water (zero pale sky-blue washout)
+        float absorb = exp(-vDepth * 5.8);
+        vec3 shallowPeat = vec3(0.095, 0.115, 0.055);
+        vec3 deepPeat = vec3(0.032, 0.048, 0.026);
         vec3 baseCol = mix(deepPeat, shallowPeat, absorb);
 
         // Slow oily ripples
@@ -359,18 +362,18 @@ export function createSwampWaterPool(
         vec3 n = normalize(vec3((r1 - r2) * 0.055, 1.0, ripple * 0.055));
 
         vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.6);
-        vec3 skyRefl = mix(uSkyColor * 0.18, uSkyColor * 0.36, clamp(uDayFactor, 0.0, 1.0));
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.8);
+        vec3 skyRefl = mix(uSkyColor * 0.12, uSkyColor * 0.22, clamp(uDayFactor, 0.0, 1.0));
 
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.18;
+        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.15;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.52, 0.0, 0.48));
-        waterCol += vec3(0.24, 0.28, 0.19) * spec;
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.24, 0.0, 0.22));
+        waterCol += vec3(0.22, 0.26, 0.16) * spec;
 
-        float scumLine = (1.0 - smoothstep(0.01, 0.16, vDepth)) * (0.24 + 0.08 * ripple);
-        waterCol = mix(waterCol, vec3(0.18, 0.22, 0.12), clamp(scumLine, 0.0, 0.32));
+        float scumLine = (1.0 - smoothstep(0.01, 0.16, vDepth)) * (0.26 + 0.08 * ripple);
+        waterCol = mix(waterCol, vec3(0.16, 0.20, 0.10), clamp(scumLine, 0.0, 0.34));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);

@@ -721,8 +721,8 @@ export class WorldMapModal {
       markers.push({
         x: BROKEN_BRIDGE_POS.x,
         z: BROKEN_BRIDGE_POS.z,
-        title: 'Broken Bridge',
-        sub: 'Demolished 7 years ago · Impassable crossing',
+        title: 'Broken Bridge (Emergency Timber Crossing)',
+        sub: 'Blasted stone span · Walkable over heavy timber planks',
       });
     }
 

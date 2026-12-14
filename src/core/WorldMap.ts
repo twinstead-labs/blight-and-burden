@@ -28,7 +28,7 @@ export const NAV_ROWS = WORLD_DEPTH / NAV_CELL_SIZE; // 280
 export const WATER_LEVEL = -0.35;
 export const SWAMP_WATER_LEVEL = 0.34;
 export const OUTPOST_POS = { x: 450, z: 555 } as const;
-export const SWAMP_BASIN_CENTER = { x: 447.5, z: 554.0 } as const;
+export const SWAMP_BASIN_CENTER = { x: 444.5, z: 556.5 } as const;
 
 export const CAPITAL_SIGNPOST_POS = { x: 215, z: 936 } as const;
 export const CAPITAL_BARRICADE_POS = { x: 148, z: 928 } as const;
@@ -305,31 +305,38 @@ function sampleCatmullRomPolyline(pts: RoadPolyline, subdivisions = 5): Array<re
 }
 
 const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
-  // Ashenford Gate -> Start -> Crossroads
+  // Ashenford Gate -> Start -> Organic Forecourt Fork
   [
     [GATE_POS.x, GATE_POS.z + 2],
     [START_POS.x, START_POS.z],
-    [395, 945],
+    [400, 956],
   ],
-  // Broken Bridge Dead-End Approach (south abutment only)
+  // Organic NE Branch -> Broken Bridge (510, 920) -> North Bank -> Ruined Watchtower (505, 882)
   [
-    [395, 945],
-    [462, 938],
-    [510, 923],
+    [400, 956],
+    [442, 944],
+    [486, 934],
+    [511.5, 928.5],
+    [BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z],
+    [508.0, 910.0],
+    [506.0, 896.0],
+    [505.0, 882.0],
   ],
-  // SW Story Trail: Capital Road (Cut Off) toward Valenhold
+  // Organic SW Story Trail: Capital Road (Cut Off) toward Valenhold
   [
-    [395, 945],
+    [400, 956],
+    [358, 951],
     [315, 948],
     [CAPITAL_SIGNPOST_POS.x, CAPITAL_SIGNPOST_POS.z],
     [CAPITAL_BARRICADE_POS.x, CAPITAL_BARRICADE_POS.z],
     [42, 920],
   ],
-  // Z1 Highway: Crossroads -> West Bridge (flush south/center/north pin) -> Roadside Pocket -> Chokepoint 1
+  // Organic NW Z1 Highway: Fork -> West Bridge (flush south/center/north pin) -> Roadside Pocket -> Chokepoint 1
   [
-    [395, 945],
-    [310, 915],
-    [235, 868],
+    [400, 956],
+    [346, 938],
+    [286, 905],
+    [232, 864],
     [186.3, 819.3],
     [WEST_BRIDGE_POS.x, WEST_BRIDGE_POS.z],
     [193.7, 800.7],
@@ -353,10 +360,10 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [180, 725],
     [195, 700],
   ],
-  // Z1 Spur -> Ruined Watchtower (approached from North Bank of River 1)
+  // Z1 Spur -> Ruined Watchtower (approached from North Highway & Broken Bridge North Bank)
   [
     [522, 748],
-    [522, 822],
+    [515, 818],
     [505, 882],
   ],
   // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (flush pin) -> Roadside Pocket -> Chokepoint 2
@@ -379,11 +386,11 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z + 6],
     [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z],
   ],
-  // Z2 Spur -> Dry Sunken Alchemy Outpost (450, 555)
+  // Z2 Spur -> Dry Sunken Alchemy Outpost East Causeway (stops cleanly on dry bank outside 2x swamp water!)
   [
     [540, 520],
     [492, 542],
-    [450, 555],
+    [466, 546],
   ],
   // Z3 Ash Scar Highway: Chokepoint 2 -> Shattered Siege Battery -> Boss Crater SW Breach
   [
@@ -398,6 +405,10 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
 const SMOOTH_ROAD_POLYLINES: readonly RoadPolyline[] = RAW_ROAD_POLYLINES.map((p) =>
   sampleCatmullRomPolyline(p, 5)
 );
+
+export function getMainRoadPolylines(): ReadonlyArray<ReadonlyArray<readonly [number, number]>> {
+  return SMOOTH_ROAD_POLYLINES;
+}
 
 export class WorldMap {
   public readonly solidGrid = new Uint8Array(NAV_COLS * NAV_ROWS);
@@ -535,11 +546,6 @@ export class WorldMap {
     for (const b of this.bridges) {
       const loc = this.toBridgeLocal(x, z, b);
       if (Math.abs(loc.across) <= b.halfWidth && Math.abs(loc.along) <= b.halfLength) {
-        if (b.broken) {
-          // Only south approach abutment is walkable on the demolished Broken Bridge
-          if (loc.along >= 4.0 && loc.along <= b.halfLength) return b;
-          continue;
-        }
         return b;
       }
     }
@@ -548,12 +554,13 @@ export class WorldMap {
 
   public clampBridgeLateral(x: number, z: number): { x: number; z: number } {
     const b = this.bridgeAt(x, z);
-    if (!b || b.broken) return { x, z };
+    if (!b) return { x, z };
     const loc = this.toBridgeLocal(x, z, b);
-    if (Math.abs(loc.along) > b.halfLength - 0.8 || Math.abs(loc.across) <= 3.0) {
+    const maxLat = b.broken ? 2.6 : 3.0;
+    if (Math.abs(loc.along) > b.halfLength - 0.8 || Math.abs(loc.across) <= maxLat) {
       return { x, z };
     }
-    const clampedAcross = clamp(loc.across, -3.0, 3.0);
+    const clampedAcross = clamp(loc.across, -maxLat, maxLat);
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     return {
@@ -812,7 +819,6 @@ export class WorldMap {
     }
 
     for (const b of this.bridges) {
-      if (b.broken) continue;
       const loc = this.toBridgeLocal(x, z, b);
       const absAcross = Math.abs(loc.across);
       const absAlong = Math.abs(loc.along);
@@ -845,16 +851,16 @@ export class WorldMap {
       hill += bowl + rim;
     }
 
-    // Sunken Alchemy Outpost shallow swamp basin (y ~ 0.05m under foundation, Tamsin camp (444, 546.5) & East road (458+, 555) stay dry >= 0.52m)
+    // 2x Expanded Sunken Alchemy Outpost shallow swamp basin (y ~ -0.06m, Tamsin camp (466.5, 538.5) & East road pad stay dry >= 0.62m)
     const swDx = x - SWAMP_BASIN_CENTER.x;
     const swDz = z - SWAMP_BASIN_CENTER.z;
     const swD = Math.hypot(swDx, swDz);
-    if (swD < 15.0) {
-      const basinMask = 1 - smoothstep(5.5, 14.5, swD);
-      const tamsinDryPad = 1 - smoothstep(3.8, 7.6, Math.hypot(x - 444.0, z - 546.5));
-      const eastRoadPad = smoothstep(453.2, 458.5, x) * (1 - smoothstep(4.5, 8.5, Math.abs(z - 554.5)));
+    if (swD < 27.5) {
+      const basinMask = 1 - smoothstep(11.0, 26.5, swD);
+      const tamsinDryPad = 1 - smoothstep(5.5, 10.5, Math.hypot(x - 466.5, z - 538.5));
+      const eastRoadPad = smoothstep(459.5, 466.0, x) * (1 - smoothstep(4.5, 9.0, Math.abs(z - 550.0)));
       const effectiveSink = basinMask * Math.max(0, 1 - Math.max(tamsinDryPad, eastRoadPad));
-      hill = hill * (1 - effectiveSink * 0.92) + 0.04 * (effectiveSink * 0.92);
+      hill = hill * (1 - effectiveSink * 0.94) - 0.06 * (effectiveSink * 0.94);
     }
 
     // Ruined Watchtower sits proudly on a raised bluff overlook (y ~ 1.65m)
@@ -919,8 +925,17 @@ export class WorldMap {
     for (const b of this.bridges) {
       const loc = this.toBridgeLocal(x, z, b);
       if (b.broken) {
-        if (Math.abs(loc.across) <= b.halfWidth && loc.along >= 4.0 && loc.along <= b.halfLength) {
-          return 0.35;
+        if (Math.abs(loc.across) <= b.halfWidth) {
+          const absU = Math.abs(loc.along);
+          if (absU <= b.halfLength) {
+            const ramp = 1 - smoothstep(2.2, b.halfLength, absU);
+            return 0.58 + ramp * 0.14;
+          }
+          if (absU <= b.halfLength + 4.0) {
+            const blend = smoothstep(0, 4.0, absU - b.halfLength);
+            const groundH = this.getHeight(x, z);
+            return 0.58 * (1 - blend) + groundH * blend;
+          }
         }
         continue;
       }
@@ -1059,7 +1074,7 @@ export class WorldMap {
       ['sal_z1_b', 176, 742, 'Scout Drop Satchel'],
       ['sal_z1_c', 510.5, 878.5, 'Watchtower War-Chest'],
       ['sal_z1_d', 558, 728, 'Waystation Reserve Box'],
-      ['sal_z2_a', 462, 542, 'Outpost Containment Case'],
+      ['sal_z2_a', 469.5, 542.5, 'Outpost Containment Case'],
       ['sal_z2_b', 298, 424, 'Mire Outrider Pack'],
       ['sal_z3_a', 274, 194, 'Siege Caisson Salvage'],
     ];
@@ -1152,9 +1167,8 @@ export class WorldMap {
       }
     }
 
-    // Pinch-free 8-10m wide navigable corridor on BOTH intact diagonal bridges + walkable approach pads
+    // Pinch-free 8-10m wide navigable corridor across all bridges (including Broken Bridge emergency timber planks)
     for (const b of this.bridges) {
-      if (b.broken) continue;
       const minCx = clamp(Math.floor((b.x - 16) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
       const maxCx = clamp(Math.ceil((b.x + 16) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
       const minCz = clamp(Math.floor((b.z - 16) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
@@ -1173,16 +1187,16 @@ export class WorldMap {
       }
     }
 
-    // Stamp dry walkable ground around Sunken Alchemy Outpost (450, 555)
-    const outCx0 = clamp(Math.floor((450 - 12) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
-    const outCx1 = clamp(Math.ceil((450 + 12) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
-    const outCz0 = clamp(Math.floor((555 - 12) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
-    const outCz1 = clamp(Math.ceil((555 + 12) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+    // Stamp dry walkable ground around East Outpost causeway & Tamsin camp (466.5, 538.5)
+    const outCx0 = clamp(Math.floor((458 - 10) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+    const outCx1 = clamp(Math.ceil((472 + 8) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+    const outCz0 = clamp(Math.floor((534 - 8) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+    const outCz1 = clamp(Math.ceil((562 + 8) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
     for (let cz = outCz0; cz <= outCz1; cz++) {
       for (let cx = outCx0; cx <= outCx1; cx++) {
         const wx = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
         const wz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
-        if (Math.hypot(wx - 450, wz - 555) <= 9.5) {
+        if (Math.hypot(wx - 466.5, wz - 538.5) <= 8.5 || (wx >= 450 && Math.hypot(wx - 455, wz - 555) <= 8.5)) {
           const idx = cz * NAV_COLS + cx;
           this.terrainGrid[idx] = 'poi';
           this.solidGrid[idx] = 0;
@@ -1373,8 +1387,8 @@ export class WorldMap {
       }
     }
 
-    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, AssetQuest Z2 Mushrooms, Z1 Roadside Flora)
-    const mushKinds: readonly PropSpawnDef['kind'][] = ['mush_amethyst', 'mush_conk', 'mush_bolete', 'mush_agaric', 'mush_inky'];
+    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, Dark-Fantasy Z2 Fungi, Z1 Roadside Flora)
+    const mushKinds: readonly PropSpawnDef['kind'][] = ['mush_conk', 'mush_bolete', 'mush_inky'];
     for (let z = 30; z < WORLD_DEPTH - 20; z += 17.0) {
       for (let x = 18; x < WORLD_WIDTH - 18; x += 17.0) {
         const px = x + (rng() - 0.5) * 7.5;

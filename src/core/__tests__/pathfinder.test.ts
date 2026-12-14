@@ -56,11 +56,20 @@ describe('Gate 3.0D 800x1120m Canon Blueprint Pathfinder & Pinch-Free Diagonal B
     expect(crossedGateAperture).toBe(true);
   });
 
-  it('enforces Broken Bridge (510, 920) impassability while keeping south abutment walkable within 42m sight of Watchtower (505, 882)', () => {
-    expect(map.isSolidAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, 0.2)).toBe(true);
+  it('allows crossing the canonical 2-arch Broken Bridge (510, 920) over its emergency timber planks toward Watchtower (505, 882)', () => {
+    expect(map.isSolidAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, 0.2)).toBe(false);
     expect(map.isSolidAt(510, 926, 0.3)).toBe(false);
     const watchtower = map.pois.find((p) => p.id === 'poi_watchtower')!;
     expect(Math.hypot(watchtower.x - 510, watchtower.z - 923)).toBeLessThanOrEqual(42);
+    const bridgeRoute = findWorldPath(
+      map,
+      { x: 511, z: 932 },
+      { x: watchtower.x, z: watchtower.z },
+      'backpack',
+      ['vanguard', 'hunter'],
+      { z1: false, z2: false }
+    );
+    expect(bridgeRoute.reachable).toBe(true);
   });
 
   it('explicitly crosses BOTH 8-10m wide diagonal bridges (West Bridge & Z2 Bridge) with Expedition Cart with zero pinching', () => {

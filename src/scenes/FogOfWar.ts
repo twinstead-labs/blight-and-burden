@@ -146,12 +146,14 @@ export class FogOfWarController {
 
     this.paintCpuCircle(px, pz, pr);
 
-    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.35, px, pz, pr);
+    const grad = this.ctx.createRadialGradient(px, pz, pr * 0.22, px, pz, pr * 1.12);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.45, 'rgba(255,255,255,0.82)');
+    grad.addColorStop(0.76, 'rgba(255,255,255,0.36)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     this.ctx.fillStyle = grad;
     this.ctx.beginPath();
-    this.ctx.arc(px, pz, pr, 0, Math.PI * 2);
+    this.ctx.arc(px, pz, pr * 1.12, 0, Math.PI * 2);
     this.ctx.fill();
     this.texture.needsUpdate = true;
     this.uploadCount++;
@@ -198,7 +200,7 @@ export class FogOfWarController {
 
 export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms: FogUniforms): T {
   const prevCacheKey = material.customProgramCacheKey?.bind(material);
-  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v7` : 'fow_v7');
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_fow_v8` : 'fow_v8');
 
   const prevCompile = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
@@ -242,19 +244,20 @@ export function applyFogOfWar<T extends THREE.Material>(material: T, fogUniforms
         float fowW = texture2D(uFogTex, clamp(fowUv - vec2(texStep.x, 0.0), 0.0, 1.0)).r;
         float fowExplored = fowC * 0.36 + (fowN + fowS + fowE + fowW) * 0.16;
         float mistN = (sin(vFogWorldPos.x * 0.13 + sin(vFogWorldPos.z * 0.09) * 1.4) * cos(vFogWorldPos.z * 0.11 - cos(vFogWorldPos.x * 0.08) * 1.2)) * 0.085;
-        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.46, uVisionRadius * 1.34, distance(vFogWorldPos.xz, uPartyPos) + mistN * 9.0);
+        float fDist = distance(vFogWorldPos.xz, uPartyPos) + mistN * 10.0;
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.48, fDist);
 
-        // Tier 1 Unexplored: soft atmospheric slate-mist tinted subtly by day fog (eliminates harsh flashlight ring)
-        vec3 fowSlate = mix(vec3(0.038, 0.048, 0.064), uFogColor * 0.34, 0.45 * dayT);
-        vec3 fowShroud = mix(gl_FragColor.rgb * 0.08, fowSlate, 0.90);
+        // True atmospheric slate-mist mix() (never multiplies albedo toward #000000!)
+        vec3 slateMistColor = mix(vec3(0.056, 0.076, 0.104), uFogColor * mix(0.42, 0.62, dayT), 0.50);
 
-        // Tier 2 Explored Shroud of War: readable gentle dimming & soft desaturation
         float fowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.26);
-        vec3 fowMemory = fowDesat * mix(0.66, 0.76, dayT);
+        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.28);
+        vec3 fowMemory = mix(fowDesat, slateMistColor, 0.34);
         vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
 
-        gl_FragColor.rgb = mix(fowShroud, fowRevealed, smoothstep(0.02, 0.94, clamp(fowExplored + mistN, 0.0, 1.0)));
+        float exploredMask = smoothstep(0.02, 0.94, clamp(fowExplored + mistN, 0.0, 1.0));
+        float shroud = mix(0.88, clamp((1.0 - fowActive) * 0.34, 0.0, 0.42), exploredMask);
+        gl_FragColor.rgb = mix(fowRevealed, slateMistColor, shroud);
         float outDist = length(max(vec2(0.0), max(vec2(0.0) - vFogWorldPos.xz, vFogWorldPos.xz - worldSize)));
         float edgeFade = smoothstep(0.0, 65.0, outDist);
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, edgeFade);`

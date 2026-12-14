@@ -69,11 +69,11 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
   it('syncs Sunken Outpost swamp basin, dry Tamsin/approach pads, 2x enlarged Boss Crater heightmap, and North Gate road cutoff', () => {
     const map = new WorldMap();
 
-    // Sunken Alchemy Outpost basin < SWAMP_WATER_LEVEL, while Tamsin (444, 546.5) & East road stay strictly dry
+    // Sunken Alchemy Outpost 2x basin < SWAMP_WATER_LEVEL, while Tamsin (466.5, 538.5) & East road stay strictly dry
     expect(map.getHeight(OUTPOST_SWAMP_CENTER.x, OUTPOST_SWAMP_CENTER.z)).toBeLessThan(SWAMP_WATER_LEVEL - 0.08);
-    expect(map.getHeight(444.0, 546.5)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
-    expect(map.getHeight(458.5, 554.5)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
-    expect(map.getWalkableHeight(444.0, 546.5)).toBeCloseTo(map.getHeight(444.0, 546.5), 4);
+    expect(map.getHeight(466.5, 538.5)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
+    expect(map.getHeight(466.0, 550.0)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
+    expect(map.getWalkableHeight(466.5, 538.5)).toBeCloseTo(map.getHeight(466.5, 538.5), 4);
 
     // 2x enlarged Volcanic Boss Crater basin, elevated rim (~34.5m north/east), and synced getWalkableHeight
     const centerH = map.getHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z);
@@ -92,7 +92,7 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
     expect(map.getCourtyardDirtWeight(367, 1025)).toBeGreaterThan(0.5);
   });
 
-  it('preserves FogOfWar 160ms/1.5m upload throttle with soft slate-mist fow_v7 shader', () => {
+  it('preserves FogOfWar 160ms/1.5m upload throttle with soft slate-mist fow_v8 shader', () => {
     stubCanvasDocument();
     const fog = new FogOfWarController();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
@@ -105,11 +105,11 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
     fog.revealAt(415 + FOW_MOVE_THRESHOLD_M + 1, 945, 42, false, 5000 + FOW_UPLOAD_INTERVAL_MS + 20);
     expect(fog.uploadCount).toBe(baseUploads + 1);
 
-    // Custom program cache key upgraded cleanly to fow_v7
+    // Custom program cache key upgraded cleanly to fow_v8
     const fakeFog = new FogOfWarController();
     applyFogOfWar(mat, fakeFog.uniforms);
     expect(fakeFog.uniforms.uFogTex.value).toBe(fakeFog.texture);
-    expect(mat.customProgramCacheKey()).toContain('fow_v7');
+    expect(mat.customProgramCacheKey()).toContain('fow_v8');
     mat.dispose();
     fog.dispose();
     fakeFog.dispose();

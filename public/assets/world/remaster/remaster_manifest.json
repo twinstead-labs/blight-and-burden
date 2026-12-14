@@ -1,6 +1,6 @@
 {
-  "version": "5.1B",
-  "generatedAt": "2026-12-13T10:38:00.773Z",
+  "version": "5.1D-2",
+  "generatedAt": "2026-12-14T02:09:35.562Z",
   "textures": [
     {
       "id": "mossy_ground_albedo",
@@ -85,6 +85,20 @@
       "width": 1024,
       "height": 1024,
       "bytes": 145818
+    },
+    {
+      "id": "ashenford_stone_albedo",
+      "path": "textures/ashenford_stone_albedo.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 215678
+    },
+    {
+      "id": "ashenford_stone_nor",
+      "path": "textures/ashenford_stone_nor.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 240206
     }
   ],
   "sprites": [
@@ -109,6 +123,26 @@
       "bytes": 78314
     },
     {
+      "id": "door_1",
+      "path": "sprites/door_1.webp",
+      "bytes": 17870
+    },
+    {
+      "id": "door_2",
+      "path": "sprites/door_2.webp",
+      "bytes": 19120
+    },
+    {
+      "id": "window_night_glow",
+      "path": "sprites/window_night_glow.webp",
+      "bytes": 20390
+    },
+    {
+      "id": "window_day",
+      "path": "sprites/window_day.webp",
+      "bytes": 20188
+    },
+    {
       "id": "village_door_window_atlas",
       "path": "sprites/village_door_window_atlas.webp",
       "bytes": 42420
@@ -117,11 +151,6 @@
       "id": "mist_wisp_soft",
       "path": "sprites/mist_wisp_soft.webp",
       "bytes": 15466
-    },
-    {
-      "id": "blight_fissure_glow",
-      "path": "sprites/blight_fissure_glow.webp",
-      "bytes": 57902
     },
     {
       "id": "cart_rut_decal",
@@ -581,6 +610,333 @@
       "alphaModes": [
         "OPAQUE"
       ]
+    }
+  ],
+  "biome": [
+    {
+      "id": "grass_marram",
+      "file": "grass_marram.glb",
+      "path": "biome/grass_marram.glb",
+      "rawTris": 8,
+      "tris": 8,
+      "bytes": 58632,
+      "bbox": {
+        "min": [
+          -0.412,
+          0,
+          -0.412
+        ],
+        "max": [
+          0.412,
+          0.926,
+          0.412
+        ],
+        "size": [
+          0.823,
+          0.926,
+          0.823
+        ]
+      }
+    },
+    {
+      "id": "grass_cheat",
+      "file": "grass_cheat.glb",
+      "path": "biome/grass_cheat.glb",
+      "rawTris": 8,
+      "tris": 8,
+      "bytes": 82748,
+      "bbox": {
+        "min": [
+          -0.281,
+          0,
+          -0.281
+        ],
+        "max": [
+          0.281,
+          0.565,
+          0.281
+        ],
+        "size": [
+          0.562,
+          0.565,
+          0.562
+        ]
+      }
+    },
+    {
+      "id": "grass_common",
+      "file": "grass_common.glb",
+      "path": "biome/grass_common.glb",
+      "rawTris": 8,
+      "tris": 8,
+      "bytes": 45972,
+      "bbox": {
+        "min": [
+          -0.802,
+          0,
+          -0.802
+        ],
+        "max": [
+          0.802,
+          2.604,
+          0.802
+        ],
+        "size": [
+          1.605,
+          2.604,
+          1.605
+        ]
+      }
+    },
+    {
+      "id": "fern_deer",
+      "file": "fern_deer.glb",
+      "path": "biome/fern_deer.glb",
+      "rawTris": 8,
+      "tris": 8,
+      "bytes": 47928,
+      "bbox": {
+        "min": [
+          -0.556,
+          0,
+          -0.556
+        ],
+        "max": [
+          0.556,
+          0.537,
+          0.556
+        ],
+        "size": [
+          1.112,
+          0.537,
+          1.112
+        ]
+      }
+    },
+    {
+      "id": "fungus_morel",
+      "file": "fungus_morel.glb",
+      "path": "biome/fungus_morel.glb",
+      "rawTris": 600,
+      "tris": 600,
+      "bytes": 63800,
+      "bbox": {
+        "min": [
+          -0.073,
+          0,
+          -0.063
+        ],
+        "max": [
+          0.073,
+          0.152,
+          0.063
+        ],
+        "size": [
+          0.146,
+          0.152,
+          0.126
+        ]
+      }
+    },
+    {
+      "id": "fungus_bird",
+      "file": "fungus_bird.glb",
+      "path": "biome/fungus_bird.glb",
+      "rawTris": 3058,
+      "tris": 3058,
+      "bytes": 153268,
+      "bbox": {
+        "min": [
+          -0.024,
+          0,
+          -0.023
+        ],
+        "max": [
+          0.024,
+          0.013,
+          0.023
+        ],
+        "size": [
+          0.048,
+          0.013,
+          0.046
+        ]
+      }
+    },
+    {
+      "id": "lichen-reindeer",
+      "file": "lichen-reindeer.glb",
+      "path": "biome/lichen-reindeer.glb",
+      "rawTris": 16896,
+      "tris": 16896,
+      "bytes": 946608,
+      "bbox": {
+        "min": [
+          -0.1,
+          0,
+          -0.09
+        ],
+        "max": [
+          0.1,
+          0.105,
+          0.09
+        ],
+        "size": [
+          0.199,
+          0.105,
+          0.18
+        ]
+      }
+    },
+    {
+      "id": "debris_mossy_fallen",
+      "file": "debris_mossy_fallen.glb",
+      "path": "biome/debris_mossy_fallen.glb",
+      "rawTris": 2914,
+      "tris": 2914,
+      "bytes": 174892,
+      "bbox": {
+        "min": [
+          -1.113,
+          0,
+          -0.324
+        ],
+        "max": [
+          1.113,
+          0.5,
+          0.324
+        ],
+        "size": [
+          2.225,
+          0.5,
+          0.649
+        ]
+      }
+    },
+    {
+      "id": "debris_splintered_stump",
+      "file": "debris_splintered_stump.glb",
+      "path": "biome/debris_splintered_stump.glb",
+      "rawTris": 804,
+      "tris": 804,
+      "bytes": 64512,
+      "bbox": {
+        "min": [
+          -0.483,
+          0,
+          -0.508
+        ],
+        "max": [
+          0.483,
+          1.1,
+          0.508
+        ],
+        "size": [
+          0.965,
+          1.1,
+          1.016
+        ]
+      }
+    },
+    {
+      "id": "debris_exposed_root_fan",
+      "file": "debris_exposed_root_fan.glb",
+      "path": "biome/debris_exposed_root_fan.glb",
+      "rawTris": 504,
+      "tris": 504,
+      "bytes": 62784,
+      "bbox": {
+        "min": [
+          -1.014,
+          0,
+          -0.565
+        ],
+        "max": [
+          1.014,
+          1.248,
+          0.565
+        ],
+        "size": [
+          2.027,
+          1.248,
+          1.131
+        ]
+      }
+    },
+    {
+      "id": "debris_oak_leaf_litter",
+      "file": "debris_oak_leaf_litter.glb",
+      "path": "biome/debris_oak_leaf_litter.glb",
+      "rawTris": 1290,
+      "tris": 1290,
+      "bytes": 100688,
+      "bbox": {
+        "min": [
+          -0.308,
+          0,
+          -0.337
+        ],
+        "max": [
+          0.308,
+          0.045,
+          0.337
+        ],
+        "size": [
+          0.616,
+          0.045,
+          0.675
+        ]
+      }
+    },
+    {
+      "id": "tree_english_oak",
+      "file": "tree_english_oak.glb",
+      "path": "biome/tree_english_oak.glb",
+      "rawTris": 3784,
+      "tris": 3784,
+      "bytes": 469400,
+      "bbox": {
+        "min": [
+          -2.908,
+          0,
+          -4.622
+        ],
+        "max": [
+          2.908,
+          8.471,
+          4.622
+        ],
+        "size": [
+          5.816,
+          8.471,
+          9.243
+        ]
+      }
+    },
+    {
+      "id": "tree_english_oak_dead",
+      "file": "tree_english_oak_dead.glb",
+      "path": "biome/tree_english_oak_dead.glb",
+      "rawTris": 5776,
+      "tris": 5776,
+      "bytes": 636460,
+      "bbox": {
+        "min": [
+          -5.739,
+          0,
+          -6.678
+        ],
+        "max": [
+          5.739,
+          9.759,
+          6.678
+        ],
+        "size": [
+          11.479,
+          9.759,
+          13.356
+        ]
+      }
     }
   ]
 }

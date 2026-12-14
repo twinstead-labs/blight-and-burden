@@ -148,9 +148,10 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
     expect(bb.broken).toBe(true);
     expect(map.isSolidAt(wb.x, wb.z, 0.4)).toBe(false);
     expect(map.isSolidAt(zb.x, zb.z, 0.4)).toBe(false);
-    expect(map.isSolidAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, 0.2)).toBe(true);
+    expect(map.isSolidAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, 0.2)).toBe(false);
     expect(map.getHeight(wb.x, wb.z)).toBeLessThan(WATER_LEVEL);
     expect(map.getWalkHeight(wb.x, wb.z)).toBeGreaterThan(0.2);
+    expect(map.getWalkHeight(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z)).toBeGreaterThan(0.35);
 
     // POIs & Bosses / Spawner
     expect(map.pois.length).toBe(4);
@@ -323,9 +324,9 @@ describe('Gate 3.0D Canon 800x1120m Blueprint, 6.8 m/s Sprint, GDD v3.2 Costs & 
       expect(map.getWalkableHeight(farX, farZ)).toBeCloseTo(map.getHeight(farX, farZ), 4);
     }
 
-    // Broken bridge should NOT lift the player onto a non-existent center span
+    // Canonical 2-arch Broken Bridge now supports walkable emergency timber planks across the central breach
     const bb = map.bridges.find((b) => b.broken)!;
-    expect(map.getWalkableHeight(bb.x, bb.z)).toBeCloseTo(map.getHeight(bb.x, bb.z), 4);
+    expect(map.getWalkableHeight(bb.x, bb.z)).toBeGreaterThanOrEqual(0.58);
   });
 
   it('idempotently starts .mp3 ambience loops once, preloads sfx_combat_start, mixes Day/Dusk/Night 3.8s swells, campfire <13m & wolf one-shots', async () => {

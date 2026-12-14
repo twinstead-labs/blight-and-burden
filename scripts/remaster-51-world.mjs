@@ -13,6 +13,7 @@ const OUT_WORLD = path.join(ROOT, 'public', 'assets', 'world');
 const OUT_TEXTURES = path.join(OUT_WORLD, 'textures');
 const OUT_SPRITES = path.join(OUT_WORLD, 'sprites');
 const OUT_REMASTER = path.join(OUT_WORLD, 'remaster');
+const OUT_BIOME = path.join(OUT_WORLD, 'biome');
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -304,6 +305,36 @@ async function processTextures() {
     outputs.push({ id: stem, path: `textures/${stem}.webp`, width: 1024, height: 1024, bytes });
     console.log(`  [tex] ${stem.padEnd(26)} | 1024x1024 | ${(bytes / 1024).toFixed(1).padStart(6)} KB`);
   }
+
+  // Weathered neutral grey stone for Ashenford fortress & 2-arch Broken Stone Bridge (zero brown mud cast)
+  const stoneAlbDst = path.join(OUT_TEXTURES, 'ashenford_stone_albedo.webp');
+  await sharp(path.join(srcDir, 'craggy_cliff_albedo.png'))
+    .resize(1024, 1024, { fit: 'fill' })
+    .modulate({ saturation: 0.16, brightness: 1.16 })
+    .tint({ r: 214, g: 219, b: 226 })
+    .webp({ quality: 82 })
+    .toFile(stoneAlbDst);
+  const stoneNorDst = path.join(OUT_TEXTURES, 'ashenford_stone_nor.webp');
+  await sharp(path.join(srcDir, 'craggy_cliff_nor.png'))
+    .resize(1024, 1024, { fit: 'fill' })
+    .webp({ quality: 82 })
+    .toFile(stoneNorDst);
+  outputs.push({
+    id: 'ashenford_stone_albedo',
+    path: 'textures/ashenford_stone_albedo.webp',
+    width: 1024,
+    height: 1024,
+    bytes: fs.statSync(stoneAlbDst).size,
+  });
+  outputs.push({
+    id: 'ashenford_stone_nor',
+    path: 'textures/ashenford_stone_nor.webp',
+    width: 1024,
+    height: 1024,
+    bytes: fs.statSync(stoneNorDst).size,
+  });
+  console.log(`  [tex] ashenford_stone_albedo     | 1024x1024 | ${(fs.statSync(stoneAlbDst).size / 1024).toFixed(1).padStart(6)} KB`);
+  console.log(`  [tex] ashenford_stone_nor        | 1024x1024 | ${(fs.statSync(stoneNorDst).size / 1024).toFixed(1).padStart(6)} KB`);
   return outputs;
 }
 
@@ -404,15 +435,82 @@ async function processSprites() {
     .toFile(atlasDst);
   results.push({ id: 'grass_tuft_atlas', path: 'sprites/grass_tuft_atlas.webp', bytes: fs.statSync(atlasDst).size });
 
-  // 2. village_door_window_atlas.jpg -> chroma-key -> 512x512 WebP
+  // 2. village_door_window_atlas.jpg -> chroma-key 2x2 slice -> door_1, door_2, window_night_glow, window_day (256x256 WebP)
   const doorRaw = await sharp(path.join(srcDir, 'village_door_window_atlas.jpg')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   despillMagentaRgba(doorRaw.data, doorRaw.info.width, doorRaw.info.height);
+  const dw = doorRaw.info.width;
+  const dh = doorRaw.info.height;
+  const halfW = Math.floor(dw / 2);
+  const halfH = Math.floor(dh / 2);
+
+  const sliceAtlasQuad = async (col, row, outId, makeDayWindow = false) => {
+    const left = col * halfW;
+    const top = row * halfH;
+    const width = col === 1 ? dw - left : halfW;
+    const height = row === 1 ? dh - top : halfH;
+    const qRaw = await sharp(doorRaw.data, { raw: { width: dw, height: dh, channels: 4 } })
+      .extract({ left, top, width, height })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const bounds = findOpaqueBounds(qRaw.data, qRaw.info.width, qRaw.info.height, 24);
+    if (!bounds) throw new Error(`Empty village_door_window_atlas quadrant ${outId}`);
+
+    if (makeDayWindow) {
+      const px = qRaw.data;
+      const qw = qRaw.info.width;
+      const qh = qRaw.info.height;
+      const gx0 = bounds.minX + bounds.w * 0.275;
+      const gx1 = bounds.minX + bounds.w * 0.725;
+      const gy0 = bounds.minY + bounds.h * 0.115;
+      const gy1 = bounds.minY + bounds.h * 0.885;
+      for (let py = 0; py < qh; py++) {
+        for (let pxIdx = 0; pxIdx < qw; pxIdx++) {
+          const i = (py * qw + pxIdx) * 4;
+          const a = px[i + 3];
+          if (a < 32) continue;
+          if (pxIdx < gx0 || pxIdx > gx1 || py < gy0 || py > gy1) continue;
+          const r = px[i];
+          const g = px[i + 1];
+          const b = px[i + 2];
+          // Inside window pane area: convert both warm candlelit glass AND upper-corner glare to cool dark slate glass,
+          // preserving dark timber diamond mullions (which have low brightness or balanced wood tones below ~90)
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const isGlass =
+            (r > 105 && r - b > 20) ||
+            (lum > 118 && Math.abs(r - g) < 40);
+          if (isGlass) {
+            px[i] = Math.round(r * 0.16 + 10);
+            px[i + 1] = Math.round(g * 0.20 + 15);
+            px[i + 2] = Math.round(Math.min(255, b * 0.30 + 25));
+          }
+        }
+      }
+    }
+
+    const dst = path.join(OUT_SPRITES, `${outId}.webp`);
+    await sharp(qRaw.data, { raw: { width: qRaw.info.width, height: qRaw.info.height, channels: 4 } })
+      .extract({ left: bounds.minX, top: bounds.minY, width: bounds.w, height: bounds.h })
+      .resize(256, 256, { fit: 'fill' })
+      .webp({ quality: 86, alphaQuality: 92 })
+      .toFile(dst);
+    results.push({ id: outId, path: `sprites/${outId}.webp`, bytes: fs.statSync(dst).size });
+  };
+
+  await sliceAtlasQuad(0, 0, 'door_1', false);
+  await sliceAtlasQuad(1, 0, 'door_2', false);
+  await sliceAtlasQuad(1, 1, 'window_night_glow', false);
+  await sliceAtlasQuad(1, 1, 'window_day', true);
+
+  // Also keep 512x512 atlas clean if needed, and strictly purge excluded blight_fissure_glow.webp
   const doorDst = path.join(OUT_SPRITES, 'village_door_window_atlas.webp');
-  await sharp(doorRaw.data, { raw: { width: doorRaw.info.width, height: doorRaw.info.height, channels: 4 } })
+  await sharp(doorRaw.data, { raw: { width: dw, height: dh, channels: 4 } })
     .resize(512, 512, { fit: 'fill' })
     .webp({ quality: 85, alphaQuality: 90 })
     .toFile(doorDst);
   results.push({ id: 'village_door_window_atlas', path: 'sprites/village_door_window_atlas.webp', bytes: fs.statSync(doorDst).size });
+
+  const oldFissureDst = path.join(OUT_SPRITES, 'blight_fissure_glow.webp');
+  if (fs.existsSync(oldFissureDst)) fs.unlinkSync(oldFissureDst);
 
   // 3. mist_wisp_soft.jpg -> luminance alpha -> 256x256 WebP
   const mistRaw = await sharp(path.join(srcDir, 'mist_wisp_soft.jpg')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -437,27 +535,6 @@ async function processSprites() {
     .webp({ quality: 84, alphaQuality: 90 })
     .toFile(mistDst);
   results.push({ id: 'mist_wisp_soft', path: 'sprites/mist_wisp_soft.webp', bytes: fs.statSync(mistDst).size });
-
-  // 4. blight_fissure_glow.jpg -> luminance alpha -> 512x512 WebP
-  const fisRaw = await sharp(path.join(srcDir, 'blight_fissure_glow.jpg')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  const fw = fisRaw.info.width, fh = fisRaw.info.height;
-  for (let y = 0; y < fh; y++) {
-    for (let x = 0; x < fw; x++) {
-      const o = (y * fw + x) * 4;
-      const maxC = Math.max(fisRaw.data[o], fisRaw.data[o + 1], fisRaw.data[o + 2]);
-      const t = Math.max(0, Math.min(1, (maxC - 12) / 56));
-      const nx = (x / (fw - 1)) * 2 - 1;
-      const ny = (y / (fh - 1)) * 2 - 1;
-      const radial = Math.max(0, Math.min(1, (1 - Math.hypot(nx, ny)) * 1.35));
-      fisRaw.data[o + 3] = Math.round(t * radial * 255);
-    }
-  }
-  const fisDst = path.join(OUT_SPRITES, 'blight_fissure_glow.webp');
-  await sharp(fisRaw.data, { raw: { width: fw, height: fh, channels: 4 } })
-    .resize(512, 512, { fit: 'fill' })
-    .webp({ quality: 86, alphaQuality: 92 })
-    .toFile(fisDst);
-  results.push({ id: 'blight_fissure_glow', path: 'sprites/blight_fissure_glow.webp', bytes: fs.statSync(fisDst).size });
 
   // 5. cart_rut_decal.jpg -> white inverted to alpha + vertical feather -> 256x512 WebP
   const rutRaw = await sharp(path.join(srcDir, 'cart_rut_decal.jpg')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -875,8 +952,82 @@ async function processModels(io) {
   return models;
 }
 
+async function processBiomeTreegen(io) {
+  ensureDir(OUT_BIOME);
+  const srcDir = path.join(RAW_51, 'biome_treegen');
+  const specs = [
+    { file: 'grass_marram.glb', texSize: 256, cutoutCard: true },
+    { file: 'grass_cheat.glb', texSize: 256, cutoutCard: true },
+    { file: 'grass_common.glb', texSize: 256, cutoutCard: true },
+    { file: 'fern_deer.glb', texSize: 256, cutoutCard: true },
+    { file: 'fungus_morel.glb', texSize: 256, cutoutCard: false },
+    { file: 'fungus_bird.glb', texSize: 256, cutoutCard: false },
+    { file: 'lichen-reindeer.glb', texSize: 256, cutoutCard: false },
+    { file: 'debris_mossy_fallen.glb', texSize: 256, cutoutCard: false },
+    { file: 'debris_splintered_stump.glb', texSize: 256, cutoutCard: false },
+    { file: 'debris_exposed_root_fan.glb', texSize: 256, cutoutCard: false },
+    { file: 'debris_oak_leaf_litter.glb', texSize: 256, cutoutCard: false },
+    { file: 'tree_english_oak.glb', texSize: 512, cutoutCard: false },
+    { file: 'tree_english_oak_dead.glb', texSize: 512, cutoutCard: false },
+  ];
+
+  const outputs = [];
+  console.log('\n--- Exporting 13 biome_treegen GLBs (NO simplify, texture compression + minY=0 snap) ---');
+  for (const spec of specs) {
+    const srcPath = path.join(srcDir, spec.file);
+    const doc = await io.read(srcPath);
+    const rawTris = countDocTris(doc);
+
+    // Center X/Z & snap minY = 0 at natural 1.0x world scale (ZERO simplify or vertex welding)
+    bakeAndNormalizeDoc(doc, { targetHeight: null, targetMaxHoriz: null, targetLengthZ: null, rotateYRad: 0 });
+    stripSpecGlossAndFixAlpha(doc, { forceMaskLeaves: spec.cutoutCard, opaqueMatte: !spec.cutoutCard });
+
+    await doc.transform(
+      textureCompress({
+        encoder: sharp,
+        targetFormat: 'webp',
+        resize: [spec.texSize, spec.texSize],
+        quality: 78,
+      })
+    );
+
+    const outPath = path.join(OUT_BIOME, spec.file);
+    await io.write(outPath, doc);
+
+    const optTris = countDocTris(doc);
+    const bbox = measureDocBBox(doc);
+    const bytes = fs.statSync(outPath).size;
+    const id = spec.file.replace(/\.glb$/, '');
+    const rec = {
+      id,
+      file: spec.file,
+      path: `biome/${spec.file}`,
+      rawTris,
+      tris: optTris,
+      bytes,
+      bbox: {
+        min: bbox.min.map((v) => Number(v.toFixed(3))),
+        max: bbox.max.map((v) => Number(v.toFixed(3))),
+        size: bbox.size.map((v) => Number(v.toFixed(3))),
+      },
+    };
+    outputs.push(rec);
+    console.log(
+      `  [bio] ${spec.file.padEnd(28)} | Tris:${String(optTris).padStart(6)} | ${(bytes / 1024).toFixed(1).padStart(6)} KB | size:[${rec.bbox.size.join(',')}]`
+    );
+  }
+  return outputs;
+}
+
 async function main() {
   const t0 = performance.now();
+  const spritesOnly = process.argv.includes('--sprites-only');
+  if (spritesOnly) {
+    console.log('=== Gate 5.1D-2 Sprites Quick Refresh ===');
+    await processSprites();
+    console.log(`  Done in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+    return;
+  }
   await MeshoptDecoder.ready;
   await MeshoptEncoder.ready;
   await MeshoptSimplifier.ready;
@@ -886,27 +1037,31 @@ async function main() {
     'meshopt.encoder': MeshoptEncoder,
   });
 
-  console.log('=== Gate 5.1B World Remaster Asset Pipeline ===');
+  console.log('=== Gate 5.1D-2 World Remaster Asset Pipeline ===');
   const textures = await processTextures();
   const sprites = await processSprites();
   const models = await processModels(io);
+  const biome = await processBiomeTreegen(io);
 
   const remasterManifest = {
-    version: '5.1B',
+    version: '5.1D-2',
     generatedAt: new Date().toISOString(),
     textures,
     sprites,
     models,
+    biome,
   };
   fs.writeFileSync(path.join(OUT_REMASTER, 'remaster_manifest.json'), JSON.stringify(remasterManifest, null, 2));
 
   const totalTexBytes = textures.reduce((s, x) => s + x.bytes, 0);
   const totalSpriteBytes = sprites.reduce((s, x) => s + x.bytes, 0);
   const totalModelBytes = models.reduce((s, x) => s + x.bytes, 0);
-  console.log('\n=== Gate 5.1B Summary ===');
+  const totalBiomeBytes = biome.reduce((s, x) => s + x.bytes, 0);
+  console.log('\n=== Gate 5.1D-2 Summary ===');
   console.log(`  Textures (${textures.length}): ${(totalTexBytes / 1048576).toFixed(2)} MB`);
   console.log(`  Sprites  (${sprites.length}): ${(totalSpriteBytes / 1048576).toFixed(2)} MB`);
   console.log(`  GLBs     (${models.length}): ${(totalModelBytes / 1048576).toFixed(2)} MB`);
+  console.log(`  Biome    (${biome.length}): ${(totalBiomeBytes / 1048576).toFixed(2)} MB`);
   console.log(`  Done in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
 }
 

@@ -22,9 +22,11 @@ import {
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
   GATE_POS,
-  OUTPOST_POS,
+  getMainRoadPolylines,
   SKIRT_SIZE,
   START_POS,
+  SWAMP_BASIN_CENTER,
+  SWAMP_WATER_LEVEL,
   WATER_LEVEL,
   WAYSTATION_1_POS,
   WAYSTATION_2_POS,
@@ -46,7 +48,6 @@ import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CA
 import { CombatScene, disposeCombatCache, prewarmCombatCache, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
 import { applyIdempotentWeathering, createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
-import { StylizedWindGrass } from './StylizedWindGrass.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import {
   createBeerLambertWater,
@@ -164,13 +165,6 @@ export function computeViewportPixelRatio(
 const yieldToFrame = (): Promise<void> =>
   new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
-function cellHash01(ix: number, iz: number, seed: number): number {
-  let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
-  n = (n ^ (n >>> 13)) | 0;
-  n = Math.imul(n, 1274126177);
-  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
-
 function attachPropToBone(unitRoot: THREE.Object3D, boneName: string, prop: THREE.Object3D, offset = new THREE.Vector3()): void {
   let slot: THREE.Object3D | null = null;
   unitRoot.traverse((o) => {
@@ -230,6 +224,93 @@ function createTrackTexture(kind: TrackBucketKind): THREE.CanvasTexture {
   return tex;
 }
 
+function createCraterBasaltDecalTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 256);
+
+  // Gritty mottled dark charcoal fractured basalt pad fading smoothly into ash earth
+  const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 122);
+  grad.addColorStop(0, 'rgba(13, 10, 12, 0.94)');
+  grad.addColorStop(0.45, 'rgba(19, 15, 17, 0.78)');
+  grad.addColorStop(0.78, 'rgba(24, 18, 20, 0.34)');
+  grad.addColorStop(1, 'rgba(24, 18, 20, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const rng = (seed: number) => {
+    const x = Math.sin(seed * 12.9898) * 43758.5453;
+    return x - Math.floor(x);
+  };
+
+  // Mottled fractured basalt slabs & grit blotches
+  for (let i = 0; i < 65; i++) {
+    const a = rng(i * 11 + 3) * Math.PI * 2;
+    const dist = Math.sqrt(rng(i * 19 + 5)) * 96;
+    const gx = 128 + Math.cos(a) * dist;
+    const gy = 128 + Math.sin(a) * dist;
+    const rad = 3 + rng(i * 23 + 7) * 11;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(9, 7, 9, 0.36)' : 'rgba(38, 30, 32, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(gx, gy, rad, rad * (0.55 + rng(i) * 0.45), rng(i * 5) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Short angular broken basalt fissures with faint ember/ash glow (no symmetric spider spokes)
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+  for (let b = 0; b < 7; b++) {
+    const startA = rng(b * 29 + 1) * Math.PI * 2;
+    const startR = 14 + rng(b * 37 + 2) * 42;
+    let cx = 128 + Math.cos(startA) * startR;
+    let cy = 128 + Math.sin(startA) * startR;
+    let ang = startA + (rng(b * 41) - 0.5) * 1.1;
+    const pts: Array<[number, number]> = [[cx, cy]];
+    const segs = 2 + (b % 3);
+    for (let s = 1; s <= segs; s++) {
+      ang += (rng(b * 17 + s * 7) > 0.5 ? 1 : -1) * (0.45 + rng(b * 13 + s) * 0.65);
+      const step = 11 + rng(b * 31 + s) * 13;
+      cx += Math.cos(ang) * step;
+      cy += Math.sin(ang) * step;
+      pts.push([cx, cy]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
+    ctx.strokeStyle = 'rgba(74, 36, 62, 0.24)';
+    ctx.lineWidth = 4.0;
+    ctx.stroke();
+
+    ctx.strokeStyle = b % 2 === 0 ? 'rgba(102, 40, 28, 0.52)' : 'rgba(125, 58, 36, 0.45)';
+    ctx.lineWidth = 1.45;
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
+function createLairSporeDecalTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(68, 42, 86, 0.65)');
+  grad.addColorStop(0.5, 'rgba(42, 32, 54, 0.35)');
+  grad.addColorStop(1, 'rgba(30, 24, 38, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class DioramaScene {
   private readonly parentEl: HTMLElement;
   private readonly state: WorldProofState;
@@ -253,7 +334,11 @@ export class DioramaScene {
 
   private terrainChunks: ChunkBox[] = [];
   private villageGroup: THREE.Group | null = null;
+  private villageUpdateWindows: ((nightFactor: number) => void) | null = null;
   private natureMacroChunks: NatureMacroChunk[] = [];
+  private biomeGroups: { z1Town: THREE.Group; z1Wild: THREE.Group; z2: THREE.Group; z3: THREE.Group } | null = null;
+  private biomeHeavyMeshes: Array<{ mesh: THREE.InstancedMesh; fullCount: number; lowCount: number }> = [];
+  private biomeGrassTotal = 0;
   private lastActiveTreeCount = 0;
   private ownedTextures: THREE.Texture[] = [];
   private terrainUniformShaders: Array<Record<string, { value: unknown }>> = [];
@@ -262,13 +347,11 @@ export class DioramaScene {
   private craterEmberPoints: THREE.Points | null = null;
   private craterEmberOffsets = new Float32Array(40 * 3);
   private craterGroupRef: THREE.Group | null = null;
-  private blightFissureTex: THREE.Texture | null = null;
-  private outpostMistPoints: THREE.Points | null = null;
-  private outpostMistOffsets = new Float32Array(18 * 3);
+  private mistInst: THREE.InstancedMesh | null = null;
+  private mistTex: THREE.Texture | null = null;
+  private mistAnchors: Array<{ x: number; y: number; z: number; sx: number; sz: number; yaw: number; phase: number; speed: number }> = [];
+  private mistDummy = new THREE.Object3D();
   private signpostAnchors: Array<{ x: number; z: number; label: string }> = [];
-
-  // 2-Layer World-Snapped Wind Grass
-  private windGrass!: StylizedWindGrass;
 
   private cameraYaw = 0;
   private targetCameraYaw = 0;
@@ -323,7 +406,6 @@ export class DioramaScene {
   private readonly _decalYawQuat = new THREE.Quaternion();
 
   // Floating Spore / Ember Drift Particles (1 draw call)
-  private mistTex!: THREE.Texture;
   private particlesPoints!: THREE.Points;
   private particlesMat!: THREE.PointsMaterial;
   private particleOffsets = new Float32Array(PARTICLE_COUNT * 3);
@@ -536,9 +618,10 @@ export class DioramaScene {
     this.scene.add(this.waterObj.mesh);
     this.swampWaterObj = createSwampWaterPool(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
     this.scene.add(this.swampWaterObj.mesh);
-    this.buildWindGrass();
     this.buildDecalRingBuffer();
+    this.buildRoadCartRuts();
     this.buildAtmosphereParticles();
+    this.buildInstancedMistWisps();
 
     await yieldToFrame();
     if (this.destroyed) return;
@@ -599,8 +682,9 @@ export class DioramaScene {
     for (const s of this.terrainUniformShaders) {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
-    this.windGrass?.setDensity(gfx === 'high' ? 1.0 : 0.18, false);
-    this.windGrass?.setMaxTotalClumps(gfx === 'high' ? 560 : 190);
+    for (const bh of this.biomeHeavyMeshes) {
+      bh.mesh.count = gfx === 'high' ? bh.fullCount : bh.lowCount;
+    }
 
     // Critical Three.js live shadow reallocation fix
     if (!initial && this.sunLight.shadow.map) {
@@ -612,7 +696,6 @@ export class DioramaScene {
       const fx = this.clampFocusX(this.state.partyX);
       const fz = this.clampFocusZ(this.state.partyZ);
       this.updateChunkVisibility(fx, fz);
-      this.windGrass?.updateWindAndCenter(0, fx, fz, true);
     }
   }
 
@@ -648,6 +731,8 @@ export class DioramaScene {
     const uNorCobble = loadTex('assets/world/textures/cobblestone_floor_001_nor.webp', false);
     const uNorCliff = loadTex('assets/world/textures/craggy_cliff_nor.webp', false);
     const uNorSoil = loadTex('assets/world/textures/mossy_ground_nor.webp', false);
+    const uAshenStone = loadTex('assets/world/textures/ashenford_stone_albedo.webp', true);
+    const uAshenStoneNor = loadTex('assets/world/textures/ashenford_stone_nor.webp', false);
     this.combatGroundTextures = {
       z1: uAlbGrass,
       z2: uAlbMud,
@@ -657,8 +742,8 @@ export class DioramaScene {
       cliffNor: uNorCliff,
     };
     this.villageStoneTextures = {
-      stoneAlbedo: uAlbCliff,
-      stoneNor: uNorCliff,
+      stoneAlbedo: uAshenStone,
+      stoneNor: uAshenStoneNor,
       cobbleAlbedo: uAlbCobble,
       cobbleNor: uNorCobble,
     };
@@ -859,6 +944,11 @@ export class DioramaScene {
             cZ1.b * w.z1 + cZ2.b * w.z2 + cZ3.b * w.z3
           );
 
+          const craterDist = Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z);
+          // Feather Northern dirt road smoothly into dark Boss Crater basin floor (no hard seam!)
+          const roadCraterFade = Math.max(0, Math.min(1, (craterDist - 15.0) / 23.0));
+          const effRoad = road * roadCraterFade;
+
           if (inFort) scratch.lerp(cFort, 0.55);
           if (townDirt > 0.02) scratch.lerp(cRoad, townDirt * 0.74);
           if (cob > 0.02) scratch.lerp(cCobble, cob * 0.85);
@@ -866,17 +956,16 @@ export class DioramaScene {
           if (w.mud > 0.02) scratch.lerp(cMud, w.mud * 0.72);
           if (w.spore > 0.02) scratch.lerp(cSpore, w.spore * 0.65);
           if (wsDirt > 0.02) scratch.lerp(cRoad, wsDirt * 0.82);
-          if (road > 0.02) scratch.lerp(cRoad, road * 0.8);
+          if (effRoad > 0.02) scratch.lerp(cRoad, effRoad * 0.8);
           if (rInfo.inRiver) {
             scratch.lerp(cBed, 0.82);
           } else if (rInfo.bankDist < 5.0) {
             const bt = 1 - rInfo.bankDist / 5.0;
             scratch.lerp(cBank, bt * bt * 0.68);
           }
-          const craterDist = Math.hypot(x - BOSS_CRATER_POS.x, z - BOSS_CRATER_POS.z);
-          if (craterDist < 34.0) {
-            const ct = Math.max(0, 1 - craterDist / 34.0);
-            scratch.lerp(cCraterSoot, ct * ct * 0.84);
+          if (craterDist < 36.0) {
+            const ct = Math.max(0, 1 - craterDist / 36.0);
+            scratch.lerp(cCraterSoot, ct * ct * 0.88);
           }
 
           const outX = Math.max(0, -x, x - WORLD_WIDTH);
@@ -889,8 +978,8 @@ export class DioramaScene {
           colors[i * 3 + 2] = scratch.b;
 
           const slopeFactor = Math.max(0, Math.min(1, (1 - n.y) * 4.5));
-          const wGrass = Math.max(0.05, w.z1 * 0.92 + w.z2 * 0.15 - road * 0.7 - wsDirt * 0.75 - townDirt * 0.65 - w.mud * 0.5) * (1 - slopeFactor * 0.5);
-          const wSoil = Math.max(0.02, road * 0.98 + wsDirt * 0.88 + townDirt * 0.90 + w.z1 * 0.12);
+          const wGrass = Math.max(0.05, w.z1 * 0.92 + w.z2 * 0.15 - effRoad * 0.7 - wsDirt * 0.75 - townDirt * 0.65 - w.mud * 0.5) * (1 - slopeFactor * 0.5);
+          const wSoil = Math.max(0.02, effRoad * 0.98 + wsDirt * 0.88 + townDirt * 0.90 + w.z1 * 0.12);
           const wMud = Math.max(0.02, w.mud * 0.95 + w.z2 * 0.65);
           const wAsh = Math.max(0.0, w.z3 * 0.96);
 
@@ -923,53 +1012,189 @@ export class DioramaScene {
     }
   }
 
-  private buildWindGrass(): void {
+  private buildRoadCartRuts(): void {
+    const texLoader = new THREE.TextureLoader();
+    const rutTex = texLoader.load('./assets/world/sprites/cart_rut_decal.webp');
+    rutTex.colorSpace = THREE.SRGBColorSpace;
+    rutTex.wrapS = THREE.ClampToEdgeWrapping;
+    rutTex.wrapT = THREE.ClampToEdgeWrapping;
+    this.ownedTextures.push(rutTex);
+
     const map = this.state.map;
-    const grassAtlasTex = new THREE.TextureLoader().load('./assets/world/sprites/grass_tuft_atlas.webp');
-    grassAtlasTex.colorSpace = THREE.SRGBColorSpace;
-    grassAtlasTex.wrapS = THREE.ClampToEdgeWrapping;
-    grassAtlasTex.wrapT = THREE.ClampToEdgeWrapping;
-    grassAtlasTex.minFilter = THREE.LinearMipmapLinearFilter;
-    grassAtlasTex.magFilter = THREE.LinearFilter;
-    grassAtlasTex.generateMipmaps = true;
-    this.ownedTextures.push(grassAtlasTex);
+    const polylines = getMainRoadPolylines();
+    const matrices: THREE.Matrix4[] = [];
+    const dummy = new THREE.Object3D();
+    const up = new THREE.Vector3(0, 1, 0);
+    const nVec = new THREE.Vector3();
+    const qSlope = new THREE.Quaternion();
+    const qYaw = new THREE.Quaternion();
 
-    this.windGrass = new StylizedWindGrass({
-      heightFn: (x, z) => map.getHeight(x, z),
-      grassAtlasTex,
-      acceptFn: (x, z) => {
-        if (x < 8 || x > WORLD_WIDTH - 8 || z < 8 || z > WORLD_DEPTH - 8) return { ok: false };
-        if (map.getRoadBlend(x, z) > 0.30) return { ok: false };
-        if (map.getWaystationDirtBlend(x, z) > 0.22) return { ok: false };
-        if (map.riverInfoAt(x, z).bankDist < 1.2) return { ok: false };
-        if (map.getCobbleWeight(x, z) > 0.1) return { ok: false };
-        if (isInsideAshenfordFootprint(x, z, 1.5)) return { ok: false };
-        const w = map.getBiomeWeights(x, z);
-        if (w.z3 > 0.45) return { ok: false };
-        if (map.getSlopeDeg(x, z) > 22) return { ok: false };
-        if (map.isSolidAt(x, z, 0.25, this.state.gatekeepersDefeated)) return { ok: false };
-
-        const clump = map.getGrassClumpInfo(x, z);
-        const acceptH = cellHash01(Math.floor(x * 1.7), Math.floor(z * 1.7), 211);
-        if (acceptH > clump.density) return { ok: false };
-
-        let tintHex = 0xa8c87a;
-        if (w.z2 > 0.45) {
-          tintHex = 0x7b965c;
-        } else {
-          const h = cellHash01(Math.floor(x / 3), Math.floor(z / 3), 91);
-          if (h > 0.72) tintHex = 0xc5cf7e;
-          else if (h < 0.25) tintHex = 0x8fb86c;
+    for (const poly of polylines) {
+      let accum = 0;
+      for (let i = 0; i < poly.length - 1; i++) {
+        const [x0, z0] = poly[i];
+        const [x1, z1] = poly[i + 1];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const segLen = Math.hypot(dx, dz);
+        if (segLen < 0.5) continue;
+        const yaw = Math.atan2(dx, dz);
+        let d = 5.4 - accum;
+        while (d <= segLen) {
+          const t = d / segLen;
+          const wx = x0 + dx * t;
+          const wz = z0 + dz * t;
+          const nearTown = wx >= ASHENFORD_BOUNDS.minX - 4 && wx <= ASHENFORD_BOUNDS.maxX + 4 && wz >= ASHENFORD_BOUNDS.minZ - 3 && wz <= ASHENFORD_BOUNDS.maxZ + 4;
+          const onBridge = Boolean(map.bridgeAt(wx, wz)) || Math.hypot(wx - BROKEN_BRIDGE_POS.x, wz - BROKEN_BRIDGE_POS.z) < 13;
+          const inCraterCore = Math.hypot(wx - BOSS_CRATER_POS.x, wz - BOSS_CRATER_POS.z) < 26;
+          if (!nearTown && !onBridge && !inCraterCore && !map.riverInfoAt(wx, wz).inRiver) {
+            const wy = map.getHeight(wx, wz) + 0.04;
+            const n = map.getNormal(wx, wz);
+            nVec.set(n.x, n.y, n.z);
+            qSlope.setFromUnitVectors(up, nVec);
+            qYaw.setFromAxisAngle(up, yaw);
+            qSlope.multiply(qYaw);
+            dummy.position.set(wx, wy, wz);
+            dummy.quaternion.copy(qSlope);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            matrices.push(dummy.matrix.clone());
+          }
+          d += 5.4;
         }
-        return { ok: true, tintHex, scaleMult: clump.scaleMult * 1.12 };
-      },
-      fogUniforms: this.fogCtrl.uniforms,
-      radius: 42,
-      cellSize: 6,
-    });
-    this.windGrass.setDensity(this.state.gfxQuality === 'high' ? 1.0 : 0.18, true);
-    this.windGrass.setMaxTotalClumps(this.state.gfxQuality === 'high' ? 560 : 190);
-    this.scene.add(this.windGrass);
+        accum = Math.max(0, d - 5.4);
+      }
+    }
+
+    if (matrices.length === 0) return;
+    const geo = new THREE.PlaneGeometry(2.55, 5.25);
+    geo.rotateX(-Math.PI / 2);
+    const mat = applyFogOfWar(
+      new THREE.MeshBasicMaterial({
+        map: rutTex,
+        color: 0xd6c7b4,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+      this.fogCtrl.uniforms
+    );
+    const inst = new THREE.InstancedMesh(geo, mat, matrices.length);
+    for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+    inst.instanceMatrix.needsUpdate = true;
+    inst.renderOrder = 1;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    this.scene.add(inst);
+  }
+
+  private buildInstancedMistWisps(): void {
+    const mistTex = this.mistTex ?? (() => {
+      const t = new THREE.TextureLoader().load('./assets/world/sprites/mist_wisp_soft.webp');
+      t.colorSpace = THREE.SRGBColorSpace;
+      this.mistTex = t;
+      this.ownedTextures.push(t);
+      return t;
+    })();
+
+    const map = this.state.map;
+    const anchors: typeof this.mistAnchors = [];
+
+    // River 1 low channel wisps
+    for (let x = 140; x <= 680; x += 48) {
+      const z = map.river1CenterZ(x);
+      anchors.push({
+        x,
+        y: WATER_LEVEL + 0.52 + (x % 3) * 0.14,
+        z,
+        sx: 11.5,
+        sz: 6.5,
+        yaw: Math.atan2(1, map.river1Slope(x)) * 0.5,
+        phase: x * 0.05,
+        speed: 0.32,
+      });
+    }
+    // River 2 low channel wisps
+    for (let x = 180; x <= 640; x += 54) {
+      const z = map.river2CenterZ(x);
+      anchors.push({
+        x,
+        y: WATER_LEVEL + 0.56 + (x % 4) * 0.14,
+        z,
+        sx: 12.0,
+        sz: 6.8,
+        yaw: 0.2,
+        phase: x * 0.07,
+        speed: 0.28,
+      });
+    }
+    // Expanded 2x Sunken Outpost Peat Swamp mist wisps
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const rad = 3.5 + (i % 4) * 4.8;
+      const mx = SWAMP_BASIN_CENTER.x + Math.cos(a) * rad;
+      const mz = SWAMP_BASIN_CENTER.z + Math.sin(a) * rad;
+      anchors.push({
+        x: mx,
+        y: SWAMP_WATER_LEVEL + 0.48 + (i % 3) * 0.24,
+        z: mz,
+        sx: 9.5 + (i % 3) * 1.6,
+        sz: 7.5 + (i % 2) * 1.4,
+        yaw: i * 0.85,
+        phase: i * 0.65,
+        speed: 0.24,
+      });
+    }
+    // Zone 2 Spore Mire hollows mist wisps
+    for (let i = 0; i < 16; i++) {
+      const mx = 145 + ((i * 79) % 490);
+      const mz = 395 + ((i * 67) % 255);
+      anchors.push({
+        x: mx,
+        y: map.getHeight(mx, mz) + 0.72,
+        z: mz,
+        sx: 13.5,
+        sz: 9.5,
+        yaw: i * 1.1,
+        phase: i * 0.9,
+        speed: 0.22,
+      });
+    }
+
+    this.mistAnchors = anchors;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.rotateX(-Math.PI / 2);
+    const mat = applyFogOfWar(
+      new THREE.MeshBasicMaterial({
+        map: mistTex,
+        color: 0xc2d0c8,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      this.fogCtrl.uniforms
+    );
+    const inst = new THREE.InstancedMesh(geo, mat, anchors.length);
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      this.mistDummy.position.set(a.x, a.y, a.z);
+      this.mistDummy.rotation.set(0.06, a.yaw, 0);
+      this.mistDummy.scale.set(a.sx, 1, a.sz);
+      this.mistDummy.updateMatrix();
+      inst.setMatrixAt(i, this.mistDummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.castShadow = false;
+    inst.receiveShadow = false;
+    inst.frustumCulled = false;
+    inst.renderOrder = 3;
+    this.scene.add(inst);
+    this.mistInst = inst;
   }
 
   private buildDecalRingBuffer(): void {
@@ -1089,11 +1314,6 @@ export class DioramaScene {
     mistTex.colorSpace = THREE.SRGBColorSpace;
     this.mistTex = mistTex;
     this.ownedTextures.push(mistTex);
-
-    const fissureTex = texLoader.load('./assets/world/sprites/blight_fissure_glow.webp');
-    fissureTex.colorSpace = THREE.SRGBColorSpace;
-    this.blightFissureTex = fissureTex;
-    this.ownedTextures.push(fissureTex);
 
     this.particlesMat = new THREE.PointsMaterial({
       map: mistTex,
@@ -1248,7 +1468,6 @@ export class DioramaScene {
       'assets/world/remaster/conifer_dead_1.glb',
       'assets/world/remaster/conifer_dead_2.glb',
       'assets/world/remaster/oak_green.glb',
-      'assets/world/remaster/oak_autumn.glb',
       'assets/world/remaster/cliff_craggy_a.glb',
       'assets/world/remaster/cliff_craggy_b.glb',
       'assets/world/remaster/cliff_craggy_c.glb',
@@ -1259,6 +1478,19 @@ export class DioramaScene {
       'assets/world/remaster/sunken_outpost.glb',
       'assets/world/remaster/overgrown_wagon.glb',
       'assets/world/remaster/siege_cannon.glb',
+      'assets/world/biome/grass_marram.glb',
+      'assets/world/biome/grass_cheat.glb',
+      'assets/world/biome/grass_common.glb',
+      'assets/world/biome/fern_deer.glb',
+      'assets/world/biome/fungus_morel.glb',
+      'assets/world/biome/fungus_bird.glb',
+      'assets/world/biome/lichen-reindeer.glb',
+      'assets/world/biome/debris_mossy_fallen.glb',
+      'assets/world/biome/debris_splintered_stump.glb',
+      'assets/world/biome/debris_exposed_root_fan.glb',
+      'assets/world/biome/debris_oak_leaf_litter.glb',
+      'assets/world/biome/tree_english_oak.glb',
+      'assets/world/biome/tree_english_oak_dead.glb',
     ];
 
     let loadedCount = 0;
@@ -1356,7 +1588,6 @@ export class DioramaScene {
       coniferDead1Gltf,
       _coniferDead2Gltf,
       oakGreenGltf,
-      oakAutumnGltf,
       cliffCraggyAGltf,
       cliffCraggyBGltf,
       cliffCraggyCGltf,
@@ -1367,6 +1598,19 @@ export class DioramaScene {
       sunkenOutpostGltf,
       overgrownWagonGltf,
       siegeCannonGltf,
+      bioGrassMarramGltf,
+      bioGrassCheatGltf,
+      bioGrassCommonGltf,
+      bioFernDeerGltf,
+      bioFungusMorelGltf,
+      bioFungusBirdGltf,
+      bioLichenGltf,
+      bioDebrisFallenGltf,
+      bioDebrisStumpGltf,
+      bioDebrisRootGltf,
+      bioDebrisLeafGltf,
+      bioOakGltf,
+      bioOakDeadGltf,
     ] = await Promise.all(assetPaths.map(loadG));
     if (this.destroyed) return;
     await yieldToFrame();
@@ -1424,6 +1668,18 @@ export class DioramaScene {
     const plasterNor = loadTownTex('assets/world/textures/ashenford_plaster_nor.webp', false);
     const roofAlbedo = loadTownTex('assets/world/textures/ashenford_roof_albedo.webp', true);
     const roofNor = loadTownTex('assets/world/textures/ashenford_roof_nor.webp', false);
+    const loadSpriteTex = (rel: string): THREE.Texture => {
+      const t = townTexLoader.load(`./${rel}`);
+      t.wrapS = THREE.ClampToEdgeWrapping;
+      t.wrapT = THREE.ClampToEdgeWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      this.ownedTextures.push(t);
+      return t;
+    };
+    const door1Tex = loadSpriteTex('assets/world/sprites/door_1.webp');
+    const door2Tex = loadSpriteTex('assets/world/sprites/door_2.webp');
+    const windowDayTex = loadSpriteTex('assets/world/sprites/window_day.webp');
+    const windowNightTex = loadSpriteTex('assets/world/sprites/window_night_glow.webp');
 
     // 1. Organic 100x68m Ashenford Garrison-Town
     const villageRes = buildAshenfordFortress(
@@ -1471,12 +1727,17 @@ export class DioramaScene {
         stoneNor: this.villageStoneTextures?.stoneNor,
         cobbleAlbedo: this.villageStoneTextures?.cobbleAlbedo,
         cobbleNor: this.villageStoneTextures?.cobbleNor,
+        door1Tex,
+        door2Tex,
+        windowDayTex,
+        windowNightTex,
       },
       this.fogCtrl.uniforms,
       (src) => SkeletonUtils.clone(src)
     );
     this.scene.add(villageRes.group);
     this.villageGroup = villageRes.group;
+    this.villageUpdateWindows = villageRes.updateWindowLighting;
     this.torchFlames.push(...villageRes.flameMeshes);
     this.firePositions.push(...villageRes.firePositions);
     this.facilityAnchors = villageRes.facilityAnchors;
@@ -1492,12 +1753,11 @@ export class DioramaScene {
     }
     this.syncVillageVisuals();
 
-    // 2. Static 100x100m Nature Macro-Chunks (Zero tree popping, full tree crowns in Z1/Z2/Z3)
+    // 2. Static 100x100m Nature Macro-Chunks (Zero oak_autumn confetti; Z3 uses burned oak from biome_treegen)
     const natureAssets: Record<string, { scene: THREE.Object3D; tint?: number; strength?: number; isTree: boolean }> = {
       pine2: { scene: coniferFirGltf.scene, tint: 0x5d724c, strength: 0.14, isTree: true },
       pine_alt: { scene: coniferPineGltf.scene, tint: 0x556c47, strength: 0.14, isTree: true },
       common1: { scene: oakGreenGltf.scene, tint: 0x6f844e, strength: 0.12, isTree: true },
-      oak_autumn: { scene: oakAutumnGltf.scene, tint: 0xc29e68, strength: 0.10, isTree: true },
       twisted1: { scene: coniferPineGltf.scene, tint: 0x4b5842, strength: 0.44, isTree: true },
       dead1: { scene: coniferFirGltf.scene, tint: 0x44423f, strength: 0.56, isTree: true },
       dead2: { scene: coniferDead1Gltf.scene, tint: 0x454042, strength: 0.25, isTree: true },
@@ -1518,7 +1778,6 @@ export class DioramaScene {
     const pickTreeColorHex = (zone: 1 | 2 | 3, kind: string, v: number): number => {
       if (zone === 3) return v < 0.5 ? 0x6b635e : 0x56504d;
       if (zone === 2) return v < 0.5 ? 0x6b7c56 : 0x777e5b;
-      if (kind === 'oak_autumn') return v < 0.5 ? 0xf5ead8 : 0xe4d5be;
       if (kind.startsWith('common')) {
         if (v < 0.32) return 0xd8c896;
         if (v < 0.62) return 0xcfd69d;
@@ -1646,9 +1905,10 @@ export class DioramaScene {
       const groveParity = (Math.floor(t.x / MACRO_CHUNK_SIZE) + Math.floor(t.z / MACRO_CHUNK_SIZE)) & 1;
       if (t.kind === 'pine2' && groveParity === 1) {
         resolvedKind = 'pine_alt';
-      } else if (t.kind === 'common1' && t.zone === 1 && groveParity === 1) {
-        resolvedKind = 'oak_autumn';
       }
+      // Inside playable Z3 Ash Scar, use branched fire-damaged English Oak instead of dense telephone-pole dead conifers
+      const insidePlayable = t.x >= 8 && t.x <= WORLD_WIDTH - 8 && t.z >= 8 && t.z <= WORLD_DEPTH - 8;
+      if (insidePlayable && t.zone === 3 && t.kind === 'dead1') continue;
       dummy.position.set(t.x, t.y, t.z);
       dummy.rotation.set(0, t.yaw, 0);
       dummy.scale.setScalar(t.scale * treeScaleMult(resolvedKind));
@@ -1749,6 +2009,7 @@ export class DioramaScene {
         bridgeMesh.rotation.set(0, b.yaw, 0);
         bridgeMesh.scale.set(7.4 / 0.314, bridgeH / 0.245, (span * 1.18) / 1.0);
         this.scene.add(bridgeMesh);
+        this.cullableLandmarks.push({ obj: bridgeMesh, x: b.x, z: b.z, maxDistSq: 120 * 120 });
 
         const cY = Math.cos(b.yaw);
         const sY = Math.sin(b.yaw);
@@ -1775,7 +2036,7 @@ export class DioramaScene {
       }
 
       if (b.broken) {
-        // Canonical 2-Arch Broken Stone Bridge (prologue_05.png): stone arches, central cutwater pier, broken parapet & blasted timber span
+        // Canonical 2-Arch Weathered Grey Stone Bridge (prologue_05.png): grey masonry arches, central cutwater pier, broken parapets & walkable emergency timber planks
         const bbStatic = new THREE.Group();
         const stoneTex = this.villageStoneTextures?.stoneAlbedo ?? null;
         const stoneNor = this.villageStoneTextures?.stoneNor ?? null;
@@ -1784,26 +2045,26 @@ export class DioramaScene {
         const archStoneMat = new THREE.MeshStandardMaterial({
           map: stoneTex,
           normalMap: stoneNor,
-          normalScale: new THREE.Vector2(0.7, 0.7),
-          color: 0xd4ccc0,
+          normalScale: new THREE.Vector2(0.75, 0.75),
+          color: 0xd0d4da,
           roughness: 0.90,
           metalness: 0.04,
         });
         const trimMat = new THREE.MeshStandardMaterial({
           map: stoneTex,
           normalMap: stoneNor,
-          color: 0xafa79c,
+          color: 0xb0b5bc,
           roughness: 0.91,
           metalness: 0.05,
         });
         const deckCobMat = new THREE.MeshStandardMaterial({
           map: cobTex ?? stoneTex,
           normalMap: cobNor ?? stoneNor,
-          color: 0xc4bcb0,
+          color: 0xc2c6cc,
           roughness: 0.88,
           metalness: 0.04,
         });
-        const wreckTimberMat = new THREE.MeshStandardMaterial({ color: 0x4d3421, roughness: 0.92, metalness: 0.04 });
+        const wreckTimberMat = new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.91, metalness: 0.04 });
 
         const addBBox = (mat: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0) => {
           const g = new THREE.BoxGeometry(sx, sy, sz);
@@ -1826,15 +2087,15 @@ export class DioramaScene {
 
         // Central triangular-nosed cutwater pier rising cleanly out of foaming river
         addBBox(archStoneMat, 8.6, 2.75, 2.3, 0, -0.45, 0);
-        addBBox(trimMat, 9.0, 0.35, 2.6, 0, 0.88, 0);
+        addBBox(trimMat, 9.0, 0.35, 2.6, 0, 0.72, 0);
         addBBox(archStoneMat, 1.75, 2.55, 1.75, -4.3, -0.52, 0, 0, Math.PI * 0.25, 0);
         addBBox(archStoneMat, 1.75, 2.55, 1.75, 4.3, -0.52, 0, 0, Math.PI * 0.25, 0);
 
-        // South & North abutments anchored deep into riverbanks
+        // South & North abutments anchored cleanly into riverbanks
         addBBox(archStoneMat, 9.2, 2.35, 2.6, 0, -0.48, 9.6);
         addBBox(archStoneMat, 9.2, 2.35, 2.6, 0, -0.48, -9.6);
 
-        // Twin stone masonry arches (South z in [+1.2..+8.4], North z in [-8.4..-1.2] with inner breach gap [-2.8..+1.8])
+        // Twin weathered grey stone masonry arches
         for (const sign of [1, -1]) {
           const zMid = sign * 5.0;
           const archR = 3.7;
@@ -1843,43 +2104,37 @@ export class DioramaScene {
             const theta = 0.14 * Math.PI + (vi / (vCount - 1)) * 0.72 * Math.PI;
             const vz = zMid + Math.cos(theta) * archR * sign;
             const vy = -0.38 + Math.sin(theta) * 1.15;
-            if (sign === -1 && Math.abs(vz) < 2.6) continue; // Collapsed North inner vault teeth
-            if (sign === 1 && vz < 2.1) continue; // Jagged South inner breach rim
+            if (sign === -1 && Math.abs(vz) < 2.2) continue;
+            if (sign === 1 && vz < 2.0) continue;
             const pitch = (Math.PI * 0.5 - theta) * 0.45 * sign;
             addBBox(trimMat, 8.2, 0.42, 0.92, 0, vy, vz, pitch, 0, 0);
           }
         }
 
-        // Flanking South spandrel masonry walls, cobblestone approach deck (walkable south abutment!) & low weathered parapets
+        // Flanking South spandrel walls, cobblestone approach deck & low notched grey parapets
         addBBox(archStoneMat, 1.05, 1.45, 6.8, -3.7, 0.1, 6.9);
         addBBox(archStoneMat, 1.05, 1.45, 6.8, 3.7, 0.1, 6.9);
-        addBBox(deckCobMat, 6.6, 0.28, 7.2, 0, 0.44, 7.0);
-        // Parapet stone walls on South span (notched weathered gap)
-        addBBox(trimMat, 0.65, 0.72, 3.2, -3.8, 0.98, 8.4);
-        addBBox(trimMat, 0.65, 0.56, 2.1, -3.8, 0.90, 5.1);
-        addBBox(trimMat, 0.65, 0.72, 4.4, 3.8, 0.98, 7.6);
-        addBBox(trimMat, 0.65, 0.46, 1.6, 3.8, 0.86, 4.2);
+        addBBox(deckCobMat, 6.6, 0.28, 7.2, 0, 0.46, 7.0);
+        addBBox(trimMat, 0.65, 0.72, 3.2, -3.8, 1.0, 8.4);
+        addBBox(trimMat, 0.65, 0.56, 2.1, -3.8, 0.92, 5.1);
+        addBBox(trimMat, 0.65, 0.72, 4.4, 3.8, 1.0, 7.6);
+        addBBox(trimMat, 0.65, 0.46, 1.6, 3.8, 0.88, 4.2);
 
-        // North bank approach stub, parapet & broken inner vault teeth
-        addBBox(archStoneMat, 1.05, 1.35, 5.2, -3.7, 0.08, -7.6);
-        addBBox(archStoneMat, 1.05, 1.35, 5.2, 3.7, 0.08, -7.6);
-        addBBox(deckCobMat, 6.6, 0.28, 5.2, 0, 0.42, -7.8);
-        addBBox(trimMat, 0.65, 0.68, 3.6, -3.8, 0.94, -8.2);
-        addBBox(trimMat, 0.65, 0.62, 2.8, 3.8, 0.90, -8.4);
+        // North bank stone span & low weathered parapets
+        addBBox(archStoneMat, 1.05, 1.35, 6.8, -3.7, 0.08, -6.9);
+        addBBox(archStoneMat, 1.05, 1.35, 6.8, 3.7, 0.08, -6.9);
+        addBBox(deckCobMat, 6.6, 0.28, 7.2, 0, 0.46, -7.0);
+        addBBox(trimMat, 0.65, 0.70, 3.6, -3.8, 0.96, -8.2);
+        addBBox(trimMat, 0.65, 0.62, 2.8, 3.8, 0.92, -8.4);
 
-        // Blasted central breach: jagged heavy emergency timber beams & angled splintered deck planks + submerged rubble stones
-        for (const bx of [-2.0, -0.65, 0.7, 2.05]) {
-          addBBox(wreckTimberMat, 0.34, 0.26, 4.6, bx, 0.38, 1.4 + bx * 0.14, 0.08 * (bx < 0 ? 1 : -1), bx * 0.06, 0.04);
+        // Walkable emergency timber stringer beams & cross-planks spanning central breach (z: -3.6..+3.6 at y ~ 0.64m)
+        for (const bx of [-2.0, -0.68, 0.68, 2.0]) {
+          addBBox(wreckTimberMat, 0.32, 0.24, 7.8, bx, 0.48, 0);
         }
-        for (const [px, py, pz, rx, ry, rz] of [
-          [-1.3, 0.56, 2.5, 0.06, 0.08, -0.05],
-          [0.4, 0.52, 1.9, -0.09, -0.11, 0.04],
-          [-0.5, 0.46, 0.8, 0.14, 0.18, -0.07],
-          [1.2, 0.32, -2.1, -0.32, -0.14, 0.09],
-          [-1.6, 0.28, -3.2, 0.28, 0.12, -0.08],
-        ] as const) {
-          addBBox(wreckTimberMat, 3.1, 0.14, 0.72, px, py, pz, rx, ry, rz);
+        for (let pz = -3.3; pz <= 3.3; pz += 0.74) {
+          addBBox(wreckTimberMat, 5.2, 0.14, 0.58, (Math.abs(pz * 3) % 0.16) - 0.08, 0.64, pz, 0, Math.sin(pz * 2.1) * 0.03, 0);
         }
+        // Fallen stone rubble in water beneath central breach
         for (const [rx, rz, rs] of [[-1.8, -1.6, 1.05], [1.9, -1.1, 0.95], [0.2, 2.1, 0.9], [-2.4, 1.4, 0.85]] as const) {
           addBBox(trimMat, rs * 1.2, rs * 0.75, rs, rx, WATER_LEVEL + 0.02, rz, 0.3, rx * 0.9, 0.25);
         }
@@ -1905,6 +2160,7 @@ export class DioramaScene {
 
     const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
     const addInstancedBox = (mats: THREE.Matrix4[], mat: THREE.Material, cast: boolean, recv: boolean) => {
+      if (mats.length === 0) return;
       const im = new THREE.InstancedMesh(unitBoxGeo, mat, mats.length);
       mats.forEach((m, idx) => im.setMatrixAt(idx, m));
       im.instanceMatrix.needsUpdate = true;
@@ -1953,6 +2209,343 @@ export class DioramaScene {
     const capGroup = mergeStaticByMaterial(capStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
     this.scene.add(capGroup);
     this.cullableLandmarks.push({ obj: capGroup, x: CAPITAL_BARRICADE_POS.x, z: CAPITAL_BARRICADE_POS.z, maxDistSq: 130 * 130 });
+
+    // 3B. Exact 13 MIT biome_treegen Assets (No simplify, proportional caps, castShadow=false on groundcover)
+    const addBiomeZoneGroups = () => {
+      const map = this.state.map;
+      const rng = (seed: number) => {
+        let s = seed >>> 0;
+        return () => {
+          s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      };
+      const bioRand = rng(51842);
+      const bioDummy = new THREE.Object3D();
+      const z1TownGroup = new THREE.Group();
+      const z1WildGroup = new THREE.Group();
+      const z2Group = new THREE.Group();
+      const z3Group = new THREE.Group();
+
+      const mkMatrix = (x: number, y: number, z: number, yaw: number, sc: number): THREE.Matrix4 => {
+        bioDummy.position.set(x, y, z);
+        bioDummy.rotation.set(0, yaw, 0);
+        bioDummy.scale.setScalar(sc);
+        bioDummy.updateMatrix();
+        return bioDummy.matrix.clone();
+      };
+
+      const isGoodGround = (x: number, z: number, allowRoadShoulder = false): boolean => {
+        if (x < 16 || x > WORLD_WIDTH - 16 || z < 16 || z > WORLD_DEPTH - 16) return false;
+        if (isInsideAshenfordFootprint(x, z, 2.0)) return false;
+        if (x >= ASHENFORD_BOUNDS.minX + 2 && x <= ASHENFORD_BOUNDS.maxX - 2 && z >= ASHENFORD_BOUNDS.minZ + 2 && z <= ASHENFORD_BOUNDS.maxZ - 2) return false;
+        if (map.riverInfoAt(x, z).inRiver || map.bridgeAt(x, z)) return false;
+        const r = map.getRoadBlend(x, z);
+        if (allowRoadShoulder ? r > 0.32 : r > 0.14) return false;
+        if (map.getSlopeDeg(x, z) > 25) return false;
+        return true;
+      };
+
+      const instInto = (
+        targetGroup: THREE.Group,
+        sceneObj: THREE.Object3D,
+        mats: THREE.Matrix4[],
+        opts: { castShadow: boolean; receiveShadow: boolean; heavyLowRatio?: number; doubleSideCutout?: boolean; tintHex?: number; tintStrength?: number; noCull?: boolean }
+      ) => {
+        if (mats.length === 0) return;
+        const cloned = sceneObj.clone();
+        if (opts.doubleSideCutout) {
+          cloned.traverse((o) => {
+            const msh = o as THREE.Mesh;
+            if (!msh.isMesh || !msh.material) return;
+            const arr = Array.isArray(msh.material) ? msh.material : [msh.material];
+            for (const mm of arr) {
+              if (mm instanceof THREE.MeshStandardMaterial) {
+                mm.side = THREE.DoubleSide;
+                mm.alphaTest = 0.42;
+                mm.transparent = false;
+              }
+            }
+          });
+        }
+        for (const im of createInstancedAsset(cloned, mats, this.fogCtrl.uniforms, {
+          castShadow: opts.castShadow,
+          receiveShadow: opts.receiveShadow,
+          tintHex: opts.tintHex,
+          tintStrength: opts.tintStrength,
+          frustumCulled: !opts.noCull,
+        })) {
+          if (!opts.noCull) {
+            im.computeBoundingSphere();
+          }
+          if (opts.heavyLowRatio !== undefined && opts.heavyLowRatio < 1) {
+            const lowCount = Math.max(1, Math.round(mats.length * opts.heavyLowRatio));
+            this.biomeHeavyMeshes.push({ mesh: im, fullCount: mats.length, lowCount });
+            if (this.state.gfxQuality === 'low') im.count = lowCount;
+          }
+          targetGroup.add(im);
+        }
+      };
+
+      // Anchor clusters around road verges, wall footings, tree roots, boulders & swamp banks (strict tris budget)
+      const z1TownGrassMarram: THREE.Matrix4[] = [];
+      const z1TownFerns: THREE.Matrix4[] = [];
+      const z1GrassMarram: THREE.Matrix4[] = [];
+      const z1Ferns: THREE.Matrix4[] = [];
+      const z1CommonReeds: THREE.Matrix4[] = [];
+      const z1Fallen: THREE.Matrix4[] = [];
+      const z1Stumps: THREE.Matrix4[] = [];
+      const z1Roots: THREE.Matrix4[] = [];
+      const z1Leaves: THREE.Matrix4[] = [];
+      const z1DeadOaks: THREE.Matrix4[] = [];
+
+      const z2Cheat: THREE.Matrix4[] = [];
+      const z2CommonReeds: THREE.Matrix4[] = [];
+      const z2Ferns: THREE.Matrix4[] = [];
+      const z2Morel: THREE.Matrix4[] = [];
+      const z2Bird: THREE.Matrix4[] = [];
+      const z2Lichen: THREE.Matrix4[] = [];
+      const z2Fallen: THREE.Matrix4[] = [];
+      const z2Roots: THREE.Matrix4[] = [];
+      const z2Leaves: THREE.Matrix4[] = [];
+      const z2DeadOaks: THREE.Matrix4[] = [];
+
+      const z3Cheat: THREE.Matrix4[] = [];
+      const z3Lichen: THREE.Matrix4[] = [];
+      const z3Stumps: THREE.Matrix4[] = [];
+      const z3BurnedOaks: THREE.Matrix4[] = [];
+
+      for (let x = ASHENFORD_BOUNDS.minX + 6; x <= ASHENFORD_BOUNDS.maxX - 6; x += 6) {
+        if (Math.abs(x - GATE_POS.x) < 10) continue;
+        const fz = ASHENFORD_BOUNDS.minZ - 2.4 - bioRand() * 1.4;
+        z1TownGrassMarram.push(mkMatrix(x + (bioRand() - 0.5) * 2, map.getHeight(x, fz) - 0.03, fz, bioRand() * Math.PI * 2, 0.75 + bioRand() * 0.3));
+        if (bioRand() < 0.65) {
+          z1TownFerns.push(mkMatrix(x + 1.5, map.getHeight(x + 1.5, fz - 0.4) - 0.02, fz - 0.4, bioRand() * Math.PI * 2, 0.85 + bioRand() * 0.3));
+        }
+      }
+
+      for (const t of map.trees) {
+        if (t.x < 16 || t.x > WORLD_WIDTH - 16 || t.z < 16 || t.z > WORLD_DEPTH - 16) continue;
+        if (t.zone === 1) {
+          if (z1GrassMarram.length < 240 && bioRand() < 0.30) {
+            const ox = (bioRand() - 0.5) * 3.8;
+            const oz = (bioRand() - 0.5) * 3.8;
+            if (isGoodGround(t.x + ox, t.z + oz, true)) {
+              z1GrassMarram.push(mkMatrix(t.x + ox, map.getHeight(t.x + ox, t.z + oz) - 0.03, t.z + oz, bioRand() * Math.PI * 2, 0.68 + bioRand() * 0.36));
+            }
+          }
+          if (z1Ferns.length < 95 && bioRand() < 0.14) {
+            const ox = (bioRand() - 0.5) * 3.4;
+            const oz = (bioRand() - 0.5) * 3.4;
+            if (isGoodGround(t.x + ox, t.z + oz, true)) {
+              z1Ferns.push(mkMatrix(t.x + ox, map.getHeight(t.x + ox, t.z + oz) - 0.02, t.z + oz, bioRand() * Math.PI * 2, 0.80 + bioRand() * 0.35));
+            }
+          }
+          if (z1Leaves.length < 14 && bioRand() < 0.03) {
+            const lx = t.x + (bioRand() - 0.5) * 2.5;
+            const lz = t.z + (bioRand() - 0.5) * 2.5;
+            if (isGoodGround(lx, lz, true)) {
+              z1Leaves.push(mkMatrix(lx, map.getHeight(lx, lz) + 0.02, lz, bioRand() * Math.PI * 2, 1.85 + bioRand() * 0.55));
+            }
+          }
+          if (z1Roots.length < 12 && bioRand() < 0.025) {
+            const rx = t.x + 1.2;
+            const rz = t.z + 1.1;
+            if (isGoodGround(rx, rz, false)) {
+              z1Roots.push(mkMatrix(rx, map.getHeight(rx, rz) - 0.06, rz, bioRand() * Math.PI * 2, 0.85 + bioRand() * 0.3));
+            }
+          }
+          if (z1Fallen.length < 6 && bioRand() < 0.014) {
+            const fx = t.x + 2.2;
+            const fz = t.z + 1.5;
+            if (isGoodGround(fx, fz, false)) {
+              z1Fallen.push(mkMatrix(fx, map.getHeight(fx, fz) - 0.05, fz, bioRand() * Math.PI * 2, 0.95 + bioRand() * 0.3));
+            }
+          }
+          if (z1Stumps.length < 12 && bioRand() < 0.025) {
+            const sx = t.x - 1.8;
+            const sz = t.z + 1.8;
+            if (isGoodGround(sx, sz, true)) {
+              z1Stumps.push(mkMatrix(sx, map.getHeight(sx, sz) - 0.04, sz, bioRand() * Math.PI * 2, 0.9 + bioRand() * 0.3));
+            }
+          }
+        } else if (t.zone === 2) {
+          if (z2Cheat.length < 115 && bioRand() < 0.28) {
+            const ox = (bioRand() - 0.5) * 3.8;
+            const oz = (bioRand() - 0.5) * 3.8;
+            if (isGoodGround(t.x + ox, t.z + oz, true)) {
+              z2Cheat.push(mkMatrix(t.x + ox, map.getHeight(t.x + ox, t.z + oz) - 0.03, t.z + oz, bioRand() * Math.PI * 2, 0.72 + bioRand() * 0.38));
+            }
+          }
+          if (z2Ferns.length < 45 && bioRand() < 0.11) {
+            const ox = (bioRand() - 0.5) * 3.2;
+            const oz = (bioRand() - 0.5) * 3.2;
+            if (isGoodGround(t.x + ox, t.z + oz, true)) {
+              z2Ferns.push(mkMatrix(t.x + ox, map.getHeight(t.x + ox, t.z + oz) - 0.02, t.z + oz, bioRand() * Math.PI * 2, 0.8 + bioRand() * 0.35));
+            }
+          }
+          if (z2Leaves.length < 8 && bioRand() < 0.03) {
+            const lx = t.x + (bioRand() - 0.5) * 2.4;
+            const lz = t.z + (bioRand() - 0.5) * 2.4;
+            if (isGoodGround(lx, lz, true)) {
+              z2Leaves.push(mkMatrix(lx, map.getHeight(lx, lz) + 0.02, lz, bioRand() * Math.PI * 2, 1.8 + bioRand() * 0.55));
+            }
+          }
+          if (z2Fallen.length < 6 && bioRand() < 0.024) {
+            const fx = t.x + 2.0;
+            const fz = t.z - 1.6;
+            if (isGoodGround(fx, fz, false)) {
+              z2Fallen.push(mkMatrix(fx, map.getHeight(fx, fz) - 0.05, fz, bioRand() * Math.PI * 2, 0.95 + bioRand() * 0.3));
+            }
+          }
+          if (z2Morel.length < 10 && bioRand() < 0.05) {
+            const mx = t.x + (bioRand() - 0.5) * 2.6;
+            const mz = t.z + (bioRand() - 0.5) * 2.6;
+            if (isGoodGround(mx, mz, true)) {
+              z2Morel.push(mkMatrix(mx, map.getHeight(mx, mz) - 0.02, mz, bioRand() * Math.PI * 2, 2.3 + bioRand() * 1.0));
+            }
+          }
+          if (z2Bird.length < 4 && bioRand() < 0.025) {
+            const bx = t.x + (bioRand() - 0.5) * 2.6;
+            const bz = t.z + (bioRand() - 0.5) * 2.6;
+            if (isGoodGround(bx, bz, false)) {
+              z2Bird.push(mkMatrix(bx, map.getHeight(bx, bz) - 0.01, bz, bioRand() * Math.PI * 2, 4.2 + bioRand() * 1.2));
+            }
+          }
+        } else if (t.zone === 3) {
+          if (z3Cheat.length < 105 && bioRand() < 0.32) {
+            const ox = (bioRand() - 0.5) * 4.2;
+            const oz = (bioRand() - 0.5) * 4.2;
+            if (isGoodGround(t.x + ox, t.z + oz, true)) {
+              z3Cheat.push(mkMatrix(t.x + ox, map.getHeight(t.x + ox, t.z + oz) - 0.03, t.z + oz, bioRand() * Math.PI * 2, 0.68 + bioRand() * 0.35));
+            }
+          }
+          if (z3Stumps.length < 12 && bioRand() < 0.05) {
+            const sx = t.x + (bioRand() - 0.5) * 3.0;
+            const sz = t.z + (bioRand() - 0.5) * 3.0;
+            if (isGoodGround(sx, sz, true)) {
+              z3Stumps.push(mkMatrix(sx, map.getHeight(sx, sz) - 0.04, sz, bioRand() * Math.PI * 2, 0.9 + bioRand() * 0.35));
+            }
+          }
+        }
+      }
+
+      for (let x = 90; x <= 710; x += 14) {
+        for (const side of [-1, 1]) {
+          const rx = x + (bioRand() - 0.5) * 5;
+          const rz = map.river1CenterZ(rx) + side * (5.2 + bioRand() * 2.4);
+          if (z1CommonReeds.length < 90 && isGoodGround(rx, rz, true)) {
+            z1CommonReeds.push(mkMatrix(rx, map.getHeight(rx, rz) - 0.06, rz, bioRand() * Math.PI * 2, 0.36 + bioRand() * 0.16));
+          }
+        }
+      }
+
+      for (let x = 130; x <= 680; x += 14) {
+        for (const side of [-1, 1]) {
+          const rx = x + (bioRand() - 0.5) * 5;
+          const rz = map.river2CenterZ(rx) + side * (5.4 + bioRand() * 2.4);
+          if (z2CommonReeds.length < 75 && isGoodGround(rx, rz, true)) {
+            z2CommonReeds.push(mkMatrix(rx, map.getHeight(rx, rz) - 0.06, rz, bioRand() * Math.PI * 2, 0.36 + bioRand() * 0.16));
+          }
+        }
+      }
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const rad = 18.5 + (i % 3) * 3.2;
+        const sx = SWAMP_BASIN_CENTER.x + Math.cos(a) * rad;
+        const sz = SWAMP_BASIN_CENTER.z + Math.sin(a) * rad;
+        if (!isGoodGround(sx, sz, true)) continue;
+        if (z2CommonReeds.length < 75) {
+          z2CommonReeds.push(mkMatrix(sx, map.getHeight(sx, sz) - 0.06, sz, bioRand() * Math.PI * 2, 0.38 + bioRand() * 0.14));
+        }
+        if (i % 2 === 0 && z2Roots.length < 12) {
+          z2Roots.push(mkMatrix(sx + 0.6, map.getHeight(sx + 0.6, sz) - 0.08, sz, a, 0.88 + bioRand() * 0.25));
+        }
+        if (i % 3 === 0 && z2Morel.length < 18) {
+          z2Morel.push(mkMatrix(sx - 0.7, map.getHeight(sx - 0.7, sz + 0.4) - 0.02, sz + 0.4, a, 2.4 + bioRand() * 0.8));
+        }
+        if (i % 6 === 0 && z2Bird.length < 8) {
+          z2Bird.push(mkMatrix(sx + 0.4, map.getHeight(sx + 0.4, sz - 0.5) - 0.01, sz - 0.5, a, 4.4 + bioRand() * 1.0));
+        }
+      }
+
+      for (const b of map.props) {
+        if (!b.kind.startsWith('rock')) continue;
+        if (b.zone === 2 && z2Lichen.length < 2 && bioRand() < 0.35) {
+          z2Lichen.push(mkMatrix(b.x + 0.9, map.getHeight(b.x + 0.9, b.z) - 0.02, b.z, bioRand() * Math.PI * 2, 1.6 + bioRand() * 0.4));
+        } else if (b.zone === 3 && z3Lichen.length < 2 && bioRand() < 0.35) {
+          z3Lichen.push(mkMatrix(b.x - 0.9, map.getHeight(b.x - 0.9, b.z) - 0.02, b.z, bioRand() * Math.PI * 2, 1.6 + bioRand() * 0.4));
+        }
+      }
+
+      for (const [bx, bz, sc] of [
+        [493, 932, 0.92],
+        [526, 934, 0.86],
+        [492, 902, 0.90],
+        [524, 904, 0.84],
+      ] as const) {
+        z1DeadOaks.push(mkMatrix(bx, map.getHeight(bx, bz) - 0.14, bz, bx * 0.4, sc));
+      }
+      for (let i = 0; i < 16 && z2DeadOaks.length < 9; i++) {
+        const dx = 135 + ((i * 89 + 41) % 520);
+        const dz = 395 + ((i * 53 + 23) % 245);
+        if (Math.hypot(dx - WAYSTATION_2_POS.x, dz - WAYSTATION_2_POS.z) < 20) continue;
+        if (Math.hypot(dx - SWAMP_BASIN_CENTER.x, dz - SWAMP_BASIN_CENTER.z) < 26) continue;
+        if (!isGoodGround(dx, dz, false)) continue;
+        z2DeadOaks.push(mkMatrix(dx, map.getHeight(dx, dz) - 0.14, dz, dx * 0.7, 0.80 + bioRand() * 0.25));
+      }
+
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + 0.35;
+        const rad = 36 + (i % 3) * 6;
+        const ox = BOSS_CRATER_POS.x + Math.cos(ang) * rad;
+        const oz = BOSS_CRATER_POS.z + Math.sin(ang) * rad;
+        if (isGoodGround(ox, oz, false)) {
+          z3BurnedOaks.push(mkMatrix(ox, map.getHeight(ox, oz) - 0.15, oz, ang, 0.88 + bioRand() * 0.3));
+        }
+      }
+      for (let i = 0; i < 42 && z3BurnedOaks.length < 20; i++) {
+        const ox = 85 + ((i * 97 + 19) % 620);
+        const oz = 55 + ((i * 61 + 29) % 270);
+        if (Math.hypot(ox - BOSS_CRATER_POS.x, oz - BOSS_CRATER_POS.z) < 42) continue;
+        if (!isGoodGround(ox, oz, false)) continue;
+        z3BurnedOaks.push(mkMatrix(ox, map.getHeight(ox, oz) - 0.15, oz, ox * 0.5, 0.90 + bioRand() * 0.32));
+      }
+
+      instInto(z1TownGroup, bioGrassMarramGltf.scene, z1TownGrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true });
+      instInto(z1TownGroup, bioFernDeerGltf.scene, z1TownFerns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true });
+
+      instInto(z1WildGroup, bioGrassMarramGltf.scene, z1GrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58 });
+      instInto(z1WildGroup, bioGrassCommonGltf.scene, z1CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z1WildGroup, bioFernDeerGltf.scene, z1Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z1WildGroup, bioDebrisFallenGltf.scene, z1Fallen, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z1WildGroup, bioDebrisStumpGltf.scene, z1Stumps, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z1WildGroup, bioDebrisRootGltf.scene, z1Roots, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z1WildGroup, bioDebrisLeafGltf.scene, z1Leaves, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z1WildGroup, bioOakDeadGltf.scene, z1DeadOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50, tintHex: 0x5c534c, tintStrength: 0.22 });
+
+      instInto(z2Group, bioGrassCheatGltf.scene, z2Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58 });
+      instInto(z2Group, bioGrassCommonGltf.scene, z2CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z2Group, bioFernDeerGltf.scene, z2Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z2Group, bioFungusMorelGltf.scene, z2Morel, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.56 });
+      instInto(z2Group, bioFungusBirdGltf.scene, z2Bird, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50 });
+      instInto(z2Group, bioLichenGltf.scene, z2Lichen, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50, tintHex: 0x666d60, tintStrength: 0.55 });
+      instInto(z2Group, bioDebrisFallenGltf.scene, z2Fallen, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z2Group, bioDebrisRootGltf.scene, z2Roots, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z2Group, bioDebrisLeafGltf.scene, z2Leaves, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
+      instInto(z2Group, bioOakDeadGltf.scene, z2DeadOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.56, tintHex: 0x4b4744, tintStrength: 0.28 });
+
+      instInto(z3Group, bioGrassCheatGltf.scene, z3Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, tintHex: 0x625a52, tintStrength: 0.40 });
+      instInto(z3Group, bioLichenGltf.scene, z3Lichen, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50, tintHex: 0x55565a, tintStrength: 0.60 });
+      instInto(z3Group, bioDebrisStumpGltf.scene, z3Stumps, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50, tintHex: 0x453e3b, tintStrength: 0.38 });
+      instInto(z3Group, bioOakGltf.scene, z3BurnedOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.55, tintHex: 0x3b3532, tintStrength: 0.42 });
+
+      this.scene.add(z1TownGroup, z1WildGroup, z2Group, z3Group);
+      this.biomeGroups = { z1Town: z1TownGroup, z1Wild: z1WildGroup, z2: z2Group, z3: z3Group };
+      this.biomeGrassTotal =
+        z1TownGrassMarram.length + z1GrassMarram.length + z1CommonReeds.length + z2Cheat.length + z2CommonReeds.length + z3Cheat.length;
+    };
+    addBiomeZoneGroups();
 
     // Natural Gatekeeper Canyon Clusters (trimmed to <= 450k tris) + Grounded Fallen Gear
     for (const cp of [CHOKEPOINT_1_POS, CHOKEPOINT_2_POS]) {
@@ -2095,23 +2688,20 @@ export class DioramaScene {
       })
     );
 
-    const scorchCanvas = document.createElement('canvas');
-    scorchCanvas.width = 128;
-    scorchCanvas.height = 128;
-    const sctx = scorchCanvas.getContext('2d')!;
-    const sGrad = sctx.createRadialGradient(64, 64, 6, 64, 64, 64);
-    sGrad.addColorStop(0, 'rgba(18, 13, 15, 0.90)');
-    sGrad.addColorStop(0.58, 'rgba(30, 22, 23, 0.56)');
-    sGrad.addColorStop(1, 'rgba(30, 22, 23, 0.0)');
-    sctx.fillStyle = sGrad;
-    sctx.fillRect(0, 0, 128, 128);
-    const scorchTex = new THREE.CanvasTexture(scorchCanvas);
-    scorchTex.colorSpace = THREE.SRGBColorSpace;
+    const scorchTex = createCraterBasaltDecalTexture();
     this.ownedTextures.push(scorchTex);
     const scorchDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(11.5, 24),
+      new THREE.CircleGeometry(13.2, 28),
       applyFogOfWar(
-        new THREE.MeshBasicMaterial({ map: scorchTex, transparent: true, opacity: 0.82, depthWrite: false }),
+        new THREE.MeshBasicMaterial({
+          map: scorchTex,
+          transparent: true,
+          opacity: 0.90,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
         this.fogCtrl.uniforms
       )
     );
@@ -2208,43 +2798,16 @@ export class DioramaScene {
         }
       } else if (poi.kind === 'outpost') {
         placeStaticIn(poiStatic, sunkenOutpostGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z - 2.2) - 0.18, poi.z - 2.2, 0.4, 1.0);
-        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 2.6, this.state.map.getHeight(poi.x + 2.6, poi.z + 1.6), poi.z + 1.6, -0.3, 1.2);
-        placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 3.4, this.state.map.getHeight(poi.x + 3.4, poi.z + 0.9), poi.z + 0.9, 0.5, 1.35);
-        // Mire-edge reed & mushroom accents framing swamp rim (keeping Tamsin & East approach dry & clear)
-        for (const [rxOff, rzOff, ry, sc] of [[-9.2, -2.5, 0.4, 1.15], [-9.8, 5.5, 1.8, 1.25], [-4.2, 8.8, -0.9, 1.1], [3.5, 7.6, 2.2, 1.05]] as const) {
-          const rrx = poi.x + rxOff;
-          const rrz = poi.z + rzOff;
+        // Alchemical props staged cleanly on dry east approach beside expanded 2x swamp
+        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 12.2, this.state.map.getHeight(poi.x + 12.2, poi.z - 3.6), poi.z - 3.6, -0.3, 1.2);
+        placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 13.0, this.state.map.getHeight(poi.x + 13.0, poi.z - 4.3), poi.z - 4.3, 0.5, 1.35);
+        // Expanded 2x swamp rim bushes framing murky peat pool
+        for (const [rxOff, rzOff, ry, sc] of [[-21.0, -3.5, 0.4, 1.2], [-22.5, 8.5, 1.8, 1.3], [-10.0, 21.5, -0.9, 1.15], [7.5, 20.5, 2.2, 1.1]] as const) {
+          const rrx = SWAMP_BASIN_CENTER.x + rxOff;
+          const rrz = SWAMP_BASIN_CENTER.z + rzOff;
           placeStaticIn(poiStatic, foliageBushGltf.scene, rrx, this.state.map.getHeight(rrx, rrz) - 0.05, rrz, ry, sc);
         }
-        placeStaticIn(poiStatic, mushAmethystGltf.scene, poi.x - 8.4, this.state.map.getHeight(poi.x - 8.4, poi.z + 2.0), poi.z + 2.0, 0.6, 1.3);
-
-        const oMistArr = new Float32Array(18 * 3);
-        for (let mIdx = 0; mIdx < 18; mIdx++) {
-          const ang = (mIdx / 18) * Math.PI * 2;
-          const rr = 3.2 + (mIdx % 4) * 2.1;
-          this.outpostMistOffsets[mIdx * 3] = Math.cos(ang) * rr;
-          this.outpostMistOffsets[mIdx * 3 + 1] = 0.42 + (mIdx % 5) * 0.22;
-          this.outpostMistOffsets[mIdx * 3 + 2] = Math.sin(ang) * rr;
-          oMistArr[mIdx * 3] = poi.x - 2.5 + this.outpostMistOffsets[mIdx * 3];
-          oMistArr[mIdx * 3 + 1] = this.outpostMistOffsets[mIdx * 3 + 1];
-          oMistArr[mIdx * 3 + 2] = poi.z - 1.0 + this.outpostMistOffsets[mIdx * 3 + 2];
-        }
-        const oMistGeo = new THREE.BufferGeometry();
-        oMistGeo.setAttribute('position', new THREE.BufferAttribute(oMistArr, 3));
-        const oMistPts = new THREE.Points(
-          oMistGeo,
-          new THREE.PointsMaterial({
-            map: this.mistTex,
-            color: 0x9eb89c,
-            size: 0.92,
-            transparent: true,
-            opacity: 0.34,
-            depthWrite: false,
-          })
-        );
-        oMistPts.frustumCulled = false;
-        poiGroup.add(oMistPts);
-        this.outpostMistPoints = oMistPts;
+        placeStaticIn(poiStatic, mushAmethystGltf.scene, SWAMP_BASIN_CENTER.x - 19.5, this.state.map.getHeight(SWAMP_BASIN_CENTER.x - 19.5, SWAMP_BASIN_CENTER.z + 5.0), SWAMP_BASIN_CENTER.z + 5.0, 0.6, 1.3);
       } else {
         // Siege Battery — twin remastered siege cannons aimed NORTH (-Z toward Boss Crater)
         placeStaticIn(poiStatic, siegeCannonGltf.scene, poi.x - 1.9, this.state.map.getHeight(poi.x - 1.9, poi.z) - 0.14, poi.z, Math.PI + 0.08, 0.95);
@@ -2489,11 +3052,14 @@ export class DioramaScene {
     };
     this.syncPartyFollowers();
 
-    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at Z2 Outpost)
+    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at dry Z2 Outpost) + Tents + ONE Shared Instanced Palisade
     const recruitTimberMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.94 });
     const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7b24 });
     const recruitFlameMat = new THREE.MeshBasicMaterial({ color: 0xffcf6b });
     const logGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.68, 6);
+    const allRecruitPalisadeMats: THREE.Matrix4[] = [];
+    const palDummyRec = new THREE.Object3D();
+
     for (const rid of RECRUIT_IDS) {
       const def = RECRUIT_DEFS[rid];
       const srcScene = rid === 'pip' ? pipGltf.scene : tamsinGltf.scene;
@@ -2502,6 +3068,31 @@ export class DioramaScene {
       const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, idleAnims, 1.0, true, 58, 42, 0.96, true, false);
       unit.root.rotation.y = Math.PI;
       const cullEntry = this.cullableUnits[this.cullableUnits.length - 1];
+
+      const campStatic = new THREE.Group();
+      const tentX = rid === 'pip' ? def.worldX - 3.2 : def.worldX + 2.8;
+      const tentZ = rid === 'pip' ? def.worldZ + 1.0 : def.worldZ - 1.9;
+      placeStaticIn(campStatic, oliveTentScene, tentX, this.state.map.getHeight(tentX, tentZ), tentZ, rid === 'pip' ? 0.55 : -2.3, 0.96);
+      const barrelX = tentX + (rid === 'pip' ? 1.8 : -1.9);
+      const barrelZ = tentZ + 1.4;
+      placeStaticIn(campStatic, villageBarrelGltf.scene, barrelX, this.state.map.getHeight(barrelX, barrelZ), barrelZ, 0.3, 1.05);
+      const fwX = def.worldX + 1.4;
+      const fwZ = def.worldZ + 0.9;
+      placeStaticIn(campStatic, propFirewoodGltf.scene, fwX, this.state.map.getHeight(fwX, fwZ), fwZ, 0.7, 1.0);
+      const campLand = mergeStaticByMaterial(campStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
+      this.scene.add(campLand);
+      this.cullableLandmarks.push({ obj: campLand, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
+
+      const stakeAngles = rid === 'pip' ? [-2.7, -2.1, -1.5, -0.9, 2.7] : [-2.2, -1.6, -1.0, -0.4, 0.2];
+      for (const a of stakeAngles) {
+        const sx = def.worldX + Math.cos(a) * 5.2;
+        const sz = def.worldZ + Math.sin(a) * 5.2;
+        palDummyRec.position.set(sx, this.state.map.getHeight(sx, sz), sz);
+        palDummyRec.rotation.set(0, Math.atan2(sx - def.worldX, sz - def.worldZ), 0);
+        palDummyRec.scale.set(0.95, 1.15, 0.95);
+        palDummyRec.updateMatrix();
+        allRecruitPalisadeMats.push(palDummyRec.matrix.clone());
+      }
 
       const campProp = new THREE.Group();
       for (let l = 0; l < 4; l++) {
@@ -2527,6 +3118,9 @@ export class DioramaScene {
       this.scene.add(campProp);
 
       this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
+    }
+    for (const im of createInstancedAsset(palisadeStakesGltf.scene, allRecruitPalisadeMats, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true })) {
+      this.scene.add(im);
     }
     this.syncRecruitNpcs();
 
@@ -2568,18 +3162,14 @@ export class DioramaScene {
     this.townUnitRoots.add(gSerra.root).add(gCorvus.root);
     this.gateGuards.push(gSerra.root, gCorvus.root);
 
-    // 8 Quaternius Animated Townsfolk across Ashenford plazas (4 rigs x 2 tint palettes)
+    // 4 Quaternius Animated Townsfolk across Ashenford plazas
     const villagerBases = [femalePeasantGltf.scene, femaleRangerGltf.scene, malePeasantGltf.scene, maleRangerGltf.scene];
     const villagerTints = [0x8c4438, 0x3f6b4b, 0x455f85, 0x806a45];
     const villagerCoords: Array<[number, number, number]> = [
       [395.5, 996.0, 0.4],
       [405.0, 998.5, -0.3],
       [397.5, 1012.0, 0.8],
-      [413.0, 1002.0, -0.7],
-      [386.5, 1004.5, 1.1],
       [412.5, 1016.0, -1.2],
-      [388.0, 1021.0, 0.2],
-      [402.5, 1024.5, -2.5],
     ];
     villagerCoords.forEach(([vx, vz, vYaw], idx) => {
       const baseScene = villagerBases[idx % villagerBases.length];
@@ -2719,7 +3309,9 @@ export class DioramaScene {
     this.syncDynamicPatrolMeshes(true);
     this.syncHomewardPursuitMeshes();
 
-    // Fixed Blight Lairs (2-3 per zone): rock/root mound + pulsing violet glow + rising smoke + 2 visible guardians
+    // Fixed Blight Lairs (2-3 per zone): rock/root mound + subtle spore ground decal + rising smoke + 2 visible guardians
+    const lairSporeTex = createLairSporeDecalTexture();
+    this.ownedTextures.push(lairSporeTex);
     for (const lair of this.state.map.blightLairs) {
       const ly = this.state.map.getHeight(lair.x, lair.z);
       const moundStatic = new THREE.Group();
@@ -2737,10 +3329,10 @@ export class DioramaScene {
       const activeGroup = new THREE.Group();
       const glowMat = applyFogOfWar(
         new THREE.MeshBasicMaterial({
-          map: this.blightFissureTex,
-          color: 0xd8a8ff,
+          map: lairSporeTex,
+          color: 0xc29ae6,
           transparent: true,
-          opacity: 0.62,
+          opacity: 0.56,
           blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
           depthWrite: false,
@@ -3510,8 +4102,8 @@ export class DioramaScene {
     }
     if (!poiName && Math.hypot(hit.x - CAPITAL_BARRICADE_POS.x, hit.z - CAPITAL_BARRICADE_POS.z) <= 5.5) {
       poiName = '← Valenhold Road (Blocked by Rockslide)';
-    } else if (!poiName && Math.hypot(hit.x - BROKEN_BRIDGE_POS.x, hit.z - BROKEN_BRIDGE_POS.z) <= 9.5) {
-      poiName = 'Broken Bridge (Demolished 7 Years Ago)';
+    } else if (!poiName && (map.bridgeAt(hit.x, hit.z)?.broken || Math.hypot(hit.x - BROKEN_BRIDGE_POS.x, hit.z - BROKEN_BRIDGE_POS.z) <= 10.5)) {
+      poiName = 'Broken Bridge (Emergency Timber Crossing)';
     } else if (!poiName) {
       for (const p of map.pois) {
         if (Math.hypot(hit.x - p.x, hit.z - p.z) <= 7.5) {
@@ -3614,11 +4206,6 @@ export class DioramaScene {
         text: '← To Allied Capital (Cut Off): Supply line severed seven years ago after the northern front collapsed.',
         tone: 'amber',
       });
-    } else if (Math.hypot(hit.x - BROKEN_BRIDGE_POS.x, hit.z - BROKEN_BRIDGE_POS.z) <= 9.5) {
-      EventBus.emit('toast:show', {
-        text: 'Broken Bridge: Blown by Ashenford garrison 7 years ago — detour west via West Bridge.',
-        tone: 'amber',
-      });
     } else {
       for (const p of map.pois) {
         if (Math.hypot(hit.x - p.x, hit.z - p.z) <= 7.5) {
@@ -3657,15 +4244,15 @@ export class DioramaScene {
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
     // Decoupled culling: wide Terrain & Landmark bounds (+25m margin eliminates diagonal corner seams) vs tight Foliage bounds
-    const terrFwd = isHigh ? 110 : 99;
-    const terrBack = isHigh ? 67 : 65;
-    const terrRight = isHigh ? 105 : 101;
+    const terrFwd = isHigh ? 90 : 80;
+    const terrBack = isHigh ? 52 : 46;
+    const terrRight = isHigh ? 84 : 76;
 
-    const folFwd = isHigh ? 62 : 50;
-    const folBack = isHigh ? 28 : 20;
-    const folRight = isHigh ? 54 : 40;
-    const macroRad = isHigh ? 78 : 64;
-    const decorRad = isHigh ? 58 : 30;
+    const folFwd = isHigh ? 56 : 46;
+    const folBack = isHigh ? 24 : 18;
+    const folRight = isHigh ? 48 : 36;
+    const macroRad = isHigh ? 72 : 58;
+    const decorRad = isHigh ? 52 : 28;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -3701,9 +4288,15 @@ export class DioramaScene {
     if (this.villageGroup) {
       this.villageGroup.visible = focusZ >= 918;
     }
-
     const inTown = this.state.isInsideAshenford(focusX, focusZ);
-    const hideExteriorForest = inTown && focusZ >= 992 && this.zoomDist <= 60;
+    if (this.biomeGroups) {
+      this.biomeGroups.z1Town.visible = focusZ >= 850;
+      this.biomeGroups.z1Wild.visible = focusZ >= 660 && !inTown && focusZ < 992;
+      this.biomeGroups.z2.visible = focusZ >= 300 && focusZ <= 780;
+      this.biomeGroups.z3.visible = focusZ <= 420;
+    }
+
+    const hideExteriorForest = inTown || focusZ >= 984;
     let visibleTrees = 0;
     for (let i = 0; i < this.natureMacroChunks.length; i++) {
       const mc = this.natureMacroChunks[i];
@@ -3717,7 +4310,7 @@ export class DioramaScene {
       const maxMacroSq = (macroRad + halfSize) * (macroRad + halfSize);
       const vis =
         (!inTown || mc.minZ < 1000) &&
-        (!hideExteriorForest || mc.maxZ <= 910) &&
+        (!hideExteriorForest || mc.maxZ <= 916) &&
         dx * dx + dz * dz <= maxMacroSq &&
         localForward <= folFwd + halfSize &&
         localForward >= -(folBack + halfSize) &&
@@ -3791,15 +4384,24 @@ export class DioramaScene {
     if (this.swampWaterObj) {
       this.swampWaterObj.material.uniforms.uTime.value = tSec;
     }
-    if (this.outpostMistPoints) {
-      const mPos = this.outpostMistPoints.geometry.attributes.position as THREE.BufferAttribute;
-      const arr = mPos.array as Float32Array;
-      for (let k = 0; k < 18; k++) {
-        arr[k * 3] = OUTPOST_POS.x - 2.5 + this.outpostMistOffsets[k * 3] + Math.sin(tSec * 0.45 + k) * 0.45;
-        arr[k * 3 + 1] = this.outpostMistOffsets[k * 3 + 1] + Math.sin(tSec * 0.7 + k * 0.8) * 0.12;
-        arr[k * 3 + 2] = OUTPOST_POS.z - 1.0 + this.outpostMistOffsets[k * 3 + 2] + Math.cos(tSec * 0.38 + k) * 0.45;
+    if (this.mistInst && this.state.partyZ >= 330) {
+      const showMist = this.state.partyZ <= 975;
+      this.mistInst.visible = showMist;
+      if (showMist) {
+        for (let i = 0; i < this.mistAnchors.length; i++) {
+          const a = this.mistAnchors[i];
+          this.mistDummy.position.set(
+            a.x + Math.sin(tSec * a.speed + a.phase) * 1.4,
+            a.y + Math.sin(tSec * 0.45 + a.phase) * 0.12,
+            a.z + Math.cos(tSec * a.speed * 0.8 + a.phase) * 1.1
+          );
+          this.mistDummy.rotation.set(0.06, a.yaw + Math.sin(tSec * 0.1 + a.phase) * 0.08, 0);
+          this.mistDummy.scale.set(a.sx, 1, a.sz);
+          this.mistDummy.updateMatrix();
+          this.mistInst.setMatrixAt(i, this.mistDummy.matrix);
+        }
+        this.mistInst.instanceMatrix.needsUpdate = true;
       }
-      mPos.needsUpdate = true;
     }
 
     for (let i = 0; i < this.poiMarkers.length; i++) {
@@ -3945,7 +4547,6 @@ export class DioramaScene {
     const focusX = this.clampFocusX(this.state.partyX);
     const focusZ = this.clampFocusZ(this.state.partyZ);
     this.updateChunkVisibility(focusX, focusZ);
-    this.windGrass.updateWindAndCenter(dt, focusX, focusZ, false);
     const dreadIntensity = this.updateAtmosphereAndLights(dt);
     this.updateProjectedFacilityBadges();
 
@@ -4515,7 +5116,6 @@ export class DioramaScene {
             const fx = this.clampFocusX(this.state.partyX);
             const fz = this.clampFocusZ(this.state.partyZ);
             this.updateChunkVisibility(fx, fz);
-            this.windGrass?.updateWindAndCenter(0, fx, fz, true);
             EventBus.emit('save:request', 'Defeat Recovery');
           }
           this.encounterCooldownMs = 3000;
@@ -4963,6 +5563,7 @@ export class DioramaScene {
     if (this.bramwellTorchGroup) {
       this.bramwellTorchGroup.visible = lp.torchOn;
     }
+    this.villageUpdateWindows?.(nightFactor);
 
     const bramFollower = this.followers.find((f) => f.specialistId === 'cook');
     const torchOwner = bramFollower?.unit.root.position ?? this.heroUnit?.root.position;
@@ -5114,7 +5715,7 @@ export class DioramaScene {
         gfxQuality: this.state.gfxQuality,
         shadowMapSize,
         activeTrees: this.lastActiveTreeCount,
-        grassCount: this.windGrass?.getActiveCount() ?? 0,
+        grassCount: this.biomeGrassTotal,
         cameraYaw: Number(this.cameraYaw.toFixed(2)),
         audioCtxState: this.audio.getContextState(),
         audio: this.audio.getAudioDebugState(),
@@ -5344,7 +5945,6 @@ export class DioramaScene {
     const fx = this.clampFocusX(px);
     const fz = this.clampFocusZ(pz);
     this.updateChunkVisibility(fx, fz);
-    this.windGrass?.updateWindAndCenter(0, fx, fz, true);
     this.updateAtmosphereAndLights(0);
   }
 
@@ -5359,7 +5959,6 @@ export class DioramaScene {
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
     this.audio.destroy();
-    this.windGrass?.dispose();
     this.fogCtrl.dispose();
     this.waterObj?.dispose();
     this.swampWaterObj?.dispose();
