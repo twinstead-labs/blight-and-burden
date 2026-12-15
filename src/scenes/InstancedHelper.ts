@@ -354,6 +354,53 @@ export interface InstancedAssetOptions {
   frustumCulled?: boolean;
   instanceColors?: readonly number[];
   envMapIntensity?: number;
+  windUniforms?: WindUniforms;
+  windAmp?: number;
+  windFreq?: number;
+}
+
+export interface WindUniforms {
+  uWindTime: { value: number };
+}
+
+/**
+ * Root-locked vertex-shader wind sway (0 CPU cost).
+ * Must be applied BEFORE applyFogOfWar() so FoW samples displaced world coordinates cleanly.
+ */
+export function applyWindSway<T extends THREE.Material>(
+  material: T,
+  windUniforms: WindUniforms,
+  amp = 0.075,
+  freq = 1.45
+): T {
+  const prevCacheKey = material.customProgramCacheKey?.bind(material);
+  material.customProgramCacheKey = () => (prevCacheKey ? `${prevCacheKey()}_wind_v1` : 'wind_v1');
+
+  const prevCompile = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prevCompile) prevCompile.call(material, shader, renderer);
+    shader.uniforms.uWindTime = windUniforms.uWindTime;
+    if (!shader.vertexShader.includes('uniform float uWindTime;')) {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nuniform float uWindTime;`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          float windRootMask = smoothstep(0.15, 1.5, position.y);
+          #ifdef USE_INSTANCING
+            vec2 windAnchor = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+          #else
+            vec2 windAnchor = vec2(modelMatrix[3][0], modelMatrix[3][2]);
+          #endif
+          float windPhase = windAnchor.x * 0.37 + windAnchor.y * 0.29;
+          float windGust = sin(uWindTime * ${freq.toFixed(3)} + windPhase + position.y * 0.45);
+          float windCross = cos(uWindTime * ${(freq * 0.73).toFixed(3)} + windPhase * 1.3);
+          transformed.x += windGust * ${amp.toFixed(4)} * windRootMask;
+          transformed.z += windCross * ${(amp * 0.65).toFixed(4)} * windRootMask;`
+        );
+    }
+  };
+  return material;
 }
 
 export function extractVertexColoredGeometry(
@@ -424,6 +471,9 @@ export function createInstancedAsset(
     frustumCulled = false,
     instanceColors,
     envMapIntensity = 0.32,
+    windUniforms,
+    windAmp = 0.075,
+    windFreq = 1.45,
   } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
@@ -440,16 +490,17 @@ export function createInstancedAsset(
   if (meshes.length >= 2) {
     const mergedGeom = extractVertexColoredGeometry(gltfScene, tintHex, tintStrength);
     if (mergedGeom) {
-      const mat = applyFogOfWar(
-        new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          vertexColors: true,
-          roughness: 0.9,
-          metalness: 0.08,
-          envMapIntensity,
-        }),
-        fogUniforms
-      );
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.08,
+        envMapIntensity,
+      });
+      if (windUniforms && windAmp > 0) {
+        applyWindSway(baseMat, windUniforms, windAmp, windFreq);
+      }
+      const mat = applyFogOfWar(baseMat, fogUniforms);
       const inst = new THREE.InstancedMesh(mergedGeom, mat, worldMatrices.length);
       for (let i = 0; i < worldMatrices.length; i++) {
         inst.setMatrixAt(i, worldMatrices[i]);
@@ -480,6 +531,9 @@ export function createInstancedAsset(
       if (tintColor) {
         mat.color.lerp(tintColor, tintStrength);
       }
+    }
+    if (windUniforms && windAmp > 0) {
+      applyWindSway(mat, windUniforms, windAmp, windFreq);
     }
     applyFogOfWar(mat, fogUniforms);
 

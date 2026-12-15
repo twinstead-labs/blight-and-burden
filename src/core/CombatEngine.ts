@@ -50,8 +50,216 @@ export type StatusKind =
 export interface StatusInstance {
   kind: StatusKind;
   rounds: number;
+  stacks?: number;
   magnitude?: number;
   sourceId?: string;
+}
+
+export const MAX_DOT_STACKS_PER_KIND = 2;
+export const MAX_CONCURRENT_ALLY_DOTS = 2;
+const DOT_STATUS_KINDS = new Set<StatusKind>(['burn', 'blighted', 'bleed']);
+
+export type StatusBadgeTone = 'buff' | 'debuff' | 'blight' | 'bleed' | 'burn';
+
+export interface CombatStatusDescriptor {
+  kind: StatusKind;
+  label: string;
+  shortCode: string;
+  turns: number;
+  stacks: number;
+  badgeText: string;
+  tone: StatusBadgeTone;
+  tooltip: string;
+}
+
+export function computeDotTickDamage(
+  unit: Pick<CombatUnit, 'team' | 'maxHp' | 'sporeVulnerable'>,
+  st: Pick<StatusInstance, 'kind' | 'stacks'>
+): number {
+  const stacks = Math.max(1, Math.min(MAX_DOT_STACKS_PER_KIND, st.stacks ?? 1));
+  if (unit.team === 'ally') {
+    const pct = stacks >= 2 ? 0.08 : 0.05;
+    const floor = stacks >= 2 ? 4 : 2;
+    const ceil = stacks >= 2 ? 8 : 6;
+    return Math.max(floor, Math.min(ceil, Math.round(unit.maxHp * pct)));
+  }
+  if (st.kind === 'burn') {
+    if (stacks >= 2) return unit.sporeVulnerable ? 12 : 9;
+    return unit.sporeVulnerable ? 9 : 6;
+  }
+  return stacks >= 2 ? 8 : 5;
+}
+
+export function describeCombatStatus(
+  st: StatusInstance,
+  unit?: Pick<CombatUnit, 'team' | 'maxHp' | 'sporeVulnerable'>
+): CombatStatusDescriptor {
+  const turns = Math.max(1, Math.round(st.rounds));
+  const stacks = Math.max(1, Math.min(MAX_DOT_STACKS_PER_KIND, st.stacks ?? 1));
+  const stackSuffix = DOT_STATUS_KINDS.has(st.kind) && stacks > 1 ? `×${stacks}` : '';
+  const turnWord = turns === 1 ? 'turn' : 'turns';
+  const estDmg = unit && DOT_STATUS_KINDS.has(st.kind) ? computeDotTickDamage(unit, st) : stacks >= 2 ? 7 : 4;
+
+  switch (st.kind) {
+    case 'blighted':
+      return {
+        kind: st.kind,
+        label: 'Blighted',
+        shortCode: 'BLIGHT',
+        turns,
+        stacks,
+        badgeText: `BLIGHT${stackSuffix} ${turns}t`,
+        tone: 'blight',
+        tooltip: `Blighted (${turns} ${turnWord}${stacks > 1 ? `, ×${stacks} stacks` : ''}): Deals ${estDmg} Blight damage at start of round and reduces healing received by 40%.`,
+      };
+    case 'bleed':
+      return {
+        kind: st.kind,
+        label: 'Bleeding',
+        shortCode: 'BLEED',
+        turns,
+        stacks,
+        badgeText: `BLEED${stackSuffix} ${turns}t`,
+        tone: 'bleed',
+        tooltip: `Bleeding (${turns} ${turnWord}${stacks > 1 ? `, ×${stacks} stacks` : ''}): Deals ${estDmg} Bleed damage at start of round.`,
+      };
+    case 'burn':
+      return {
+        kind: st.kind,
+        label: 'Burning',
+        shortCode: 'BURN',
+        turns,
+        stacks,
+        badgeText: `BURN${stackSuffix} ${turns}t`,
+        tone: 'burn',
+        tooltip: `Burning (${turns} ${turnWord}${stacks > 1 ? `, ×${stacks} stacks` : ''}): Deals ${estDmg} Fire damage at start of round.`,
+      };
+    case 'bulwark':
+      return {
+        kind: st.kind,
+        label: 'Bulwark',
+        shortCode: 'BULWARK',
+        turns,
+        stacks,
+        badgeText: `BULWARK ${turns}t`,
+        tone: 'buff',
+        tooltip: `Bulwark (${turns} ${turnWord}): Reduces incoming direct attack damage by 45%.`,
+      };
+    case 'marked':
+      return {
+        kind: st.kind,
+        label: 'Marked Prey',
+        shortCode: 'MARKED',
+        turns,
+        stacks,
+        badgeText: `MARKED ${turns}t`,
+        tone: 'debuff',
+        tooltip: `Marked (${turns} ${turnWord}): Incoming attacks gain +15% Crit chance and ignore Thick Hide / Iron Wall reduction.`,
+      };
+    case 'def_shred': {
+      const val = st.magnitude ?? 3;
+      return {
+        kind: st.kind,
+        label: 'Armor Shredded',
+        shortCode: 'SHRED',
+        turns,
+        stacks,
+        badgeText: `SHRED ${turns}t`,
+        tone: 'debuff',
+        tooltip: `Armor Shredded (${turns} ${turnWord}): Reduces DEF by ${val}.`,
+      };
+    }
+    case 'slow':
+      return {
+        kind: st.kind,
+        label: 'Slowed',
+        shortCode: 'SLOW',
+        turns,
+        stacks,
+        badgeText: `SLOW ${turns}t`,
+        tone: 'debuff',
+        tooltip: `Slowed (${turns} ${turnWord}): Reduces Movement (MV) by 2 tiles (minimum 1).`,
+      };
+    case 'stunned':
+      return {
+        kind: st.kind,
+        label: 'Stunned',
+        shortCode: 'STUN',
+        turns,
+        stacks,
+        badgeText: `STUN ${turns}t`,
+        tone: 'debuff',
+        tooltip: `Stunned (${turns} ${turnWord}): Skips next turn and cancels any queued Boss/enemy Tell.`,
+      };
+    case 'taunt':
+      return {
+        kind: st.kind,
+        label: 'Taunting',
+        shortCode: 'TAUNT',
+        turns,
+        stacks,
+        badgeText: `TAUNT ${turns}t`,
+        tone: 'buff',
+        tooltip: `Taunting (${turns} ${turnWord}): Compels nearby enemies to prioritize attacking this specialist.`,
+      };
+    case 'blight_immune':
+      return {
+        kind: st.kind,
+        label: 'Blight Ward',
+        shortCode: 'WARD',
+        turns,
+        stacks,
+        badgeText: `WARD ${turns}t`,
+        tone: 'buff',
+        tooltip: `Blight Ward (${turns} ${turnWord}): Grants complete immunity to new Blighted afflictions.`,
+      };
+    case 'rally_buff':
+      return {
+        kind: st.kind,
+        label: 'Rallied',
+        shortCode: 'RALLY',
+        turns,
+        stacks,
+        badgeText: `RALLY ${turns}t`,
+        tone: 'buff',
+        tooltip: `Rallied (${turns} ${turnWord}): Grants +1 Movement (MV).`,
+      };
+    case 'atk_debuff':
+      return {
+        kind: st.kind,
+        label: 'Weakened',
+        shortCode: 'WEAK',
+        turns,
+        stacks,
+        badgeText: `WEAK ${turns}t`,
+        tone: 'debuff',
+        tooltip: `Weakened (${turns} ${turnWord}): Reduces outgoing Attack (ATK) by 20%.`,
+      };
+    case 'iron_rally': {
+      const defUp = st.magnitude ?? 3;
+      return {
+        kind: st.kind,
+        label: 'Iron Rally',
+        shortCode: 'IRON',
+        turns,
+        stacks,
+        badgeText: `IRON +${defUp} ${turns}t`,
+        tone: 'buff',
+        tooltip: `Iron Rally (${turns} ${turnWord}): Increases DEF by +${defUp}.`,
+      };
+    }
+    case 'free_disengage':
+      return {
+        kind: st.kind,
+        label: 'Smoke Screen',
+        shortCode: 'AGILE',
+        turns,
+        stacks,
+        badgeText: `AGILE ${turns}t`,
+        tone: 'buff',
+        tooltip: `Smoke Screen (${turns} ${turnWord}): Disengages from melee enemies without triggering Free Strike!`,
+      };
+  }
 }
 
 export interface PendingEnemyTell {
@@ -171,6 +379,7 @@ export interface CombatLogEvent {
   flank?: boolean;
   positionKind?: TacticalPositionKind;
   positionLabel?: string;
+  dotKind?: 'burn' | 'blighted' | 'bleed' | 'spore';
   text: string;
 }
 
@@ -675,13 +884,31 @@ export class CombatEngine {
     if (unit.hp <= 0 || unit.isTransport) return;
     if (kind === 'blighted' && this.hasStatus(unit, 'blight_immune')) return;
     const cappedRounds = Math.max(1, Math.min(3, rounds));
+    const isDot = DOT_STATUS_KINDS.has(kind);
     const existing = unit.statuses.find((s) => s.kind === kind);
     if (existing) {
       existing.rounds = Math.max(existing.rounds, cappedRounds);
+      if (isDot) {
+        existing.stacks = Math.min(MAX_DOT_STACKS_PER_KIND, (existing.stacks ?? 1) + 1);
+      }
       if (magnitude !== 0) existing.magnitude = magnitude;
       if (sourceId) existing.sourceId = sourceId;
     } else {
-      unit.statuses.push({ kind, rounds: cappedRounds, magnitude, sourceId });
+      if (isDot && unit.team === 'ally') {
+        const activeDots = unit.statuses.filter((s) => DOT_STATUS_KINDS.has(s.kind) && s.rounds > 0);
+        if (activeDots.length >= MAX_CONCURRENT_ALLY_DOTS) {
+          activeDots.sort((a, b) => a.rounds - b.rounds || (a.stacks ?? 1) - (b.stacks ?? 1));
+          const drop = activeDots[0];
+          unit.statuses = unit.statuses.filter((s) => s !== drop);
+        }
+      }
+      unit.statuses.push({
+        kind,
+        rounds: cappedRounds,
+        ...(isDot ? { stacks: 1 } : {}),
+        magnitude,
+        sourceId,
+      });
     }
     this.logs.push({
       type: 'status',
@@ -1626,12 +1853,14 @@ export class CombatEngine {
   private tickStatusesOnUnit(u: CombatUnit): void {
     for (const st of [...u.statuses]) {
       if (st.kind === 'burn') {
-        const dmg = u.sporeVulnerable ? 12 : 8;
-        this.applyDirectDamage(u, dmg, 'Burn');
+        const dmg = computeDotTickDamage(u, st);
+        this.applyDirectDamage(u, dmg, 'Burn', 'burn');
       } else if (st.kind === 'blighted') {
-        this.applyDirectDamage(u, 6, 'Blighted');
+        const dmg = computeDotTickDamage(u, st);
+        this.applyDirectDamage(u, dmg, 'Blighted', 'blighted');
       } else if (st.kind === 'bleed') {
-        this.applyDirectDamage(u, 6, 'Bleed');
+        const dmg = computeDotTickDamage(u, st);
+        this.applyDirectDamage(u, dmg, 'Bleed', 'bleed');
       }
       st.rounds--;
     }
@@ -2255,13 +2484,19 @@ export class CombatEngine {
     }
   }
 
-  private applyDirectDamage(target: CombatUnit, rawDmg: number, label: string): void {
+  private applyDirectDamage(
+    target: CombatUnit,
+    rawDmg: number,
+    label: string,
+    dotKind?: 'burn' | 'blighted' | 'bleed' | 'spore'
+  ): void {
     if (target.hp <= 0) return;
     target.hp = Math.max(0, target.hp - rawDmg);
     this.logs.push({
       type: 'damage',
       targetId: target.id,
       amount: rawDmg,
+      dotKind,
       text: `${target.name} took ${rawDmg} ${label} DMG.`,
     });
     if (target.hp <= 0) {
@@ -2303,7 +2538,7 @@ export class CombatEngine {
     if (unit.team === 'enemy' && unit.monsterKind === 'parasite') {
       for (const a of this.units) {
         if (a.team === 'ally' && !a.isTransport && a.hp > 0 && manhattan(a.col, a.row, unit.col, unit.row) <= 1) {
-          this.applyDirectDamage(a, 10, 'Spore Burst');
+          this.applyDirectDamage(a, 8, 'Spore Burst', 'spore');
           if (a.hp > 0) this.applyStatus(a, 'blighted', 2);
         }
       }

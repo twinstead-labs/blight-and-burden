@@ -1,4 +1,4 @@
-import type { CombatEngine, CombatUnit } from '../core/CombatEngine.ts';
+import { describeCombatStatus, type CombatEngine, type CombatUnit } from '../core/CombatEngine.ts';
 import { EventBus, type CombatController } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { getEnemyPortraitUrl, getSkillIconUrl } from '../data/combatArtSlots.ts';
@@ -350,29 +350,53 @@ export class CombatHud {
 
       const shownHp = Math.max(0, Math.round(ctrl.getDisplayedHp(activeAlly.id)));
       const hpPct = Math.max(0, Math.min(100, Math.round((shownHp / Math.max(1, activeAlly.maxHp)) * 100)));
+      const statusBadges = activeAlly.statuses
+        .filter((st) => st.rounds > 0)
+        .map((st) => {
+          const d = describeCombatStatus(st, activeAlly);
+          const safeTip = d.tooltip.replace(/"/g, '&quot;');
+          const safeTitle = `${d.label} (${d.turns}t${d.stacks > 1 ? ` · ×${d.stacks}` : ''})`;
+          return `
+            <span class="cbb-status-badge ${d.tone}" tabindex="0" aria-label="${safeTip}">
+              <span class="csb-dot"></span>
+              <span>${d.badgeText}</span>
+              <div class="cbb-status-tip bb-tooltip" role="tooltip">
+                <strong>${safeTitle}</strong>
+                <div>${d.tooltip}</div>
+              </div>
+            </span>
+          `;
+        })
+        .join('');
+      const statusRowHtml = statusBadges
+        ? `<div class="cbb-status-row" aria-label="Active Status Effects">${statusBadges}</div>`
+        : '';
 
       actionBarHtml = `
         <div class="combat-bottom-bar bb-hud-strip">
           <div class="cbb-unit-card">
-            <img class="cbb-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
-            <div class="cbb-stats">
-              <div class="cbb-name-row">
-                <strong>${activeAlly.name}</strong>
-                <span class="cbb-lv">Lv.${activeAlly.level}</span>
-                <button type="button" class="cbb-tab-btn bb-btn" id="btn-combat-next-ally" ${unactedAllies.length <= 1 || isEnemyTurn ? 'disabled' : ''} title="Cycle Ready Specialist [Tab]">[Tab]</button>
+            <div class="cbb-unit-top">
+              <img class="cbb-portrait" data-asset="${sp.portraitPath}" src="${this.resolveAssetSrc(sp.portraitPath)}" alt="${activeAlly.name}" />
+              <div class="cbb-stats">
+                <div class="cbb-name-row">
+                  <strong>${activeAlly.name}</strong>
+                  <span class="cbb-lv">Lv.${activeAlly.level}</span>
+                  <button type="button" class="cbb-tab-btn bb-btn" id="btn-combat-next-ally" ${unactedAllies.length <= 1 || isEnemyTurn ? 'disabled' : ''} title="Cycle Ready Specialist [Tab]">[Tab]</button>
+                </div>
+                <div class="cbb-hp-row">
+                  <div class="cbb-hp-track"><div class="cbb-hp-fill${hpPct <= 35 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
+                  <span class="cbb-hp-num">${shownHp}/${activeAlly.maxHp}</span>
+                </div>
+                <div class="cbb-nums">
+                  <span>ATK ${Math.round(engine.getEffectiveAtk(activeAlly))}</span>
+                  <span>DEF ${Math.round(engine.getEffectiveDef(activeAlly))}</span>
+                  <span>MV ${moveEff}</span>
+                </div>
+                <div class="cbb-xp-track" title="XP ${activeAlly.xp}${xpReq > 0 ? '/' + xpReq : ' MAX'}"><div class="cbb-xp-fill" style="width:${xpPct}%"></div></div>
+                ${activeAlly.exhausted ? '<div class="cbb-warn">Exhausted (-25% DMG, -1 MV)</div>' : ''}
               </div>
-              <div class="cbb-hp-row">
-                <div class="cbb-hp-track"><div class="cbb-hp-fill${hpPct <= 35 ? ' low' : ''}" style="width:${hpPct}%"></div></div>
-                <span class="cbb-hp-num">${shownHp}/${activeAlly.maxHp}</span>
-              </div>
-              <div class="cbb-nums">
-                <span>ATK ${Math.round(engine.getEffectiveAtk(activeAlly))}</span>
-                <span>DEF ${Math.round(engine.getEffectiveDef(activeAlly))}</span>
-                <span>MV ${moveEff}</span>
-              </div>
-              <div class="cbb-xp-track" title="XP ${activeAlly.xp}${xpReq > 0 ? '/' + xpReq : ' MAX'}"><div class="cbb-xp-fill" style="width:${xpPct}%"></div></div>
-              ${activeAlly.exhausted ? '<div class="cbb-warn">Exhausted (-25% DMG, -1 MV)</div>' : ''}
             </div>
+            ${statusRowHtml}
           </div>
 
           <div class="cbb-center-col">

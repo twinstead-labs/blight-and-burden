@@ -5,14 +5,23 @@ import {
   COMBAT_COLS,
   COMBAT_ROWS,
   COMBAT_TILE_SIZE_M,
+  describeCombatStatus,
   type CombatEngine,
   type CombatLogEvent,
   type CombatResult,
   type StatusInstance,
 } from '../core/CombatEngine.ts';
 import { EventBus } from '../core/EventBus.ts';
-import { bindMixamoClips, getCrewIdleClipOrder, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
+import {
+  bindMixamoClips,
+  createWorldGltfLoader,
+  getCrewIdleClipOrder,
+  resolveMixamoClip,
+  type BoundMixamoRig,
+} from '../core/WorldAssetLoader.ts';
+import type { MonsterArchetype } from '../core/WorldMap.ts';
 import { SPECIALIST_COMBAT_KITS } from '../data/combatData.ts';
+import type { SpecialistId } from '../data/specialists.ts';
 import { applyIdempotentWeathering } from './InstancedHelper.ts';
 import { createCombatRiverWater, type CombatWaterObject } from './WaterShader.ts';
 
@@ -48,6 +57,7 @@ export interface CombatAssetPool {
     tree: THREE.Object3D;
     rock: THREE.Object3D;
     ruin: THREE.Object3D;
+    stump?: THREE.Object3D;
   };
   backdropScenes?: {
     pine: THREE.Object3D;
@@ -341,6 +351,66 @@ export function disposeCombatCache(assets: CombatAssetPool): void {
   assets.cache = undefined;
 }
 
+export interface AttackImpactTiming {
+  impactRatio: number;
+  impactDelayMs: number;
+  isRanged: boolean;
+}
+
+const RANGED_SKILLS = new Set<string>([
+  'rowan_pinning_shot',
+  'rowan_blight_mark',
+  'rowan_deadeye_volley',
+  'bram_pitch_flare',
+  'oona_blight_lancet',
+  'oona_field_triage',
+  'oona_bitterleaf_mist',
+  'tamsin_iron_snare',
+  'tamsin_breaching_charge',
+  'tamsin_flash_powder',
+]);
+
+export function getAttackImpactTiming(opts: {
+  skillId?: string;
+  specialistId?: SpecialistId;
+  isEnemy: boolean;
+  monsterKind?: MonsterArchetype;
+  clipDurationS?: number;
+  distanceM?: number;
+}): AttackImpactTiming {
+  const isRanged =
+    (opts.skillId ? RANGED_SKILLS.has(opts.skillId) : false) ||
+    (!opts.isEnemy && (opts.specialistId === 'hunter' || opts.specialistId === 'herbalist')) ||
+    (opts.isEnemy && opts.monsterKind === 'drake');
+  if (isRanged) {
+    const impactRatio = 0.45;
+    const rawMs = Math.round(190 + (opts.distanceM ?? 4) * 22);
+    return {
+      impactRatio,
+      impactDelayMs: Math.max(240, Math.min(520, rawMs)),
+      isRanged: true,
+    };
+  }
+  const impactRatio = opts.isEnemy
+    ? opts.monsterKind === 'wolf'
+      ? 0.42
+      : opts.monsterKind?.startsWith('boss_')
+        ? 0.48
+        : 0.44
+    : opts.specialistId === 'cook'
+      ? 0.48
+      : opts.specialistId === 'scout'
+        ? 0.42
+        : 0.45;
+  const clipDur = opts.clipDurationS && opts.clipDurationS > 0.15 ? Math.min(opts.clipDurationS, 1.05) : 0.72;
+  const rawMs = Math.round(clipDur * impactRatio * 1000);
+  return {
+    impactRatio,
+    impactDelayMs: Math.max(200, Math.min(460, rawMs)),
+    isRanged: false,
+  };
+}
+
 interface ArenaUnitVisual {
   unitId: string;
   poolEntry: PooledCombatRig | null;
@@ -359,6 +429,7 @@ interface ArenaUnitVisual {
   hasDeathClip: boolean;
   hasHitClip: boolean;
   deathAgeMs: number;
+  hitStopMs: number;
   hitFlashTimerMs: number;
   recoilTimerMs: number;
   recoilDirX: number;
@@ -375,30 +446,33 @@ interface ArenaUnitVisual {
 }
 
 function renderStatusBadgeHtml(st: StatusInstance): string {
-  const r = st.rounds;
+  const d = describeCombatStatus(st);
+  const escTip = d.tooltip.replace(/"/g, '&quot;');
   switch (st.kind) {
     case 'burn':
-      return `<span class="cub-st burn" title="Burn (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1c2 2.5 4 4.8 4 7.5a4 4 0 1 1-8 0c0-1.6.7-3 1.8-4.2.3 1.1.9 1.7 1.7 1.7.2-1.8.5-3.4.5-5Z"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st burn" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1c2 2.5 4 4.8 4 7.5a4 4 0 1 1-8 0c0-1.6.7-3 1.8-4.2.3 1.1.9 1.7 1.7 1.7.2-1.8.5-3.4.5-5Z"/></svg><sup>${d.turns}</sup></span>`;
     case 'blighted':
-      return `<span class="cub-st blight" title="Blighted (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5C5.6 5 4 7.3 4 9.5a4 4 0 0 0 8 0c0-2.2-1.6-4.5-4-8Z"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st blight" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5C5.6 5 4 7.3 4 9.5a4 4 0 0 0 8 0c0-2.2-1.6-4.5-4-8Z"/></svg><sup>${d.turns}</sup></span>`;
     case 'bleed':
-      return `<span class="cub-st bleed" title="Bleed (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2c2 3.4 3.5 5.4 3.5 7.5a3.5 3.5 0 1 1-7 0C4.5 7.4 6 5.4 8 2Z"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st bleed" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 2c2 3.4 3.5 5.4 3.5 7.5a3.5 3.5 0 1 1-7 0C4.5 7.4 6 5.4 8 2Z"/></svg><sup>${d.turns}</sup></span>`;
     case 'slow':
-      return `<span class="cub-st slow" title="Slow (-2 Move, ${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v10m-4-4 4 4 4-4"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st slow" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v10m-4-4 4 4 4-4"/></svg><sup>${d.turns}</sup></span>`;
     case 'marked':
-      return `<span class="cub-st mark" title="Marked (+35% DMG, ${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.5"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st mark" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.5"/></svg><sup>${d.turns}</sup></span>`;
     case 'stunned':
-      return `<span class="cub-st stun" title="Stunned (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M9 1 3 9h4l-1 6 7-8H9l0-6Z"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st stun" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M9 1 3 9h4l-1 6 7-8H9l0-6Z"/></svg><sup>${d.turns}</sup></span>`;
     case 'taunt':
-      return `<span class="cub-st taunt" title="Taunted (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2v8m0 3v1"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st taunt" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 2v8m0 3v1"/></svg><sup>${d.turns}</sup></span>`;
     case 'bulwark':
     case 'iron_rally':
-      return `<span class="cub-st guard" title="Guard (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 2.5 4v4c0 3.3 2.2 5.6 5.5 6.5 3.3-.9 5.5-3.2 5.5-6.5V4L8 1.5Z"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st guard" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 2.5 4v4c0 3.3 2.2 5.6 5.5 6.5 3.3-.9 5.5-3.2 5.5-6.5V4L8 1.5Z"/></svg><sup>${d.turns}</sup></span>`;
     case 'def_shred':
-      return `<span class="cub-st shred" title="DEF Shred (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l10 10M8 2l-5 2v4c0 3 2 5 5 6"/></svg><sup>${r}</sup></span>`;
+      return `<span class="cub-st shred" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3l10 10M8 2l-5 2v4c0 3 2 5 5 6"/></svg><sup>${d.turns}</sup></span>`;
     case 'rally_buff':
     case 'blight_immune':
-      return `<span class="cub-st buff" title="${st.kind === 'blight_immune' ? 'Blight Immune' : 'Rallied'} (${r}r)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 13V3m-4 4 4-4 4 4"/></svg><sup>${r}</sup></span>`;
+    case 'atk_debuff':
+    case 'free_disengage':
+      return `<span class="cub-st ${d.tone === 'buff' ? 'buff' : 'shred'}" title="${escTip}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 13V3m-4 4 4-4 4 4"/></svg><sup>${d.turns}</sup></span>`;
     default:
       return '';
   }
@@ -454,7 +528,17 @@ export class CombatScene {
   private rmbPrevX = 0;
   private keysDown = new Set<string>();
 
-  private hitStopMs = 0;
+  private cameraAutoNudge: { x: number; z: number } | null = null;
+  private lastTurnNudgeKey = '';
+  private activeProjectile: {
+    startX: number;
+    startZ: number;
+    endX: number;
+    endZ: number;
+    ageMs: number;
+    durMs: number;
+  } | null = null;
+  private projectileMesh!: THREE.Mesh;
   private shakeAmp = 0;
   private hoveredTile: { col: number; row: number } | null = null;
   public selectedSkillIndex: 0 | 1 | 2 | null = null;
@@ -922,8 +1006,14 @@ export class CombatScene {
       this.addInstancedBackdrop(
         bd.rock3,
         rockMats,
-        arenaType === 'ash_crater' ? 0x2c2726 : arenaType === 'canyon_pass' ? 0x4b4846 : undefined,
-        arenaType === 'ash_crater' ? 0.78 : 0.3
+        arenaType === 'ash_crater'
+          ? 0x2c2726
+          : arenaType === 'mire_hollow'
+            ? 0x3b4036
+            : arenaType === 'canyon_pass'
+              ? 0x4b4846
+              : undefined,
+        arenaType === 'ash_crater' ? 0.78 : arenaType === 'mire_hollow' ? 0.58 : 0.3
       );
       this.addInstancedBackdrop(bd.bush, bushMats);
       this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
@@ -931,35 +1021,22 @@ export class CombatScene {
       this.addInstancedBackdrop(bd.ruin, ruinMats, 0x5c5752, 0.25);
     }
 
-    // Low Tactical Cover Obstacles inside 12x9 grid (height <= 1.2m; zero tall trees obstructing unit sightlines)
-    const stumpBarkMat = new THREE.MeshStandardMaterial({ color: 0x4b3b2c, roughness: 0.94, metalness: 0.02 });
-    const stumpMossMat = new THREE.MeshStandardMaterial({ color: 0x4c6038, roughness: 0.92, metalness: 0.02 });
-    const stumpGeo = new THREE.CylinderGeometry(0.32, 0.44, 0.72, 7);
-    const logGeo = new THREE.CylinderGeometry(0.18, 0.21, 1.24, 6);
-    logGeo.rotateZ(Math.PI / 2);
-    const mossCapGeo = new THREE.CylinderGeometry(0.30, 0.32, 0.10, 7);
-    this.localMaterials.push(stumpBarkMat, stumpMossMat);
-    this.localGeometries.push(stumpGeo, logGeo, mossCapGeo);
-
+    // Low Tactical Cover Obstacles inside 15x11 grid (height <= 1.2m; relative debris_splintered_stump.glb cover)
     const isAshOrScorched = this.engine.arenaType === 'ash_crater' || this.engine.zone === 3;
+    const isMireArena = this.engine.arenaType === 'mire_hollow' || this.engine.zone === 2;
+    const stumpDummy = new THREE.Object3D();
+    const treeStumpMats: THREE.Matrix4[] = [];
     for (let r = 0; r < COMBAT_ROWS; r++) {
       for (let c = 0; c < COMBAT_COLS; c++) {
         const obs = this.engine.obstacles[r][c];
         if (obs === 'none') continue;
         const yaw = ((c * 7 + r * 13) % 6) * 0.9;
         if (obs === 'tree' && !isAshOrScorched) {
-          const grp = new THREE.Group();
-          const stump = new THREE.Mesh(stumpGeo, stumpBarkMat);
-          stump.position.set(-0.22, 0.36, -0.14);
-          const cap = new THREE.Mesh(mossCapGeo, stumpMossMat);
-          cap.position.set(-0.22, 0.73, -0.14);
-          const log = new THREE.Mesh(logGeo, stumpBarkMat);
-          log.position.set(0.24, 0.18, 0.26);
-          log.rotation.y = 0.55;
-          grp.add(stump, cap, log);
-          grp.position.set(tileToWorldX(c), 0, tileToWorldZ(r));
-          grp.rotation.y = yaw;
-          this.scene.add(grp);
+          stumpDummy.position.set(tileToWorldX(c), -0.02, tileToWorldZ(r));
+          stumpDummy.rotation.set(0, yaw, 0);
+          stumpDummy.scale.setScalar(0.92 + ((c + r) % 3) * 0.08);
+          stumpDummy.updateMatrix();
+          treeStumpMats.push(stumpDummy.matrix.clone());
           continue;
         }
         const useRuin = obs === 'ruin';
@@ -986,6 +1063,9 @@ export class CombatScene {
                 if (!useRuin && isAshOrScorched) {
                   cloned.color.multiplyScalar(0.32).lerp(new THREE.Color(0x2e2927), 0.72);
                   cloned.roughness = 0.94;
+                } else if (!useRuin && isMireArena) {
+                  cloned.color.multiplyScalar(0.56).lerp(new THREE.Color(0x3a4036), 0.56);
+                  cloned.roughness = 0.94;
                 }
                 m.material = cloned;
                 this.localMaterials.push(cloned);
@@ -994,6 +1074,45 @@ export class CombatScene {
           }
         });
         this.scene.add(prop);
+      }
+    }
+
+    if (treeStumpMats.length > 0) {
+      const mountStumps = (stumpSrc: THREE.Object3D) => {
+        if (this.destroyed) return;
+        stumpSrc.updateMatrixWorld(true);
+        const combined = new THREE.Matrix4();
+        stumpSrc.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (!m.isMesh || !m.geometry || !m.material) return;
+          const srcMat = Array.isArray(m.material) ? m.material[0] : m.material;
+          const mat = srcMat.clone();
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            if (mat.map && mat.vertexColors) mat.vertexColors = false;
+            mat.roughness = 0.94;
+            mat.metalness = 0.04;
+            mat.envMapIntensity = 0.25;
+            if (isMireArena) mat.color.lerp(new THREE.Color(0x4b5240), 0.36);
+          }
+          this.localMaterials.push(mat);
+          const inst = new THREE.InstancedMesh(m.geometry, mat, treeStumpMats.length);
+          for (let i = 0; i < treeStumpMats.length; i++) {
+            combined.multiplyMatrices(treeStumpMats[i], m.matrixWorld);
+            inst.setMatrixAt(i, combined);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          inst.castShadow = false;
+          inst.receiveShadow = true;
+          this.scene.add(inst);
+        });
+      };
+      if (this.assets.obstacleScenes.stump) {
+        mountStumps(this.assets.obstacleScenes.stump);
+      } else {
+        void createWorldGltfLoader()
+          .loadAsync('assets/world/biome/debris_splintered_stump.glb')
+          .then((gltf) => mountStumps(gltf.scene))
+          .catch(() => {});
       }
     }
   }
@@ -1033,6 +1152,15 @@ export class CombatScene {
 
     const arcGoldGeo = new THREE.BufferGeometry();
     const arcGoldMat = new THREE.MeshBasicMaterial({ color: 0xf5be41, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false });
+
+    const projGeo = new THREE.SphereGeometry(0.14, 6, 5);
+    const projMat = new THREE.MeshBasicMaterial({ color: 0xf4c87a });
+    this.projectileMesh = new THREE.Mesh(projGeo, projMat);
+    this.projectileMesh.visible = false;
+    this.scene.add(this.projectileMesh);
+    this.localGeometries.push(projGeo);
+    this.localMaterials.push(projMat);
+
     this.targetArcGold = new THREE.Mesh(arcGoldGeo, arcGoldMat);
     this.targetArcGold.renderOrder = 6;
     this.scene.add(this.targetArcGold);
@@ -1177,6 +1305,7 @@ export class CombatScene {
         hasDeathClip: entry.hasDeathClip,
         hasHitClip: entry.hasHitClip,
         deathAgeMs: 0,
+        hitStopMs: 0,
         hitFlashTimerMs: 0,
         recoilTimerMs: 0,
         recoilDirX: 0,
@@ -1194,15 +1323,17 @@ export class CombatScene {
     }
   }
 
-  private playOneShot(vis: ArenaUnitVisual, clipNames: string[], durationHint = 0.45): void {
-    if (!vis.mixer) return;
+  private playOneShot(vis: ArenaUnitVisual, clipNames: string[], durationHint = 0.45): number {
+    if (!vis.mixer) return durationHint;
     let next: THREE.AnimationAction | undefined;
     for (const n of clipNames) {
       next = vis.actions.get(n);
       if (next) break;
     }
-    if (!next) return;
+    if (!next) return durationHint;
 
+    const clipDur = next.getClip().duration || durationHint;
+    const holdMs = Math.max(Math.round(durationHint * 1000), Math.round(Math.min(clipDur, 0.95) * 1000));
     next.reset();
     next.setLoop(THREE.LoopOnce, 1);
     next.clampWhenFinished = false;
@@ -1218,7 +1349,17 @@ export class CombatScene {
         vis.idleAction.reset().crossFadeFrom(next, 0.12, false).play();
         vis.activeAction = vis.idleAction;
       }
-    }, Math.round(durationHint * 1000));
+    }, holdMs);
+    return clipDur;
+  }
+
+  private setCameraAutoNudgeToward(worldX: number, worldZ: number, strength = 0.30): void {
+    const nx = this.targetCamFocusX + (worldX - this.targetCamFocusX) * strength;
+    const nz = this.targetCamFocusZ + (worldZ - this.targetCamFocusZ) * strength;
+    this.cameraAutoNudge = {
+      x: Math.max(2, Math.min(COMBAT_COLS * COMBAT_TILE_SIZE_M - 2, nx)),
+      z: Math.max(1, Math.min(COMBAT_ROWS * COMBAT_TILE_SIZE_M - 1, nz)),
+    };
   }
 
   public selectSkill(idx: 0 | 1 | 2 | null): void {
@@ -1306,6 +1447,7 @@ export class CombatScene {
     const onPointerMove = (e: PointerEvent) => {
       if (this.destroyed) return;
       if (this.isRightDragging) {
+        this.cameraAutoNudge = null;
         const dx = e.clientX - this.rmbPrevX;
         this.targetCameraYaw -= dx * 0.0065;
         this.rmbPrevX = e.clientX;
@@ -1328,6 +1470,7 @@ export class CombatScene {
     const onPointerDown = (e: PointerEvent) => {
       if (this.destroyed) return;
       if (e.button === 2) {
+        this.cameraAutoNudge = null;
         this.isRightDragging = true;
         this.rmbPrevX = e.clientX;
         return;
@@ -1379,7 +1522,11 @@ export class CombatScene {
       if (this.destroyed) return;
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
+      if (['w', 'a', 's', 'd', 'q', 'e', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.cameraAutoNudge = null;
+      }
       if (k === 'z' || k === 'home') {
+        this.cameraAutoNudge = null;
         const sel = this.engine.activeAllyId ? this.engine.getUnit(this.engine.activeAllyId) : null;
         this.targetCamFocusX = sel ? tileToWorldX(sel.col) : this.arenaCenterX;
         this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) + 0.6 : this.arenaCenterZ + 0.6;
@@ -1513,18 +1660,19 @@ export class CombatScene {
       const casterVis = this.unitVisuals.get(actorId);
       const u = this.engine.getUnit(actorId);
       const skill = u?.specialistId ? SPECIALIST_COMBAT_KITS[u.specialistId].skills[skillIndex] : undefined;
+      let clipDurS = 0.72;
+      const tx = tileToWorldX(targetCol);
+      const tz = tileToWorldZ(targetRow);
+      const distM = casterVis ? Math.hypot(tx - casterVis.posX, tz - casterVis.posZ) : 4;
       if (casterVis && u) {
-        const tx = tileToWorldX(targetCol);
-        const tz = tileToWorldZ(targetRow);
         const dx = tx - casterVis.posX;
         const dz = tz - casterVis.posZ;
-        const dist = Math.hypot(dx, dz);
-        if (dist > 0.05) {
+        if (distM > 0.05) {
           casterVis.root.rotation.y = Math.atan2(dx, dz);
           if (skill && skill.maxRange <= 1 && skill.targetKind !== 'self') {
             casterVis.lungeTimerMs = 260;
-            casterVis.lungeDirX = dx / dist;
-            casterVis.lungeDirZ = dz / dist;
+            casterVis.lungeDirX = dx / distM;
+            casterVis.lungeDirZ = dz / distM;
           }
         }
         const clipPref =
@@ -1537,14 +1685,47 @@ export class CombatScene {
                   ? ['attack_melee', 'attack_melee_inward_slash', 'attack_melee_combo']
                   : ['cast_skill', 'cast_skill_spell', 'attack_melee']
                 : ['attack_melee_combo', 'attack_melee'];
-        this.playOneShot(casterVis, clipPref, 0.52);
+        clipDurS = this.playOneShot(casterVis, clipPref, 0.56);
       }
 
       if (hasCombatImpact) {
+        const timing = getAttackImpactTiming({
+          skillId: skill?.id,
+          specialistId: u?.specialistId,
+          isEnemy: false,
+          clipDurationS: clipDurS,
+          distanceM: distM,
+        });
+        // Emit launch SFX only before impactRatio; flesh/metal hit SFX + hit-react + displayedHp wait for impactRatio
+        if (skill?.id.startsWith('rowan_')) EventBus.emit('combat:sfx', 'bow_shoot');
+        else if (
+          skill?.id === 'bram_pitch_flare' ||
+          skill?.id.startsWith('oona_') ||
+          skill?.id === 'tamsin_flash_powder'
+        ) {
+          EventBus.emit('combat:sfx', 'magic_cast');
+        } else if (skill?.id === 'torin_bulwark') {
+          EventBus.emit('combat:sfx', 'shield_block');
+        }
+        if (timing.isRanged && casterVis && distM > 1.2) {
+          (this.projectileMesh.material as THREE.MeshBasicMaterial).color.setHex(
+            u?.specialistId === 'herbalist' ? 0x8ad88a : u?.specialistId === 'tinker' ? 0xf2a649 : 0xe9d399
+          );
+          this.activeProjectile = {
+            startX: casterVis.posX,
+            startZ: casterVis.posZ,
+            endX: tx,
+            endZ: tz,
+            ageMs: 0,
+            durMs: timing.impactDelayMs,
+          };
+        }
         this.syncUnitVisualsAndDeaths(false);
         this.rebuildTacticalIndicators();
         this.rebuildHoverOverlay();
-        await this.delayMs(260);
+        await this.delayMs(timing.impactDelayMs);
+        this.activeProjectile = null;
+        this.projectileMesh.visible = false;
         if (this.destroyed) return;
       }
 
@@ -1630,25 +1811,26 @@ export class CombatScene {
       const vis = this.unitVisuals.get(log.unitId);
       if (vis) {
         this.playOneShot(vis, ['mob_roaring'], 0.65);
+        vis.hitStopMs = 68;
         this.spawnFloatingPopup(vis.posX, 2.85, vis.posZ, 'PHASE II: CORE EXPOSED! (+20% ATK)', 'crit');
+        this.setCameraAutoNudgeToward(vis.posX, vis.posZ, 0.32);
       }
-      this.hitStopMs = 90;
-      this.shakeAmp = 0.45;
+      this.shakeAmp = 0.06;
       EventBus.emit('combat:sfx', 'monster_roar');
       EventBus.emit('toast:show', { text: 'PHASE II: CORE EXPOSED! (+20% ATK · Core Vulnerable +15% Crit)', tone: 'blight' });
       return;
     }
 
     if (log.type === 'skill' && log.skillId) {
-      if (log.skillId.startsWith('rowan_')) EventBus.emit('combat:sfx', 'bow_shoot');
-      else if (log.skillId === 'torin_bulwark') EventBus.emit('combat:sfx', 'shield_block');
-      else if (
-        log.skillId === 'bram_pitch_flare' ||
-        log.skillId.startsWith('oona_') ||
-        log.skillId.includes('hexer')
+      // Launch SFX already fired at skill start; play sword_hit cleanly at weapon impact frame
+      if (
+        !log.skillId.startsWith('rowan_') &&
+        log.skillId !== 'torin_bulwark' &&
+        log.skillId !== 'bram_pitch_flare' &&
+        !log.skillId.startsWith('oona_') &&
+        log.skillId !== 'tamsin_flash_powder' &&
+        !log.skillId.includes('hexer')
       ) {
-        EventBus.emit('combat:sfx', 'magic_cast');
-      } else {
         EventBus.emit('combat:sfx', 'sword_hit');
       }
       return;
@@ -1659,6 +1841,20 @@ export class CombatScene {
       const attacker = log.unitId ? this.engine.getUnit(log.unitId) : undefined;
       const vis = this.unitVisuals.get(log.targetId);
       if (target && vis) {
+        if (log.dotKind) {
+          const dotText =
+            log.dotKind === 'blighted'
+              ? `-${log.amount} BLIGHT`
+              : log.dotKind === 'bleed'
+                ? `-${log.amount} BLEED`
+                : log.dotKind === 'burn'
+                  ? `-${log.amount} BURN`
+                  : `-${log.amount} SPORE`;
+          const dotTone =
+            log.dotKind === 'bleed' ? 'dot-bleed' : log.dotKind === 'burn' ? 'dot-burn' : 'dot-blight';
+          this.spawnFloatingPopup(vis.posX, 2.1, vis.posZ, dotText, dotTone);
+          return;
+        }
         if (log.type !== 'heal') {
           const atkVis = log.unitId ? this.unitVisuals.get(log.unitId) : undefined;
           this.triggerTargetHitReact(vis, atkVis ? { x: atkVis.posX, z: atkVis.posZ } : undefined, target.hp > 0);
@@ -1669,9 +1865,12 @@ export class CombatScene {
           } else {
             EventBus.emit('combat:sfx', 'hit_flesh_monster');
           }
-          if (log.crit || target.isBoss) {
-            this.hitStopMs = 60;
-            this.shakeAmp = log.crit ? 0.35 : 0.22;
+          const isHeavyHit = Boolean(log.crit || target.isBoss || log.amount >= target.maxHp * 0.25 || target.hp <= 0);
+          if (isHeavyHit) {
+            const stopMs = log.crit || target.hp <= 0 ? 66 : 55;
+            vis.hitStopMs = stopMs;
+            if (atkVis) atkVis.hitStopMs = stopMs - 4;
+            this.shakeAmp = log.crit ? 0.05 : 0.03;
           }
         } else {
           EventBus.emit('combat:sfx', 'heal_potion');
@@ -1680,7 +1879,7 @@ export class CombatScene {
         const freeSuffix = log.type === 'aoo' ? ' FREE STRIKE!' : '';
         const label =
           log.type === 'heal'
-            ? `+${log.amount}`
+            ? `+${log.amount} HEAL`
             : log.glancing
               ? `-${log.amount} GLANCING!`
               : `-${log.amount}${freeSuffix}${log.crit ? ' CRIT!' : ''}${posSuffix}`;
@@ -1703,6 +1902,11 @@ export class CombatScene {
     } else if (log.type === 'death' && log.unitId) {
       const dead = this.engine.getUnit(log.unitId);
       if (dead) {
+        const deadVis = this.unitVisuals.get(dead.id);
+        if (deadVis) {
+          deadVis.hitStopMs = 68;
+          this.setCameraAutoNudgeToward(deadVis.posX, deadVis.posZ, 0.25);
+        }
         EventBus.emit(
           'combat:sfx',
           dead.team === 'ally' ? 'player_die' : dead.isBoss ? 'monster_boss_die' : 'monster_die'
@@ -2043,16 +2247,30 @@ export class CombatScene {
       this.combatWaterObj.material.uniforms.uTime.value += dt;
     }
 
-    if (this.hitStopMs > 0) {
-      this.hitStopMs = Math.max(0, this.hitStopMs - rawDeltaMs);
-    } else {
-      // Advance unit interpolations, wolf/fallback topple, and mixers
+    if (this.activeProjectile) {
+      this.activeProjectile.ageMs += rawDeltaMs;
+      const p = Math.max(0, Math.min(1, this.activeProjectile.ageMs / Math.max(1, this.activeProjectile.durMs)));
+      const px = this.activeProjectile.startX + (this.activeProjectile.endX - this.activeProjectile.startX) * p;
+      const pz = this.activeProjectile.startZ + (this.activeProjectile.endZ - this.activeProjectile.startZ) * p;
+      const arcY = 1.15 + Math.sin(p * Math.PI) * 0.85;
+      this.projectileMesh.position.set(px, arcY, pz);
+      this.projectileMesh.visible = true;
+    } else if (this.projectileMesh.visible) {
+      this.projectileMesh.visible = false;
+    }
+
+    // Advance unit interpolations, wolf/fallback topple, and mixers (hitStop pauses ONLY attacker/target mixers!)
+    {
       let sIdx = 0;
       let arrivalCleared = false;
       const dummy = new THREE.Object3D();
       for (const u of this.engine.units) {
         const vis = this.unitVisuals.get(u.id);
         if (!vis) continue;
+        const unitPaused = vis.hitStopMs > 0;
+        if (unitPaused) {
+          vis.hitStopMs = Math.max(0, vis.hitStopMs - rawDeltaMs);
+        }
         const wp = vis.pathQueue[0] ?? { x: vis.targetX, z: vis.targetZ };
         const dx = wp.x - vis.posX;
         const dz = wp.z - vis.posZ;
@@ -2116,7 +2334,7 @@ export class CombatScene {
           }
         }
 
-        vis.mixer?.update(dt);
+        vis.mixer?.update(unitPaused ? 0 : dt);
         if (u.hp > 0 && vis.idleAction && (!vis.activeAction || !vis.activeAction.isRunning() || vis.activeAction.getEffectiveWeight() < 0.25)) {
           vis.idleAction.setLoop(THREE.LoopRepeat, Infinity);
           vis.idleAction.stopFading();
@@ -2170,8 +2388,24 @@ export class CombatScene {
         (this.impactPoints.material as THREE.PointsMaterial).opacity = Math.max(0, 1 - this.impactAgeMs / 360);
       }
 
-      // Pure-Engine Async Enemy Turn Runner (Hold displayedHp until impact frame)
+      // Subtle turn-change camera nudge (yields cleanly on player input)
       const slot = this.engine.getCurrentTurnSlot();
+      const focusKey =
+        slot?.team === 'enemy'
+          ? `e:${slot.enemyId}`
+          : slot?.team === 'ally'
+            ? `a:${this.engine.activeAllyId ?? ''}:${this.engine.round}`
+            : '';
+      if (focusKey && focusKey !== this.lastTurnNudgeKey) {
+        this.lastTurnNudgeKey = focusKey;
+        const focusUnitId = slot?.team === 'enemy' ? slot.enemyId : this.engine.activeAllyId;
+        const focusUnit = focusUnitId ? this.engine.getUnit(focusUnitId) : undefined;
+        if (focusUnit && focusUnit.hp > 0) {
+          this.setCameraAutoNudgeToward(tileToWorldX(focusUnit.col), tileToWorldZ(focusUnit.row), 0.28);
+        }
+      }
+
+      // Pure-Engine Async Enemy Turn Runner (Hold displayedHp until impact frame)
       if (this.engine.outcome === 'active' && slot && slot.team === 'enemy' && !this.isAnimatingAction) {
         void this.runEnemyTurnSequence(slot.enemyId ?? '');
       }
@@ -2250,15 +2484,22 @@ export class CombatScene {
         }
       }
 
-      // Step 2: Face target & start attack swing, wait for impact frame (~320ms)
+      // Step 2: Face target & start attack swing, wait for exact impactRatio frame
       const hitLog = combatLogs.find((l) => l.type === 'damage' || l.type === 'aoo' || l.type === 'tell_detonate');
       if (enemyVis && enemy && enemy.hp > 0 && hitLog) {
         const tgtVis = hitLog.targetId ? this.unitVisuals.get(hitLog.targetId) : undefined;
+        const distM = tgtVis ? Math.hypot(tgtVis.posX - enemyVis.posX, tgtVis.posZ - enemyVis.posZ) : 2.5;
         if (tgtVis) {
           enemyVis.root.rotation.y = Math.atan2(tgtVis.posX - enemyVis.posX, tgtVis.posZ - enemyVis.posZ);
         }
-        this.playOneShot(enemyVis, ['mob_swiping_attack', 'mob_punch', 'attack', 'mob_roaring'], 0.45);
-        await this.delayMs(320);
+        const clipDurS = this.playOneShot(enemyVis, ['mob_swiping_attack', 'mob_punch', 'attack', 'mob_roaring'], 0.56);
+        const enemyTiming = getAttackImpactTiming({
+          isEnemy: true,
+          monsterKind: enemy.monsterKind,
+          clipDurationS: clipDurS,
+          distanceM: distM,
+        });
+        await this.delayMs(enemyTiming.impactDelayMs);
         if (this.destroyed) return;
       }
 
@@ -2298,6 +2539,7 @@ export class CombatScene {
     if (this.keysDown.has('e')) this.targetCameraYaw += 1.85 * dt;
 
     if (rawRight !== 0 || rawFwd !== 0) {
+      this.cameraAutoNudge = null;
       const len = Math.hypot(rawRight, rawFwd);
       rawRight /= len;
       rawFwd /= len;
@@ -2312,6 +2554,15 @@ export class CombatScene {
         1,
         Math.min(COMBAT_ROWS * COMBAT_TILE_SIZE_M - 1, this.targetCamFocusZ + (-rawRight * sinY - rawFwd * cosY) * panSpd)
       );
+    } else if (this.cameraAutoNudge && !this.isRightDragging && !this.keysDown.has('q') && !this.keysDown.has('e')) {
+      const nudgeA = Math.min(1, dt * 3.5);
+      this.targetCamFocusX += (this.cameraAutoNudge.x - this.targetCamFocusX) * nudgeA;
+      this.targetCamFocusZ += (this.cameraAutoNudge.z - this.targetCamFocusZ) * nudgeA;
+      if (
+        Math.hypot(this.cameraAutoNudge.x - this.targetCamFocusX, this.cameraAutoNudge.z - this.targetCamFocusZ) < 0.15
+      ) {
+        this.cameraAutoNudge = null;
+      }
     }
 
     const lerpA = Math.min(1, Math.max(0.25, dt * 10));

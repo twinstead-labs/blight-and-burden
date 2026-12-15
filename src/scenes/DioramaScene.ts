@@ -62,7 +62,15 @@ import { SPECIALISTS, type SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, disposeCombatCache, prewarmCombatCache, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController, FOW_HEIGHT, FOW_WIDTH } from './FogOfWar.ts';
-import { applyIdempotentWeathering, createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
+import {
+  applyIdempotentWeathering,
+  applyWindSway,
+  createInstancedAsset,
+  mergeStaticByMaterial,
+  optimizeSkinnedTemplate,
+  prepareMatteMaterials,
+  type WindUniforms,
+} from './InstancedHelper.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import {
   createBeerLambertWater,
@@ -529,6 +537,10 @@ export class DioramaScene {
   private pmremRenderTarget: THREE.WebGLRenderTarget | null = null;
   private softContactAoTex!: THREE.CanvasTexture;
   private bramwellTorchGroup: THREE.Group | null = null;
+  private windUniforms: WindUniforms = { uWindTime: { value: 0 } };
+  private biomeParticlesPoints: THREE.Points | null = null;
+  private biomeParticlesMat: THREE.ShaderMaterial | null = null;
+  private biomeParticlesMaxCount = 220;
   private villageStoneTextures?: {
     stoneAlbedo: THREE.Texture;
     stoneNor: THREE.Texture;
@@ -743,6 +755,12 @@ export class DioramaScene {
     }
     for (const bh of this.biomeHeavyMeshes) {
       bh.mesh.count = gfx === 'high' ? bh.fullCount : bh.lowCount;
+    }
+    if (this.biomeParticlesPoints) {
+      this.biomeParticlesPoints.geometry.setDrawRange(
+        0,
+        gfx === 'high' ? this.biomeParticlesMaxCount : Math.round(this.biomeParticlesMaxCount * 0.5)
+      );
     }
 
     // Critical Three.js live shadow reallocation fix
@@ -1855,7 +1873,8 @@ export class DioramaScene {
         windowNightTex,
       },
       this.fogCtrl.uniforms,
-      (src) => SkeletonUtils.clone(src)
+      (src) => SkeletonUtils.clone(src),
+      this.windUniforms
     );
     this.scene.add(villageRes.group);
     this.villageGroup = villageRes.group;
@@ -1956,6 +1975,14 @@ export class DioramaScene {
           if (tintColor && !mName.includes('bark') && !mName.includes('branch.')) {
             mat.color.lerp(tintColor, info.strength ?? 0.20);
           }
+        }
+        const isWindFoliage =
+          (info.isTree && !mName.includes('bark') && !mName.includes('branches')) ||
+          kind === 'bush' ||
+          kind === 'foliage_bush' ||
+          kind === 'foliage_wildflowers';
+        if (isWindFoliage) {
+          applyWindSway(mat, this.windUniforms, info.isTree ? 0.075 : 0.055, info.isTree ? 1.35 : 1.75);
         }
         applyFogOfWar(mat, this.fogCtrl.uniforms);
         const tintable =
@@ -2380,7 +2407,7 @@ export class DioramaScene {
         targetGroup: THREE.Group,
         sceneObj: THREE.Object3D,
         mats: THREE.Matrix4[],
-        opts: { castShadow: boolean; receiveShadow: boolean; heavyLowRatio?: number; doubleSideCutout?: boolean; tintHex?: number; tintStrength?: number; noCull?: boolean }
+        opts: { castShadow: boolean; receiveShadow: boolean; heavyLowRatio?: number; doubleSideCutout?: boolean; tintHex?: number; tintStrength?: number; noCull?: boolean; wind?: boolean }
       ) => {
         if (mats.length === 0) return;
         const cloned = sceneObj.clone();
@@ -2404,6 +2431,9 @@ export class DioramaScene {
           tintHex: opts.tintHex,
           tintStrength: opts.tintStrength,
           frustumCulled: !opts.noCull,
+          windUniforms: opts.wind ? this.windUniforms : undefined,
+          windAmp: 0.14,
+          windFreq: 1.75,
         })) {
           if (!opts.noCull) {
             im.computeBoundingSphere();
@@ -2633,21 +2663,21 @@ export class DioramaScene {
         z3BurnedOaks.push(mkMatrix(ox, map.getHeight(ox, oz) - 0.15, oz, ox * 0.5, 0.90 + bioRand() * 0.32));
       }
 
-      instInto(z1TownGroup, bioGrassMarramGltf.scene, z1TownGrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true });
-      instInto(z1TownGroup, bioFernDeerGltf.scene, z1TownFerns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true });
+      instInto(z1TownGroup, bioGrassMarramGltf.scene, z1TownGrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true, wind: true });
+      instInto(z1TownGroup, bioFernDeerGltf.scene, z1TownFerns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, noCull: true, wind: true });
 
-      instInto(z1WildGroup, bioGrassMarramGltf.scene, z1GrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58 });
-      instInto(z1WildGroup, bioGrassCommonGltf.scene, z1CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
-      instInto(z1WildGroup, bioFernDeerGltf.scene, z1Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z1WildGroup, bioGrassMarramGltf.scene, z1GrassMarram, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, wind: true });
+      instInto(z1WildGroup, bioGrassCommonGltf.scene, z1CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60, wind: true });
+      instInto(z1WildGroup, bioFernDeerGltf.scene, z1Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60, wind: true });
       instInto(z1WildGroup, bioDebrisFallenGltf.scene, z1Fallen, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z1WildGroup, bioDebrisStumpGltf.scene, z1Stumps, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z1WildGroup, bioDebrisRootGltf.scene, z1Roots, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z1WildGroup, bioDebrisLeafGltf.scene, z1Leaves, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z1WildGroup, bioOakDeadGltf.scene, z1DeadOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50, tintHex: 0x5c534c, tintStrength: 0.22 });
 
-      instInto(z2Group, bioGrassCheatGltf.scene, z2Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58 });
-      instInto(z2Group, bioGrassCommonGltf.scene, z2CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
-      instInto(z2Group, bioFernDeerGltf.scene, z2Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
+      instInto(z2Group, bioGrassCheatGltf.scene, z2Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, wind: true });
+      instInto(z2Group, bioGrassCommonGltf.scene, z2CommonReeds, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60, wind: true });
+      instInto(z2Group, bioFernDeerGltf.scene, z2Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60, wind: true });
       instInto(z2Group, bioFungusMorelGltf.scene, z2Morel, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.56 });
       instInto(z2Group, bioFungusBirdGltf.scene, z2Bird, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50 });
       instInto(z2Group, bioDebrisFallenGltf.scene, z2Fallen, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
@@ -2655,7 +2685,7 @@ export class DioramaScene {
       instInto(z2Group, bioDebrisLeafGltf.scene, z2Leaves, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z2Group, bioOakDeadGltf.scene, z2DeadOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.56, tintHex: 0x4b4744, tintStrength: 0.28 });
 
-      instInto(z3Group, bioGrassCheatGltf.scene, z3Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, tintHex: 0x625a52, tintStrength: 0.40 });
+      instInto(z3Group, bioGrassCheatGltf.scene, z3Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, tintHex: 0x625a52, tintStrength: 0.40, wind: true });
       instInto(z3Group, bioDebrisStumpGltf.scene, z3Stumps, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50, tintHex: 0x453e3b, tintStrength: 0.38 });
       instInto(z3Group, bioOakGltf.scene, z3BurnedOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.55, tintHex: 0x3b3532, tintStrength: 0.42 });
 
@@ -2665,6 +2695,7 @@ export class DioramaScene {
         z1TownGrassMarram.length + z1GrassMarram.length + z1CommonReeds.length + z2Cheat.length + z2CommonReeds.length + z3Cheat.length;
     };
     addBiomeZoneGroups();
+    this.buildBiomeAtmosphereParticles();
 
     // Natural Gatekeeper Canyon Clusters (trimmed to <= 450k tris) + Grounded Fallen Gear
     for (const cp of [CHOKEPOINT_1_POS, CHOKEPOINT_2_POS]) {
@@ -3372,6 +3403,7 @@ export class DioramaScene {
         tree: coniferFirGltf.scene,
         rock: cliffCraggyBGltf.scene,
         ruin: propBrick2Gltf.scene,
+        stump: bioDebrisStumpGltf.scene,
       },
       backdropScenes: {
         pine: coniferFirGltf.scene,
@@ -4555,13 +4587,31 @@ export class DioramaScene {
           campFireBoost: this.isCampModalOpen,
         });
       }
+      if (this.biomeParticlesPoints) {
+        this.biomeParticlesPoints.visible = !this.state.isCutsceneActive;
+      }
       this.renderer.render(this.scene, this.camera);
       return;
     }
 
     this.encounterCooldownMs = Math.max(0, this.encounterCooldownMs - rawDeltaMs);
     this.dreadFlickerPhase += dt * 19.0;
+    this.windUniforms.uWindTime.value += dt;
     const tSec = nowMs * 0.001;
+    if (this.biomeParticlesPoints && this.biomeParticlesMat) {
+      const showParticles = !this.state.isCutsceneActive && !this.activeCombatScene;
+      this.biomeParticlesPoints.visible = showParticles;
+      if (showParticles) {
+        const pxNow = this.state.partyX;
+        const pzNow = this.state.partyZ;
+        const pyNow = this.state.map.getWalkableHeight(pxNow, pzNow);
+        const bw = this.state.map.getBiomeWeights(pxNow, pzNow);
+        this.biomeParticlesMat.uniforms.uTime.value = tSec;
+        this.biomeParticlesMat.uniforms.uCenter.value.set(pxNow, pyNow + 4.5, pzNow);
+        this.biomeParticlesMat.uniforms.uBiomeWeights.value.set(bw.z1, bw.z2, bw.z3);
+        this.biomeParticlesMat.uniforms.uDayFactor.value = this.state.time.getDayFactor();
+      }
+    }
     this.waterObj.material.uniforms.uTime.value = tSec;
     if (this.swampWaterObj) {
       this.swampWaterObj.material.uniforms.uTime.value = tSec;
@@ -6419,6 +6469,103 @@ export class DioramaScene {
     this.updateAtmosphereAndLights(0);
   }
 
+  private buildBiomeAtmosphereParticles(): void {
+    const count = this.biomeParticlesMaxCount;
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    const sizes = new Float32Array(count);
+    const spanX = 56;
+    const spanY = 14;
+    const spanZ = 56;
+
+    for (let i = 0; i < count; i++) {
+      const h1 = (((Math.sin((i + 1) * 12.9898) * 43758.5453) % 1) + 1) % 1;
+      const h2 = (((Math.sin((i + 1) * 78.233) * 43758.5453) % 1) + 1) % 1;
+      const h3 = (((Math.sin((i + 1) * 39.425) * 43758.5453) % 1) + 1) % 1;
+      positions[i * 3] = h1 * spanX;
+      positions[i * 3 + 1] = h2 * spanY;
+      positions[i * 3 + 2] = h3 * spanZ;
+      phases[i] = h1 * 6.28318 + h2 * 4.1;
+      sizes[i] = 2.6 + h3 * 3.0;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geo.setDrawRange(0, this.state.gfxQuality === 'high' ? count : Math.round(count * 0.5));
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uCenter: { value: new THREE.Vector3(START_POS.x, 5, START_POS.z) },
+        uBiomeWeights: { value: new THREE.Vector3(1, 0, 0) },
+        uDayFactor: { value: 1 },
+      },
+      vertexShader: `
+        attribute float aPhase;
+        attribute float aSize;
+        uniform float uTime;
+        uniform vec3 uCenter;
+        uniform vec3 uBiomeWeights;
+        varying float vPhase;
+        varying float vEdgeAlpha;
+        void main() {
+          vec3 span = vec3(56.0, 14.0, 56.0);
+          vec3 halfSpan = span * 0.5;
+          vec3 drift = vec3(
+            uTime * mix(0.65, 1.35, uBiomeWeights.z) + sin(uTime * 0.72 + aPhase) * 1.15,
+            mix(sin(uTime * 0.58 + aPhase) * 0.45 + uTime * 0.16, -uTime * 0.85, uBiomeWeights.z),
+            uTime * 0.38 + cos(uTime * 0.64 + aPhase) * 0.95
+          );
+          vec3 boxOrigin = uCenter - halfSpan;
+          vec3 wrapped = mod(position + drift - boxOrigin, span) + boxOrigin;
+          vec3 rel = abs(wrapped - uCenter) / halfSpan;
+          vEdgeAlpha = smoothstep(1.0, 0.72, max(max(rel.x, rel.y), rel.z));
+          vPhase = aPhase;
+          vec4 mvPosition = modelViewMatrix * vec4(wrapped, 1.0);
+          gl_Position = projectionMatrix * mvPosition;
+          gl_PointSize = clamp(aSize * (190.0 / max(10.0, -mvPosition.z)), 1.5, 6.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uBiomeWeights;
+        uniform float uDayFactor;
+        varying float vPhase;
+        varying float vEdgeAlpha;
+        void main() {
+          vec2 d = gl_PointCoord - vec2(0.5);
+          float r2 = dot(d, d);
+          if (r2 > 0.25) discard;
+          float soft = smoothstep(0.25, 0.02, r2);
+
+          vec3 z1Col = vec3(0.92, 0.86, 0.64);
+          vec3 z2Col = vec3(0.62, 0.68, 0.52);
+          float isEmber = step(0.84, fract(vPhase * 1.73));
+          vec3 z3Col = mix(vec3(0.24, 0.22, 0.22), vec3(0.84, 0.42, 0.18), isEmber);
+          vec3 col = z1Col * uBiomeWeights.x + z2Col * uBiomeWeights.y + z3Col * uBiomeWeights.z;
+
+          float a1 = 0.30 * mix(0.22, 1.0, uDayFactor) * uBiomeWeights.x;
+          float a2 = 0.42 * mix(0.65, 1.0, uDayFactor) * uBiomeWeights.y;
+          float a3 = mix(0.42, 0.64, isEmber) * uBiomeWeights.z;
+          float alpha = soft * vEdgeAlpha * (a1 + a2 + a3);
+          gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 3;
+    this.scene.add(pts);
+    this.biomeParticlesPoints = pts;
+    this.biomeParticlesMat = mat;
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.cancelOpeningGateBark();
@@ -6434,6 +6581,12 @@ export class DioramaScene {
     this.fogCtrl.dispose();
     this.waterObj?.dispose();
     this.swampWaterObj?.dispose();
+    if (this.biomeParticlesPoints) {
+      this.biomeParticlesPoints.geometry.dispose();
+      this.biomeParticlesPoints = null;
+    }
+    this.biomeParticlesMat?.dispose();
+    this.biomeParticlesMat = null;
     this.pmremRenderTarget?.dispose();
     this.pmremRenderTarget = null;
     for (const tex of this.ownedTextures) {

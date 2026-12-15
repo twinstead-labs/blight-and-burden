@@ -11,7 +11,7 @@ import {
 } from '../core/ashenfordLayout.ts';
 import type { WorldMap } from '../core/WorldMap.ts';
 import { applyFogOfWar, type FogUniforms } from './FogOfWar.ts';
-import { createInstancedAsset, mergeStaticByMaterial, prepareMatteMaterials } from './InstancedHelper.ts';
+import { createInstancedAsset, mergeStaticByMaterial, prepareMatteMaterials, type WindUniforms } from './InstancedHelper.ts';
 
 export type VillageFacilityId = 'blacksmith' | 'apothecary' | 'stables' | 'wall';
 export type UpgradeStage = 'ruin' | 'lv1' | 'lv2';
@@ -171,7 +171,8 @@ export function buildAshenfordFortress(
   _map: WorldMap,
   assets: VillageAssetBank,
   fogUniforms: FogUniforms,
-  cloneSkinned: (src: THREE.Object3D) => THREE.Object3D
+  cloneSkinned: (src: THREE.Object3D) => THREE.Object3D,
+  windUniforms?: WindUniforms
 ): VillageBuildResult {
   const group = new THREE.Group();
   const lightAnchors: THREE.Vector3[] = [];
@@ -1009,6 +1010,9 @@ export function buildAshenfordFortress(
   for (const inst of createInstancedAsset(assets.shadeTree, shadeTreeMats, fogUniforms, {
     instanceColors: shadeTreeColors,
     tintStrength: 0.28,
+    windUniforms,
+    windAmp: 0.06,
+    windFreq: 1.35,
     castShadow: false,
     receiveShadow: false,
   })) {
