@@ -144,6 +144,33 @@ export function applyIdempotentWeathering(root: THREE.Object3D, preset: Weatheri
   return modifiedCount;
 }
 
+/**
+ * Forces dark weathered wet-wood / peat-bark PBR calibration on template scenes
+ * (`debris_*`, `fungus_*`) so bleached glTF bark textures or bright vertex colors never
+ * render as bone-white spikes in Overworld or Combat.
+ */
+export function calibrateDarkWoodTemplate(root: THREE.Object3D, hex = 0x4a3d30, envMapIntensity = 0.22): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const calibrated = list.map((orig) => {
+      if (!(orig instanceof THREE.MeshStandardMaterial)) return orig;
+      const m = orig.clone();
+      m.vertexColors = false;
+      m.color.setHex(hex);
+      m.roughness = 0.94;
+      m.metalness = 0.0;
+      m.envMapIntensity = envMapIntensity;
+      m.emissive.setHex(0x000000);
+      m.emissiveIntensity = 0;
+      m.needsUpdate = true;
+      return m;
+    });
+    mesh.material = Array.isArray(mesh.material) ? calibrated : calibrated[0];
+  });
+}
+
 function computeSkinnedMergeTransform(ref: THREE.SkinnedMesh, cand: THREE.SkinnedMesh): THREE.Matrix4 | null {
   if (!ref.skeleton || !cand.skeleton) return null;
   if (ref.skeleton.bones.length !== cand.skeleton.bones.length) return null;
@@ -525,7 +552,7 @@ export function createInstancedAsset(
       if (mat.map && mat.vertexColors) {
         mat.vertexColors = false;
       }
-      mat.roughness = Math.max(mat.roughness ?? 0.85, 0.85);
+      mat.roughness = Math.max(mat.roughness ?? 0.88, 0.88);
       mat.metalness = Math.min(mat.metalness ?? 0.08, 0.22);
       mat.envMapIntensity = envMapIntensity;
       if (tintColor) {

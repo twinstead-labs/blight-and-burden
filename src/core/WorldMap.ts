@@ -1405,8 +1405,7 @@ export class WorldMap {
       }
     }
 
-    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, Dark-Fantasy Z2 Fungi, Z1 Roadside Flora)
-    const mushKinds: readonly PropSpawnDef['kind'][] = ['mush_conk', 'mush_bolete', 'mush_inky'];
+    // 5. General Wilderness Ground Scatter (Rocks, Mossy Bushes, Z1 Roadside Flora; Z2 uses dark biome fungus only)
     for (let z = 30; z < WORLD_DEPTH - 20; z += 17.0) {
       for (let x = 18; x < WORLD_WIDTH - 18; x += 17.0) {
         const px = x + (rng() - 0.5) * 7.5;
@@ -1437,9 +1436,7 @@ export class WorldMap {
           zId === 3
             ? 'rock3'
             : zId === 2
-              ? rng() < 0.62
-                ? mushKinds[Math.floor(rng() * mushKinds.length)]
-                : 'rock2'
+              ? 'rock2'
               : rng() < 0.62
                 ? 'bush'
                 : 'rock1';

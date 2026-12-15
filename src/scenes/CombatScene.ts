@@ -69,6 +69,9 @@ export interface CombatAssetPool {
     wildflowers: THREE.Object3D;
     mushAmethyst: THREE.Object3D;
     mushBolete: THREE.Object3D;
+    darkFungus?: THREE.Object3D;
+    grassTuft?: THREE.Object3D;
+    fernTuft?: THREE.Object3D;
     palisadeStakes: THREE.Object3D;
     ruin: THREE.Object3D;
   };
@@ -96,6 +99,7 @@ function createFloorMaterial(
     vertexColors: true,
     roughness: 0.94,
     metalness: 0.03,
+    envMapIntensity: 0.25,
   });
   mat.customProgramCacheKey = () => 'combat_floor_anti_zebra_v1';
   mat.onBeforeCompile = (shader) => {
@@ -211,6 +215,7 @@ function buildPooledRig(assets: CombatAssetPool, rigId: string, isBoss = false):
         m.material = m.material.map((mat) => {
           if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const c = mat.clone() as THREE.MeshStandardMaterial;
+            c.envMapIntensity = 1.65;
             emissiveMats.push(c);
             return c;
           }
@@ -218,6 +223,7 @@ function buildPooledRig(assets: CombatAssetPool, rigId: string, isBoss = false):
         });
       } else if (m.material && (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const c = m.material.clone() as THREE.MeshStandardMaterial;
+        c.envMapIntensity = 1.65;
         emissiveMats.push(c);
         m.material = c;
       }
@@ -522,8 +528,8 @@ export class CombatScene {
   private targetCamFocusZ = (COMBAT_ROWS * COMBAT_TILE_SIZE_M) * 0.5 + 0.6;
   private cameraYaw = 0;
   private targetCameraYaw = 0;
-  private cameraDist = 42.0;
-  private targetCameraDist = 42.0;
+  private cameraDist = 41.5;
+  private targetCameraDist = 41.5;
   private isRightDragging = false;
   private rmbPrevX = 0;
   private keysDown = new Set<string>();
@@ -674,19 +680,21 @@ export class CombatScene {
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(isNight ? 0x98bdef : isDusk ? 0xf5ab69 : 0xffedd0, isNight ? 1.10 : 2.04);
-    sun.position.set(this.arenaCenterX + 18, 28, this.arenaCenterZ + 16);
+    sun.position.set(this.arenaCenterX + 26, 22, this.arenaCenterZ + 14);
     sun.target.position.set(this.arenaCenterX, 0, this.arenaCenterZ);
     sun.castShadow = gfx === 'high';
     if (sun.castShadow) {
-      sun.shadow.mapSize.set(512, 512);
+      sun.shadow.mapSize.set(1024, 1024);
       sun.shadow.camera.left = -22;
       sun.shadow.camera.right = 22;
       sun.shadow.camera.top = 22;
       sun.shadow.camera.bottom = -22;
-      sun.shadow.bias = -0.001;
+      sun.shadow.bias = -0.0006;
+      sun.shadow.normalBias = 0.04;
     }
     this.scene.add(sun);
     this.scene.add(sun.target);
+    this.scene.environmentIntensity = isNight ? 0.22 : 0.35;
 
     const rimColor = isAsh ? 0xffa252 : 0x9bc4f2;
     const rim = new THREE.DirectionalLight(rimColor, isAsh ? 1.18 : isNight ? 0.6 : 0.78);
@@ -737,6 +745,9 @@ export class CombatScene {
             cloned.side = THREE.DoubleSide;
             cloned.transparent = false;
             if (cloned.alphaTest <= 0) cloned.alphaTest = 0.42;
+            cloned.envMapIntensity = 0.24;
+          } else {
+            cloned.envMapIntensity = 0.25;
           }
           if (tintHex !== undefined && !mName.includes('bark')) {
             if (this.engine.arenaType === 'ash_crater' || this.engine.zone === 3) {
@@ -1013,12 +1024,34 @@ export class CombatScene {
             : arenaType === 'canyon_pass'
               ? 0x4b4846
               : undefined,
-        arenaType === 'ash_crater' ? 0.78 : arenaType === 'mire_hollow' ? 0.58 : 0.3
+        arenaType === 'ash_crater' ? 0.78 : arenaType === 'mire_hollow' ? 0.76 : 0.3
       );
       this.addInstancedBackdrop(bd.bush, bushMats);
-      this.addInstancedBackdrop(bd.mushAmethyst, mushMats);
+      this.addInstancedBackdrop(bd.darkFungus ?? bd.mushBolete, mushMats, 0x524538, 0.45);
       this.addInstancedBackdrop(bd.palisadeStakes, stakeMats);
       this.addInstancedBackdrop(bd.ruin, ruinMats, 0x5c5752, 0.25);
+
+      if (arenaType === 'forest_clearing' || arenaType === 'road_ambush' || arenaType === 'mire_hollow') {
+        const grassMats: THREE.Matrix4[] = [];
+        const fernMats: THREE.Matrix4[] = [];
+        const tuftTint = arenaType === 'mire_hollow' ? 0x7a7d5e : 0x8ea06e;
+        for (let gi = 0; gi < 92; gi++) {
+          const ang = (gi / 92) * Math.PI * 2 + (gi % 5) * 0.08;
+          const rad = 18.2 + (gi % 6) * 2.4;
+          const gx = this.arenaCenterX + Math.cos(ang) * (rad * 1.15);
+          const gz = this.arenaCenterZ + Math.sin(ang) * rad;
+          if (gx > -1.4 && gx < wM + 1.4 && gz > -1.4 && gz < dM + 1.4) continue;
+          if (bio.nearRiver && gx - this.arenaCenterX > wM * 0.5 + 3.2) continue;
+          const gy = samplePerimeterY(gx, gz) - 0.03;
+          if (gi % 3 === 0) {
+            pushMat(fernMats, gx, gy, gz, 0.78 + (gi % 3) * 0.14, ang * 2.1);
+          } else {
+            pushMat(grassMats, gx, gy, gz, 0.72 + (gi % 4) * 0.12, ang * 1.7);
+          }
+        }
+        if (bd.grassTuft && grassMats.length > 0) this.addInstancedBackdrop(bd.grassTuft, grassMats, tuftTint, 0.35);
+        if (bd.fernTuft && fernMats.length > 0) this.addInstancedBackdrop(bd.fernTuft, fernMats, tuftTint, 0.35);
+      }
     }
 
     // Low Tactical Cover Obstacles inside 15x11 grid (height <= 1.2m; relative debris_splintered_stump.glb cover)
@@ -1088,11 +1121,13 @@ export class CombatScene {
           const srcMat = Array.isArray(m.material) ? m.material[0] : m.material;
           const mat = srcMat.clone();
           if (mat instanceof THREE.MeshStandardMaterial) {
-            if (mat.map && mat.vertexColors) mat.vertexColors = false;
+            mat.vertexColors = false;
+            mat.color.setHex(isMireArena ? 0x3d342b : 0x4a3d30);
             mat.roughness = 0.94;
-            mat.metalness = 0.04;
-            mat.envMapIntensity = 0.25;
-            if (isMireArena) mat.color.lerp(new THREE.Color(0x4b5240), 0.36);
+            mat.metalness = 0.0;
+            mat.envMapIntensity = 0.22;
+            mat.emissive.setHex(0x000000);
+            mat.emissiveIntensity = 0;
           }
           this.localMaterials.push(mat);
           const inst = new THREE.InstancedMesh(m.geometry, mat, treeStumpMats.length);
@@ -1531,7 +1566,7 @@ export class CombatScene {
         this.targetCamFocusX = sel ? tileToWorldX(sel.col) : this.arenaCenterX;
         this.targetCamFocusZ = sel ? tileToWorldZ(sel.row) + 0.6 : this.arenaCenterZ + 0.6;
         this.targetCameraYaw = 0;
-        this.targetCameraDist = 42.0;
+        this.targetCameraDist = 41.5;
       }
       if (this.isAnimatingAction || this.engine.outcome !== 'active') return;
       if (k === '1') this.selectSkill(0);
@@ -2571,7 +2606,7 @@ export class CombatScene {
     this.cameraYaw += (this.targetCameraYaw - this.cameraYaw) * lerpA;
     this.cameraDist += (this.targetCameraDist - this.cameraDist) * lerpA;
 
-    const pitchRad = (46 * Math.PI) / 180;
+    const pitchRad = (45 * Math.PI) / 180;
     const offY = Math.sin(pitchRad) * this.cameraDist;
     const horiz = Math.cos(pitchRad) * this.cameraDist;
     const shakeX = this.shakeAmp > 0.01 ? (Math.random() - 0.5) * this.shakeAmp : 0;
