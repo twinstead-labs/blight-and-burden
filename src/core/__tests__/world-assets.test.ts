@@ -33,7 +33,8 @@ describe('Gate 3.0D WorldAssetLoader & 1K Manifest Verification', () => {
     expect(MIXAMO_CLIP_ALIASES.hit_react).toBe('hit_react_small_form_front');
     expect(resolveMixamoClip(clips, 'hit_react')?.name).toBe('hit_react_small_form_front');
     expect(resolveMixamoClip(clips, 'hit_react_heavy')?.name).toBe('hit_react_large_form_front');
-    expect(resolveMixamoClip(clips, 'idle_warrior')?.name).toBe('idle_warior');
+    expect(resolveMixamoClip(clips, 'idle_warrior')?.name).toBe('idle');
+    expect(resolveMixamoClip(clips, 'idle_warior')?.name).toBe('idle');
 
     const rig = new THREE.Group();
     const bone = new THREE.Bone();

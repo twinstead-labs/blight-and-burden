@@ -46,6 +46,7 @@ export function prepareMatteMaterials(
     castShadow?: boolean;
     receiveShadow?: boolean;
     skipMaterialNames?: readonly string[];
+    envMapIntensity?: number;
   } = {}
 ): void {
   const {
@@ -55,6 +56,7 @@ export function prepareMatteMaterials(
     castShadow = true,
     receiveShadow = true,
     skipMaterialNames = [],
+    envMapIntensity = 0.33,
   } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
@@ -72,6 +74,7 @@ export function prepareMatteMaterials(
           m.vertexColors = false;
         }
         m.roughness = Math.max(m.roughness ?? 0.85, 0.85);
+        m.envMapIntensity = envMapIntensity;
         if (!keepMetallic) {
           m.metalness = Math.min(m.metalness ?? 0.08, 0.22);
         }
@@ -350,6 +353,7 @@ export interface InstancedAssetOptions {
   tintStrength?: number;
   frustumCulled?: boolean;
   instanceColors?: readonly number[];
+  envMapIntensity?: number;
 }
 
 export function extractVertexColoredGeometry(
@@ -419,6 +423,7 @@ export function createInstancedAsset(
     tintStrength = 0.35,
     frustumCulled = false,
     instanceColors,
+    envMapIntensity = 0.32,
   } = options;
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
 
@@ -441,6 +446,7 @@ export function createInstancedAsset(
           vertexColors: true,
           roughness: 0.9,
           metalness: 0.08,
+          envMapIntensity,
         }),
         fogUniforms
       );
@@ -470,6 +476,7 @@ export function createInstancedAsset(
       }
       mat.roughness = Math.max(mat.roughness ?? 0.85, 0.85);
       mat.metalness = Math.min(mat.metalness ?? 0.08, 0.22);
+      mat.envMapIntensity = envMapIntensity;
       if (tintColor) {
         mat.color.lerp(tintColor, tintStrength);
       }
@@ -511,6 +518,7 @@ export function mergeStaticByMaterial(
     castShadow?: boolean;
     receiveShadow?: boolean;
     frustumCulled?: boolean;
+    envMapIntensity?: number;
   } = {}
 ): THREE.Group {
   const {
@@ -519,6 +527,7 @@ export function mergeStaticByMaterial(
     castShadow = false,
     receiveShadow = true,
     frustumCulled = true,
+    envMapIntensity = 0.32,
   } = options;
   const group = new THREE.Group();
   const tintColor = tintHex !== undefined ? new THREE.Color(tintHex) : null;
@@ -605,12 +614,14 @@ export function mergeStaticByMaterial(
             vertexColors: true,
             roughness: 0.88,
             metalness: 0.1,
+            envMapIntensity,
           })
         : srcMat.clone();
       if (!isOpaqueUntextured && mat instanceof THREE.MeshStandardMaterial) {
         if (mat.map && mat.vertexColors) mat.vertexColors = false;
         mat.roughness = Math.max(mat.roughness ?? 0.85, 0.86);
         mat.metalness = Math.min(mat.metalness ?? 0.08, 0.2);
+        mat.envMapIntensity = envMapIntensity;
         if (tintColor) mat.color.lerp(tintColor, tintStrength);
       }
       applyFogOfWar(mat, fogUniforms);

@@ -1,6 +1,7 @@
 import type { SpecialistId } from '../data/specialists.ts';
 import { computeTerrainRates, COST_UNIT_M, type TransportTier } from '../data/terrain.ts';
 import {
+  BROKEN_BRIDGE_POS,
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
   NAV_CELL_SIZE,
@@ -387,12 +388,58 @@ export function findWorldPath(
     return findSegmentPath(map, start, effectiveGoal, transport, partyClasses, gatekeepers, redirectedByGatekeeper);
   }
 
-  // Stitch region transitions across fixed bridge/chokepoint portals so every leg finishes well within MAX_ASTAR_ITERATIONS
+  // Local crossing optimization across River 1 (prevents 781m detour when crossing Broken Bridge or West Bridge locally)
+  const localCrossDist = Math.hypot(effectiveGoal.x - start.x, effectiveGoal.z - start.z);
+  const nearBrokenOrWest =
+    Math.hypot(start.x - BROKEN_BRIDGE_POS.x, start.z - BROKEN_BRIDGE_POS.z) <= 55 ||
+    Math.hypot(effectiveGoal.x - BROKEN_BRIDGE_POS.x, effectiveGoal.z - BROKEN_BRIDGE_POS.z) <= 55 ||
+    Math.hypot(start.x - WEST_BRIDGE_POS.x, start.z - WEST_BRIDGE_POS.z) <= 55 ||
+    Math.hypot(effectiveGoal.x - WEST_BRIDGE_POS.x, effectiveGoal.z - WEST_BRIDGE_POS.z) <= 55;
+  if (localCrossDist <= 90 && nearBrokenOrWest && Math.min(rStart, rGoal) === 0 && Math.max(rStart, rGoal) === 1) {
+    const directRes = findSegmentPath(
+      map,
+      start,
+      effectiveGoal,
+      transport,
+      partyClasses,
+      gatekeepers,
+      redirectedByGatekeeper
+    );
+    if (directRes.reachable) return directRes;
+  }
+
+  // Stitch region transitions across nearest bridge / chokepoint portals so every leg finishes well within MAX_ASTAR_ITERATIONS
   const targets: WorldPoint[] = [];
   if (rStart < rGoal) {
-    for (let r = rStart; r < rGoal; r++) targets.push(REGION_PORTALS[r]);
+    for (let r = rStart; r < rGoal; r++) {
+      if (r === 0) {
+        const nextAnchor = r + 1 < rGoal ? REGION_PORTALS[r + 1] : effectiveGoal;
+        const westCost =
+          Math.hypot(start.x - WEST_BRIDGE_POS.x, start.z - WEST_BRIDGE_POS.z) +
+          Math.hypot(WEST_BRIDGE_POS.x - nextAnchor.x, WEST_BRIDGE_POS.z - nextAnchor.z);
+        const brokenCost =
+          Math.hypot(start.x - BROKEN_BRIDGE_POS.x, start.z - BROKEN_BRIDGE_POS.z) +
+          Math.hypot(BROKEN_BRIDGE_POS.x - nextAnchor.x, BROKEN_BRIDGE_POS.z - nextAnchor.z);
+        targets.push(brokenCost < westCost ? BROKEN_BRIDGE_POS : WEST_BRIDGE_POS);
+      } else {
+        targets.push(REGION_PORTALS[r]);
+      }
+    }
   } else {
-    for (let r = rStart - 1; r >= rGoal; r--) targets.push(REGION_PORTALS[r]);
+    for (let r = rStart - 1; r >= rGoal; r--) {
+      if (r === 0) {
+        const prevRef = targets.length > 0 ? targets[targets.length - 1] : start;
+        const westCost =
+          Math.hypot(prevRef.x - WEST_BRIDGE_POS.x, prevRef.z - WEST_BRIDGE_POS.z) +
+          Math.hypot(WEST_BRIDGE_POS.x - effectiveGoal.x, WEST_BRIDGE_POS.z - effectiveGoal.z);
+        const brokenCost =
+          Math.hypot(prevRef.x - BROKEN_BRIDGE_POS.x, prevRef.z - BROKEN_BRIDGE_POS.z) +
+          Math.hypot(BROKEN_BRIDGE_POS.x - effectiveGoal.x, BROKEN_BRIDGE_POS.z - effectiveGoal.z);
+        targets.push(brokenCost < westCost ? BROKEN_BRIDGE_POS : WEST_BRIDGE_POS);
+      } else {
+        targets.push(REGION_PORTALS[r]);
+      }
+    }
   }
   targets.push(effectiveGoal);
 

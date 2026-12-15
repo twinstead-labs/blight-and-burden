@@ -764,31 +764,6 @@
       }
     },
     {
-      "id": "lichen-reindeer",
-      "file": "lichen-reindeer.glb",
-      "path": "biome/lichen-reindeer.glb",
-      "rawTris": 16896,
-      "tris": 16896,
-      "bytes": 946608,
-      "bbox": {
-        "min": [
-          -0.1,
-          0,
-          -0.09
-        ],
-        "max": [
-          0.1,
-          0.105,
-          0.09
-        ],
-        "size": [
-          0.199,
-          0.105,
-          0.18
-        ]
-      }
-    },
-    {
       "id": "debris_mossy_fallen",
       "file": "debris_mossy_fallen.glb",
       "path": "biome/debris_mossy_fallen.glb",

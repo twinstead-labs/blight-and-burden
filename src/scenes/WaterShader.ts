@@ -33,7 +33,14 @@ export interface CombatWaterObject {
 const FOW_SLATE_MIST_GLSL = `
   vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
   float dayT = clamp(uDayFactor, 0.0, 1.0);
-  float fowExplored = texture2D(uFogTex, clamp(vWorldPos.xz / worldSize, 0.0, 1.0)).r;
+  vec2 fowUv = clamp(vWorldPos.xz / worldSize, 0.0, 1.0);
+  vec2 fowStep = vec2(2.5 / 400.0, 2.5 / 560.0);
+  float fowExplored =
+    texture2D(uFogTex, fowUv).r * 0.36 +
+    texture2D(uFogTex, clamp(fowUv + vec2(0.0, fowStep.y), 0.0, 1.0)).r * 0.16 +
+    texture2D(uFogTex, clamp(fowUv - vec2(0.0, fowStep.y), 0.0, 1.0)).r * 0.16 +
+    texture2D(uFogTex, clamp(fowUv + vec2(fowStep.x, 0.0), 0.0, 1.0)).r * 0.16 +
+    texture2D(uFogTex, clamp(fowUv - vec2(fowStep.x, 0.0), 0.0, 1.0)).r * 0.16;
   float mistN = (sin(vWorldPos.x * 0.13 + sin(vWorldPos.z * 0.09) * 1.4) * cos(vWorldPos.z * 0.11 - cos(vWorldPos.x * 0.08) * 1.2)) * 0.085;
   float fDist = distance(vWorldPos.xz, uPartyPos) + mistN * 10.0;
   float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.48, fDist);
@@ -43,11 +50,11 @@ const FOW_SLATE_MIST_GLSL = `
 
   float fowLum = dot(waterCol, vec3(0.299, 0.587, 0.114));
   vec3 fowDesat = mix(waterCol, vec3(fowLum), 0.28);
-  vec3 fowMemory = mix(fowDesat, slateMistColor, 0.34);
+  vec3 fowMemory = mix(fowDesat, slateMistColor, 0.38);
   vec3 fowRevealed = mix(fowMemory, waterCol, fowActive);
 
-  float exploredMask = smoothstep(0.02, 0.94, fowExplored);
-  float shroud = mix(0.88, clamp((1.0 - fowActive) * 0.34, 0.0, 0.42), exploredMask);
+  float exploredMask = smoothstep(0.02, 0.94, clamp(fowExplored + mistN, 0.0, 1.0));
+  float shroud = mix(0.96, clamp((1.0 - fowActive) * 0.36, 0.0, 0.44), exploredMask);
   vec3 finalCol = mix(fowRevealed, slateMistColor, shroud);
 
   float outDist = length(max(vec2(0.0), max(vec2(0.0) - vWorldPos.xz, vWorldPos.xz - worldSize)));
@@ -152,6 +159,7 @@ export function createBeerLambertWater(
       uVisionRadius: fogUniforms.uVisionRadius,
       uFogColor: fogUniforms.uFogColor,
       uDayFactor: fogUniforms.uDayFactor,
+      uTimeBrightness: { value: 1.0 },
       uFogDensity: { value: fogDensity },
       uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
       uSkyColor: { value: new THREE.Color(0xb4cde8) },
@@ -184,6 +192,7 @@ export function createBeerLambertWater(
       uniform float uVisionRadius;
       uniform vec3 uFogColor;
       uniform float uDayFactor;
+      uniform float uTimeBrightness;
       uniform float uFogDensity;
       uniform vec3 uSunDir;
       uniform vec3 uSkyColor;
@@ -196,46 +205,47 @@ export function createBeerLambertWater(
 
       void main() {
         if (vDepth <= 0.004) discard;
+        float tb = clamp(uTimeBrightness, 0.16, 1.0);
 
-        // Beer-Lambert dark-fantasy depth gradient: murky olive-brown shallows -> deep dark slate-teal mid-channel
-        float absorb = exp(-vDepth * 2.65);
+        // Beer-Lambert dark-fantasy depth gradient: murky olive-brown shallows -> deep dark mid-channel
+        float absorb = exp(-vDepth * 3.15);
         float mireMask = 1.0 - smoothstep(560.0, 690.0, vWorldPos.z);
-        vec3 shallowCol = mix(vec3(0.085, 0.115, 0.075), vec3(0.075, 0.105, 0.060), mireMask);
-        vec3 deepCol = mix(vec3(0.015, 0.052, 0.074), vec3(0.032, 0.060, 0.044), mireMask);
+        vec3 shallowCol = mix(vec3(0.078, 0.102, 0.068), vec3(0.068, 0.092, 0.054), mireMask) * tb;
+        vec3 deepCol = mix(vec3(0.012, 0.040, 0.056), vec3(0.024, 0.048, 0.036), mireMask) * tb;
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        // 2-layer scrolling ripple & normal perturbation flowing LONGITUDINALLY along river channel (rotated 90 deg, no sideways accordion bands!)
+        // Soft organic dual-layer non-collinear ripples (no synthetic diagonal bands)
         vec2 fDir = normalize(length(vFlowDir) > 0.1 ? vFlowDir : mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
         vec2 cDir = vec2(-fDir.y, fDir.x);
         float along = dot(vWorldPos.xz, fDir);
         float across = dot(vWorldPos.xz, cDir);
 
-        vec2 uv1 = vec2(along * 0.16 - uTime * 0.72, across * 1.48) + vec2(sin(across * 0.85 + uTime * 0.45), cos(along * 0.22)) * 0.35;
-        vec2 uv2 = vec2(along * 0.24 - uTime * 1.02, across * 2.05 - uTime * 0.22) + vec2(cos(uv1.y * 1.2), sin(uv1.x * 1.1)) * 0.28;
+        vec2 uv1 = vec2(along * 0.24 - uTime * 0.38, across * 0.56) + vec2(sin(across * 0.42 + uTime * 0.28), cos(along * 0.19 - uTime * 0.21)) * 0.65;
+        vec2 uv2 = vec2(along * 0.31 - uTime * 0.52 + 2.3, across * 0.78 - uTime * 0.16) + vec2(cos(uv1.y * 0.9), sin(uv1.x * 0.85)) * 0.55;
 
-        float r1 = sin(uv1.x * 2.1 + cos(uv1.y * 1.9) * 1.15) * cos(uv1.y * 2.3 - uTime * 0.75);
-        float r2 = sin(uv2.x * 2.6 - sin(uv2.y * 2.4) * 1.05) * cos(uv2.y * 2.9 + uTime * 0.92);
-        float ripple = r1 * 0.56 + r2 * 0.44;
+        float r1 = sin(uv1.x * 1.45 + cos(uv1.y * 1.65) * 1.25) * cos(uv1.y * 1.55 - uTime * 0.45);
+        float r2 = sin(uv2.x * 1.85 - sin(uv2.y * 1.75) * 1.15) * cos(uv2.y * 1.95 + uTime * 0.52);
+        float ripple = r1 * 0.55 + r2 * 0.45;
 
-        vec3 n = normalize(vec3((r1 - r2) * 0.22, 1.0, ripple * 0.22));
+        vec3 n = normalize(vec3((r1 - r2) * 0.16, 1.0, ripple * 0.16));
         vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.1);
-        vec3 skyRefl = mix(uSkyColor * 0.20, uSkyColor * 0.42, clamp(uDayFactor, 0.0, 1.0));
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.3);
+        vec3 skyRefl = mix(uSkyColor * 0.14, uSkyColor * 0.36, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
-        // Soft directional sun/moon glint & crisp ripple highlights
+        // Soft directional sun/moon glint & delicate ripple highlights
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 28.0) * mix(0.32, 0.56, clamp(uDayFactor, 0.0, 1.0));
+        float spec = pow(max(dot(n, halfVec), 0.0), 32.0) * mix(0.24, 0.48, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.62, 0.0, 0.54));
-        waterCol += vec3(0.46, 0.49, 0.45) * spec;
-        waterCol += vec3(0.036, 0.062, 0.072) * smoothstep(0.22, 0.88, ripple);
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.54, 0.0, 0.46));
+        waterCol += vec3(0.42, 0.45, 0.41) * spec;
+        waterCol += vec3(0.026, 0.046, 0.054) * smoothstep(0.32, 0.92, ripple) * tb;
 
-        // Animated shoreline & bridge cutwater pier foam
-        float shoreWave = 0.72 + 0.28 * sin(along * 1.25 - uTime * 2.3 + across * 0.75);
-        float bankFoam = (1.0 - smoothstep(0.0, 0.52, vDepth)) * 0.44 * shoreWave;
-        float pierFoam = smoothstep(0.10, 0.74, vBridgeShade) * (0.42 + 0.22 * sin(along * 1.75 - uTime * 2.9));
-        waterCol = mix(waterCol, vec3(0.62, 0.68, 0.66), clamp(bankFoam + pierFoam, 0.0, 0.68));
+        // Delicate shoreline & bridge cutwater pier foam
+        float shoreWave = 0.72 + 0.28 * sin(along * 1.1 - uTime * 1.7 + across * 0.65);
+        float bankFoam = (1.0 - smoothstep(0.0, 0.42, vDepth)) * 0.30 * shoreWave;
+        float pierFoam = smoothstep(0.12, 0.76, vBridgeShade) * (0.32 + 0.18 * sin(along * 1.4 - uTime * 2.1));
+        waterCol = mix(waterCol, vec3(0.56, 0.62, 0.59) * tb, clamp(bankFoam + pierFoam, 0.0, 0.58));
         waterCol *= mix(1.0, 0.46, clamp(vBridgeShade, 0.0, 1.0));
 
         float fogDist = length(vViewPos);
@@ -308,6 +318,7 @@ export function createSwampWaterPool(
       uVisionRadius: fogUniforms.uVisionRadius,
       uFogColor: fogUniforms.uFogColor,
       uDayFactor: fogUniforms.uDayFactor,
+      uTimeBrightness: { value: 1.0 },
       uFogDensity: { value: fogDensity },
       uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
       uSkyColor: { value: new THREE.Color(0x9cb3aa) },
@@ -337,6 +348,7 @@ export function createSwampWaterPool(
       uniform float uVisionRadius;
       uniform vec3 uFogColor;
       uniform float uDayFactor;
+      uniform float uTimeBrightness;
       uniform float uFogDensity;
       uniform vec3 uSunDir;
       uniform vec3 uSkyColor;
@@ -348,32 +360,33 @@ export function createSwampWaterPool(
 
       void main() {
         if (vDepth <= 0.008 || vEdgeFade <= 0.01) discard;
+        float tb = clamp(uTimeBrightness, 0.16, 1.0);
 
-        // Murky dark olive-peat mire water (zero pale sky-blue washout)
-        float absorb = exp(-vDepth * 5.8);
-        vec3 shallowPeat = vec3(0.095, 0.115, 0.055);
-        vec3 deepPeat = vec3(0.032, 0.048, 0.026);
+        // Murky dark olive-peat mire water (zero pale sky-blue washout, darkens faithfully at Night/Dusk)
+        float absorb = exp(-vDepth * 3.8);
+        vec3 shallowPeat = vec3(0.088, 0.105, 0.048) * tb;
+        vec3 deepPeat = vec3(0.024, 0.038, 0.020) * tb;
         vec3 baseCol = mix(deepPeat, shallowPeat, absorb);
 
-        // Slow oily ripples
-        float r1 = sin(vWorldPos.x * 1.15 + uTime * 0.52 + cos(vWorldPos.z * 0.95) * 1.4);
-        float r2 = cos(vWorldPos.z * 1.35 - uTime * 0.41 + sin(vWorldPos.x * 1.05) * 1.2);
+        // Soft organic ripples
+        float r1 = sin(vWorldPos.x * 0.92 + uTime * 0.42 + cos(vWorldPos.z * 0.78) * 1.35);
+        float r2 = cos(vWorldPos.z * 1.08 - uTime * 0.34 + sin(vWorldPos.x * 0.88) * 1.15);
         float ripple = r1 * 0.55 + r2 * 0.45;
         vec3 n = normalize(vec3((r1 - r2) * 0.055, 1.0, ripple * 0.055));
 
         vec3 viewDir = normalize(vViewPos);
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.8);
-        vec3 skyRefl = mix(uSkyColor * 0.12, uSkyColor * 0.22, clamp(uDayFactor, 0.0, 1.0));
+        vec3 skyRefl = mix(uSkyColor * 0.10, uSkyColor * 0.22, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.15;
+        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.15 * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.24, 0.0, 0.22));
-        waterCol += vec3(0.22, 0.26, 0.16) * spec;
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.22, 0.0, 0.20));
+        waterCol += vec3(0.20, 0.24, 0.14) * spec;
 
-        float scumLine = (1.0 - smoothstep(0.01, 0.16, vDepth)) * (0.26 + 0.08 * ripple);
-        waterCol = mix(waterCol, vec3(0.16, 0.20, 0.10), clamp(scumLine, 0.0, 0.34));
+        float scumLine = (1.0 - smoothstep(0.01, 0.18, vDepth)) * (0.24 + 0.08 * ripple);
+        waterCol = mix(waterCol, vec3(0.14, 0.18, 0.09) * tb, clamp(scumLine, 0.0, 0.32));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);

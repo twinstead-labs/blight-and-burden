@@ -11,7 +11,7 @@ import {
   type StatusInstance,
 } from '../core/CombatEngine.ts';
 import { EventBus } from '../core/EventBus.ts';
-import { bindMixamoClips, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
+import { bindMixamoClips, getCrewIdleClipOrder, resolveMixamoClip, type BoundMixamoRig } from '../core/WorldAssetLoader.ts';
 import { SPECIALIST_COMBAT_KITS } from '../data/combatData.ts';
 import { applyIdempotentWeathering } from './InstancedHelper.ts';
 import { createCombatRiverWater, type CombatWaterObject } from './WaterShader.ts';
@@ -172,14 +172,8 @@ function buildPooledRig(assets: CombatAssetPool, rigId: string, isBoss = false):
     for (const [k, a] of bound.actions) actions.set(k, a);
     const hitClip = resolveMixamoClip(assets.mixamoClips, 'hit_react');
     hasHitClip = Boolean(hitClip && (bound.matchedTrackRatio[hitClip.name] ?? 0) >= 0.3);
-    const idleOrder =
-      rigId === 'torin_paladin' || rigId === 'pip_heraklios'
-        ? ['idle_warior', 'idle']
-        : rigId === 'bramwell_brute'
-          ? ['idle_ready', 'idle']
-          : rigId === 'rowan_erika' || rigId === 'oona_arissa' || rigId === 'tamsin_dreyar'
-            ? ['idle']
-            : ['idle_1', 'idle'];
+    const isEnemyRig = rigId.startsWith('mob_') || rigId.startsWith('boss_');
+    const idleOrder = isEnemyRig ? ['idle', 'idle_ready'] : getCrewIdleClipOrder(rigId);
     let idleClip = null;
     for (const nm of idleOrder) {
       idleClip = resolveMixamoClip(assets.mixamoClips, nm);

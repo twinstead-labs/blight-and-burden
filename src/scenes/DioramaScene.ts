@@ -4,7 +4,14 @@ import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
-import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
+import {
+  ASHENFORD_FACILITIES,
+  ASHENFORD_HOUSES,
+  ASHENFORD_PLATEAU_Y,
+  getAshenfordHoverLabel,
+  isInsideAshenfordFootprint,
+  WELL_POS,
+} from '../core/ashenfordLayout.ts';
 import { BarkSystem, shouldTriggerLowSupplyBark } from '../core/BarkSystem.ts';
 import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType, type CombatBiomeContext } from '../core/CombatEngine.ts';
@@ -19,7 +26,7 @@ import {
 } from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
 import { RECRUIT_DEFS, RECRUIT_IDS, type RecruitDefinition, type RecruitId } from '../core/RecruitmentSystem.ts';
-import { bindMixamoClips, createWorldGltfLoader, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
+import { bindMixamoClips, createWorldGltfLoader, getCrewIdleClipOrder, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
 import {
   ASHENFORD_BOUNDS,
   BOSS_CRATER_POS,
@@ -29,7 +36,6 @@ import {
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
   GATE_POS,
-  getMainRoadPolylines,
   SKIRT_SIZE,
   START_POS,
   SWAMP_BASIN_CENTER,
@@ -55,7 +61,7 @@ import { type BarkTrigger } from '../data/barks53Data.ts';
 import { SPECIALISTS, type SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, disposeCombatCache, prewarmCombatCache, type CombatAssetPool } from './CombatScene.ts';
-import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
+import { applyFogOfWar, FogOfWarController, FOW_HEIGHT, FOW_WIDTH } from './FogOfWar.ts';
 import { applyIdempotentWeathering, createInstancedAsset, mergeStaticByMaterial, optimizeSkinnedTemplate, prepareMatteMaterials } from './InstancedHelper.ts';
 import { buildAshenfordFortress, type FacilityAnchor, type VillageFacilityId, type VillageSlotHandle } from './VillageBuilder.ts';
 import {
@@ -149,7 +155,7 @@ type TrackBucketKind = 'boots' | 'mule' | 'cart';
 
 const TERRAIN_CHUNK_SIZE = 100;
 const MACRO_CHUNK_SIZE = 100;
-const BASE_FOG_DENSITY = 0.0028;
+const BASE_FOG_DENSITY = 0.00175;
 
 const DEFAULT_ZOOM_DIST = 44;
 const MIN_ZOOM_DIST = 25;
@@ -233,6 +239,25 @@ function createTrackTexture(kind: TrackBucketKind): THREE.CanvasTexture {
   return tex;
 }
 
+function createSoftContactAoTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+  grad.addColorStop(0, 'rgba(20, 17, 14, 0.54)');
+  grad.addColorStop(0.55, 'rgba(20, 17, 14, 0.26)');
+  grad.addColorStop(1, 'rgba(20, 17, 14, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 function createCraterBasaltDecalTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -240,11 +265,11 @@ function createCraterBasaltDecalTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 256, 256);
 
-  // Gritty mottled dark charcoal fractured basalt pad fading smoothly into ash earth
-  const grad = ctx.createRadialGradient(128, 128, 10, 128, 128, 122);
-  grad.addColorStop(0, 'rgba(13, 10, 12, 0.94)');
-  grad.addColorStop(0.45, 'rgba(19, 15, 17, 0.78)');
-  grad.addColorStop(0.78, 'rgba(24, 18, 20, 0.34)');
+  // Gritty mottled dark charcoal fractured basalt pad feathering smoothly into ash earth
+  const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 120);
+  grad.addColorStop(0, 'rgba(13, 10, 12, 0.84)');
+  grad.addColorStop(0.45, 'rgba(19, 15, 17, 0.62)');
+  grad.addColorStop(0.75, 'rgba(24, 18, 20, 0.24)');
   grad.addColorStop(1, 'rgba(24, 18, 20, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
@@ -502,6 +527,7 @@ export class DioramaScene {
   private lastBadgesKey = '';
   private lastRouteSignature = '';
   private pmremRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private softContactAoTex!: THREE.CanvasTexture;
   private bramwellTorchGroup: THREE.Group | null = null;
   private villageStoneTextures?: {
     stoneAlbedo: THREE.Texture;
@@ -605,14 +631,25 @@ export class DioramaScene {
     this.routeTargetRing.visible = false;
     this.scene.add(this.routeTargetRing);
 
-    const shadowGeo = new THREE.CircleGeometry(0.68, 12);
+    const shadowGeo = new THREE.PlaneGeometry(1.65, 1.65);
     shadowGeo.rotateX(-Math.PI / 2);
-    const shadowMat = new THREE.MeshBasicMaterial({
-      color: 0x070a0d,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-    });
+    const softAoTex = createSoftContactAoTexture();
+    this.softContactAoTex = softAoTex;
+    this.ownedTextures.push(softAoTex);
+    const shadowMat = applyFogOfWar(
+      new THREE.MeshBasicMaterial({
+        map: softAoTex,
+        transparent: true,
+        opacity: 0.78,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        fog: true,
+      }),
+      this.fogCtrl.uniforms
+    );
     this.contactShadowsInst = new THREE.InstancedMesh(shadowGeo, shadowMat, 96);
     this.contactShadowsInst.count = 0;
     this.contactShadowsInst.renderOrder = 1;
@@ -641,7 +678,7 @@ export class DioramaScene {
     this.swampWaterObj = createSwampWaterPool(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
     this.scene.add(this.swampWaterObj.mesh);
     this.buildDecalRingBuffer();
-    this.buildRoadCartRuts();
+    this.buildStaticGroundContactAo(this.softContactAoTex);
     this.buildAtmosphereParticles();
     this.buildInstancedMistWisps();
 
@@ -673,8 +710,8 @@ export class DioramaScene {
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
     this.sunLight.shadow.camera.bottom = -halfFrustum;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.05;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -770,13 +807,14 @@ export class DioramaScene {
       cobbleNor: uNorCobble,
     };
 
-    const baseMat = new THREE.MeshStandardMaterial({
+    const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.9,
+      roughness: 0.91,
       metalness: 0.03,
+      envMapIntensity: 0.32,
     });
-    baseMat.customProgramCacheKey = () => 'blight_terrain_v4';
-    baseMat.onBeforeCompile = (shader) => {
+    terrainMat.customProgramCacheKey = () => 'blight_terrain_unified_fow_v8';
+    terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uAlbGrass = { value: uAlbGrass };
       shader.uniforms.uAlbSoil = { value: uAlbSoil };
       shader.uniforms.uAlbMud = { value: uAlbMud };
@@ -787,18 +825,25 @@ export class DioramaScene {
       shader.uniforms.uNorCliff = { value: uNorCliff };
       shader.uniforms.uNorSoil = { value: uNorSoil };
       shader.uniforms.uUseNormalMap = { value: this.state.gfxQuality === 'high' ? 1.0 : 0.0 };
+      shader.uniforms.uFogTex = this.fogCtrl.uniforms.uFogTex;
+      shader.uniforms.uPartyPos = this.fogCtrl.uniforms.uPartyPos;
+      shader.uniforms.uVisionRadius = this.fogCtrl.uniforms.uVisionRadius;
+      shader.uniforms.uFogColor = this.fogCtrl.uniforms.uFogColor;
+      shader.uniforms.uDayFactor = this.fogCtrl.uniforms.uDayFactor;
       this.terrainUniformShaders.push(shader.uniforms as Record<string, { value: unknown }>);
 
       shader.vertexShader =
         `attribute vec4 aTerrainWeights;\nattribute float aCobbleWeight;\n` +
-        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\n` +
+        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vTerrainWeights = aTerrainWeights;
         vCobbleWeight = aCobbleWeight;
-        vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vec4 tWp = modelMatrix * vec4(transformed, 1.0);
+        vTerrainWorldPos = tWp.xyz;
+        vFogWorldPos = tWp.xyz;
         vTerrainWorldNormal = normalize(mat3(modelMatrix) * normal);`
       );
 
@@ -806,32 +851,42 @@ export class DioramaScene {
         `uniform sampler2D uAlbGrass;\nuniform sampler2D uAlbSoil;\nuniform sampler2D uAlbMud;\nuniform sampler2D uAlbAsh;\n` +
         `uniform sampler2D uAlbCobble;\nuniform sampler2D uAlbCliff;\n` +
         `uniform sampler2D uNorCobble;\nuniform sampler2D uNorCliff;\nuniform sampler2D uNorSoil;\nuniform float uUseNormalMap;\n` +
-        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\n` +
+        `uniform sampler2D uFogTex;\nuniform vec2 uPartyPos;\nuniform float uVisionRadius;\nuniform vec3 uFogColor;\nuniform float uDayFactor;\n` +
+        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
         shader.fragmentShader;
 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        // Lightweight 2D trig UV warp & dual-scale rotated soil/grass sampling (eliminates diagonal road tiling with zero 3D FBM cost)
+        // Unified dual-scale rotated UVs + Wartales olive/ochre 25% grass desaturation + feathered road/mud edges
         vec2 wp = vTerrainWorldPos.xz;
         vec2 uvWarp = vec2(sin(wp.y * 0.062 + cos(wp.x * 0.041) * 1.3), cos(wp.x * 0.058 - sin(wp.y * 0.047) * 1.2)) * 0.16;
         vec2 tUv = wp / 15.0 + uvWarp;
-        vec2 rotSoilUv = mat2(0.80, -0.60, 0.60, 0.80) * (wp / 21.5 + vec2(0.31, 0.73) - uvWarp * 0.6);
+        vec2 rotUv = mat2(0.80, -0.60, 0.60, 0.80) * (wp / 21.5 + vec2(0.31, 0.73) - uvWarp * 0.6);
         float tileMix = 0.5 + 0.5 * sin(wp.x * 0.049 - wp.y * 0.043 + cos(wp.x * 0.021 + wp.y * 0.029) * 1.45);
         vec2 cUv = wp / 4.5;
         vec4 tw = vTerrainWeights / max(0.0001, vTerrainWeights.x + vTerrainWeights.y + vTerrainWeights.z + vTerrainWeights.w);
 
-        vec3 grassAlb = mix(texture2D(uAlbGrass, tUv).rgb, texture2D(uAlbGrass, rotSoilUv).rgb, tileMix * 0.45);
-        vec3 soilAlb = mix(texture2D(uAlbSoil, tUv).rgb, texture2D(uAlbSoil, rotSoilUv).rgb, tileMix * 0.65);
+        vec3 rawGrass = mix(texture2D(uAlbGrass, tUv).rgb, texture2D(uAlbGrass, rotUv).rgb, tileMix * 0.45);
+        float gLum = dot(rawGrass, vec3(0.299, 0.587, 0.114));
+        vec3 grassAlb = mix(rawGrass, mix(vec3(gLum), vec3(0.46, 0.43, 0.27), 0.34), 0.25);
+
+        vec3 soilAlb = mix(texture2D(uAlbSoil, tUv).rgb, texture2D(uAlbSoil, rotUv).rgb, tileMix * 0.65);
+        vec3 mudAlb = texture2D(uAlbMud, tUv).rgb;
+        vec3 ashAlb = texture2D(uAlbAsh, tUv).rgb;
         vec3 baseAlb =
           grassAlb * tw.x +
           soilAlb * tw.y +
-          texture2D(uAlbMud, tUv).rgb * tw.z +
-          texture2D(uAlbAsh, tUv).rgb * tw.w;
+          mudAlb * tw.z +
+          ashAlb * tw.w;
+
+        // Subtle feathered road verge wear & damp riverbank/swamp rim blending
+        float roadEdge = smoothstep(0.18, 0.48, tw.y) * (1.0 - smoothstep(0.55, 0.92, tw.y));
+        baseAlb = mix(baseAlb, soilAlb * 0.92, roadEdge * 0.28);
 
         float cobW = clamp(vCobbleWeight, 0.0, 1.0);
         if (cobW > 0.01) {
-          vec3 cobAlb = texture2D(uAlbCobble, cUv).rgb * 1.15;
+          vec3 cobAlb = texture2D(uAlbCobble, cUv).rgb * 1.10;
           baseAlb = mix(baseAlb, cobAlb, cobW);
         }
 
@@ -845,12 +900,14 @@ export class DioramaScene {
           vec3 triY = texture2D(uAlbCliff, vTerrainWorldPos.xz / 11.0).rgb;
           vec3 triZ = texture2D(uAlbCliff, vTerrainWorldPos.xy / 11.0).rgb;
           vec3 cliffAlb = triX * blendW.x + triY * blendW.y + triZ * blendW.z;
-          baseAlb = mix(baseAlb, cliffAlb * 1.16, cliffFactor * (1.0 - cobW * 0.9));
+          baseAlb = mix(baseAlb, cliffAlb * 1.12, cliffFactor * (1.0 - cobW * 0.9));
         }
 
-        float macroMod = 0.88 + 0.14 * sin(wp.x * 0.037 + wp.y * 0.019) * cos(wp.y * 0.043 - wp.x * 0.023);
-        float fineMod = 0.96 + 0.06 * cos(wp.x * 0.17 - wp.y * 0.14);
-        diffuseColor.rgb *= mix(vec3(1.0), baseAlb * 1.46 * macroMod * fineMod, 0.86);`
+        float macroWave = sin(wp.x * 0.037 + wp.y * 0.019) * cos(wp.y * 0.043 - wp.x * 0.023);
+        float macroMod = 0.89 + 0.12 * macroWave;
+        float fineMod = 0.96 + 0.05 * cos(wp.x * 0.17 - wp.y * 0.14);
+        vec3 ochreShift = mix(vec3(1.0), vec3(0.98, 0.95, 0.87), smoothstep(0.0, 0.85, macroWave) * tw.x * 0.35);
+        diffuseColor.rgb *= mix(vec3(1.0), baseAlb * ochreShift * 1.44 * macroMod * fineMod, 0.86);`
       );
 
       // CRITICAL NaN-Safe Tangent Frame & View-Space Transform
@@ -895,22 +952,53 @@ export class DioramaScene {
         float analRgh = clamp(dot(rtw, vec4(0.89, 0.91, 0.84, 0.94)) + roughN, 0.80, 0.95);
         roughnessFactor = max(roughnessFactor, analRgh);`
       );
+
+      // Strictly execute fow_v8 slate-mist mix() LAST so FoW is never overwritten by terrain tinting
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `#include <fog_fragment>
+        vec2 worldSize = vec2(${WORLD_WIDTH.toFixed(1)}, ${WORLD_DEPTH.toFixed(1)});
+        float dayT = clamp(uDayFactor, 0.0, 1.0);
+        vec2 fowUv = clamp(vFogWorldPos.xz / worldSize, 0.0, 1.0);
+        vec2 texStep = vec2(2.5 / ${FOW_WIDTH.toFixed(1)}, 2.5 / ${FOW_HEIGHT.toFixed(1)});
+        float fowC = texture2D(uFogTex, fowUv).r;
+        float fowN = texture2D(uFogTex, clamp(fowUv + vec2(0.0, texStep.y), 0.0, 1.0)).r;
+        float fowS = texture2D(uFogTex, clamp(fowUv - vec2(0.0, texStep.y), 0.0, 1.0)).r;
+        float fowE = texture2D(uFogTex, clamp(fowUv + vec2(texStep.x, 0.0), 0.0, 1.0)).r;
+        float fowW = texture2D(uFogTex, clamp(fowUv - vec2(texStep.x, 0.0), 0.0, 1.0)).r;
+        float fowExplored = fowC * 0.36 + (fowN + fowS + fowE + fowW) * 0.16;
+        float mistN = (sin(vFogWorldPos.x * 0.13 + sin(vFogWorldPos.z * 0.09) * 1.4) * cos(vFogWorldPos.z * 0.11 - cos(vFogWorldPos.x * 0.08) * 1.2)) * 0.085;
+        float fDist = distance(vFogWorldPos.xz, uPartyPos) + mistN * 10.0;
+        float fowActive = 1.0 - smoothstep(uVisionRadius * 0.62, uVisionRadius * 1.48, fDist);
+
+        vec3 slateMistColor = mix(vec3(0.056, 0.076, 0.104), uFogColor * mix(0.42, 0.62, dayT), 0.50);
+
+        float fowLum = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 fowDesat = mix(gl_FragColor.rgb, vec3(fowLum), 0.28);
+        vec3 fowMemory = mix(fowDesat, slateMistColor, 0.34);
+        vec3 fowRevealed = mix(fowMemory, gl_FragColor.rgb, fowActive);
+
+        float exploredMask = smoothstep(0.02, 0.94, clamp(fowExplored + mistN, 0.0, 1.0));
+        float shroud = mix(0.88, clamp((1.0 - fowActive) * 0.34, 0.0, 0.42), exploredMask);
+        gl_FragColor.rgb = mix(fowRevealed, slateMistColor, shroud);
+        float outDist = length(max(vec2(0.0), max(vec2(0.0) - vFogWorldPos.xz, vFogWorldPos.xz - worldSize)));
+        float edgeFade = smoothstep(0.0, 65.0, outDist);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uFogColor, edgeFade);`
+      );
     };
 
-    const terrainMat = applyFogOfWar(baseMat, this.fogCtrl.uniforms);
-
-    const cZ1 = new THREE.Color(0x9ab377);
+    const cZ1 = new THREE.Color(0x94aa73);
     const cZ2 = new THREE.Color(0x7c8663);
     const cZ3 = new THREE.Color(0x736f79);
-    const cRoad = new THREE.Color(0xb29f82);
-    const cMud = new THREE.Color(0x71614c);
-    const cSpore = new THREE.Color(0x4d4a35);
-    const cBank = new THREE.Color(0x928567);
+    const cRoad = new THREE.Color(0xb09d80);
+    const cMud = new THREE.Color(0x706350);
+    const cSpore = new THREE.Color(0x5d5b49);
+    const cBank = new THREE.Color(0x8e8266);
     const cBed = new THREE.Color(0x4b453a);
-    const cFort = new THREE.Color(0x9cb17c);
-    const cCobble = new THREE.Color(0xbab4a8);
+    const cFort = new THREE.Color(0x98ac78);
+    const cCobble = new THREE.Color(0xb8b2a6);
     const cRidge = new THREE.Color(0x7e7972);
-    const cCraterSoot = new THREE.Color(0x282122);
+    const cCraterSoot = new THREE.Color(0x342c2e);
     const cVista = new THREE.Color(0x6c7c69);
     const scratch = new THREE.Color();
 
@@ -975,8 +1063,8 @@ export class DioramaScene {
           if (townDirt > 0.02) scratch.lerp(cRoad, townDirt * 0.74);
           if (cob > 0.02) scratch.lerp(cCobble, cob * 0.85);
           if (isRidge) scratch.lerp(cRidge, 0.72);
-          if (w.mud > 0.02) scratch.lerp(cMud, w.mud * 0.72);
-          if (w.spore > 0.02) scratch.lerp(cSpore, w.spore * 0.65);
+          if (w.mud > 0.02) scratch.lerp(cMud, w.mud * 0.56);
+          if (w.spore > 0.02) scratch.lerp(cSpore, w.spore * 0.42);
           if (wsDirt > 0.02) scratch.lerp(cRoad, wsDirt * 0.82);
           if (effRoad > 0.02) scratch.lerp(cRoad, effRoad * 0.8);
           if (rInfo.inRiver) {
@@ -987,7 +1075,7 @@ export class DioramaScene {
           }
           if (craterDist < 36.0) {
             const ct = Math.max(0, 1 - craterDist / 36.0);
-            scratch.lerp(cCraterSoot, ct * ct * 0.88);
+            scratch.lerp(cCraterSoot, ct * ct * 0.72);
           }
 
           const outX = Math.max(0, -x, x - WORLD_WIDTH);
@@ -1034,16 +1122,8 @@ export class DioramaScene {
     }
   }
 
-  private buildRoadCartRuts(): void {
-    const texLoader = new THREE.TextureLoader();
-    const rutTex = texLoader.load('./assets/world/sprites/cart_rut_decal.webp');
-    rutTex.colorSpace = THREE.SRGBColorSpace;
-    rutTex.wrapS = THREE.ClampToEdgeWrapping;
-    rutTex.wrapT = THREE.ClampToEdgeWrapping;
-    this.ownedTextures.push(rutTex);
-
+  private buildStaticGroundContactAo(aoTex: THREE.CanvasTexture): void {
     const map = this.state.map;
-    const polylines = getMainRoadPolylines();
     const matrices: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
     const up = new THREE.Vector3(0, 1, 0);
@@ -1051,56 +1131,76 @@ export class DioramaScene {
     const qSlope = new THREE.Quaternion();
     const qYaw = new THREE.Quaternion();
 
-    for (const poly of polylines) {
-      let accum = 0;
-      for (let i = 0; i < poly.length - 1; i++) {
-        const [x0, z0] = poly[i];
-        const [x1, z1] = poly[i + 1];
-        const dx = x1 - x0;
-        const dz = z1 - z0;
-        const segLen = Math.hypot(dx, dz);
-        if (segLen < 0.5) continue;
-        const yaw = Math.atan2(dx, dz);
-        let d = 5.4 - accum;
-        while (d <= segLen) {
-          const t = d / segLen;
-          const wx = x0 + dx * t;
-          const wz = z0 + dz * t;
-          const nearTown = wx >= ASHENFORD_BOUNDS.minX - 4 && wx <= ASHENFORD_BOUNDS.maxX + 4 && wz >= ASHENFORD_BOUNDS.minZ - 3 && wz <= ASHENFORD_BOUNDS.maxZ + 4;
-          const onBridge = Boolean(map.bridgeAt(wx, wz)) || Math.hypot(wx - BROKEN_BRIDGE_POS.x, wz - BROKEN_BRIDGE_POS.z) < 13;
-          const inCraterCore = Math.hypot(wx - BOSS_CRATER_POS.x, wz - BOSS_CRATER_POS.z) < 26;
-          if (!nearTown && !onBridge && !inCraterCore && !map.riverInfoAt(wx, wz).inRiver) {
-            const wy = map.getHeight(wx, wz) + 0.04;
-            const n = map.getNormal(wx, wz);
-            nVec.set(n.x, n.y, n.z);
-            qSlope.setFromUnitVectors(up, nVec);
-            qYaw.setFromAxisAngle(up, yaw);
-            qSlope.multiply(qYaw);
-            dummy.position.set(wx, wy, wz);
-            dummy.quaternion.copy(qSlope);
-            dummy.scale.set(1, 1, 1);
-            dummy.updateMatrix();
-            matrices.push(dummy.matrix.clone());
-          }
-          d += 5.4;
-        }
-        accum = Math.max(0, d - 5.4);
+    const pushAo = (wx: number, wz: number, sx: number, sz: number, yaw = 0, flatY?: number) => {
+      const wy = (flatY ?? map.getHeight(wx, wz)) + 0.035;
+      if (flatY !== undefined) {
+        qSlope.identity();
+      } else {
+        const n = map.getNormal(wx, wz);
+        nVec.set(n.x, n.y, n.z);
+        qSlope.setFromUnitVectors(up, nVec);
       }
+      if (yaw !== 0) {
+        qYaw.setFromAxisAngle(up, yaw);
+        qSlope.multiply(qYaw);
+      }
+      dummy.position.set(wx, wy, wz);
+      dummy.quaternion.copy(qSlope);
+      dummy.scale.set(sx, 1, sz);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+    };
+
+    for (const h of ASHENFORD_HOUSES) {
+      pushAo(h.cx, h.cz, h.wSegs * 2.55, h.dSegs * 2.55, h.rotY, ASHENFORD_PLATEAU_Y);
+    }
+    for (const f of ASHENFORD_FACILITIES) {
+      pushAo(f.cx, f.cz, Math.max(4.5, f.halfW * 2.1), Math.max(4.5, f.halfD * 2.1), f.rotY, ASHENFORD_PLATEAU_Y);
+    }
+    pushAo(WELL_POS.x, WELL_POS.z, 4.8, 4.8, 0, ASHENFORD_PLATEAU_Y);
+
+    for (const b of map.bridges) {
+      const cY = Math.cos(b.yaw);
+      const sY = Math.sin(b.yaw);
+      for (const sgn of [-1, 1]) {
+        const ax = b.x + sgn * (b.halfLength + 1.2) * sY;
+        const az = b.z + sgn * (b.halfLength + 1.2) * cY;
+        pushAo(ax, az, 9.5, 4.6, b.yaw);
+      }
+    }
+    for (const ws of [WAYSTATION_1_POS, WAYSTATION_2_POS]) {
+      pushAo(ws.x - 3.1, ws.z - 2.3, 4.2, 4.2, 0.55);
+      pushAo(ws.x + 3.6, ws.z + 1.8, 3.2, 2.4, -0.85);
+    }
+    for (const p of map.pois) {
+      if (p.kind === 'outpost') continue;
+      pushAo(p.x, p.z, p.kind === 'watchtower' ? 9.5 : 7.5, p.kind === 'watchtower' ? 9.5 : 7.5, 0.35);
+    }
+    for (const t of map.trees) {
+      if (t.x < 12 || t.x > WORLD_WIDTH - 12 || t.z < 12 || t.z > WORLD_DEPTH - 12) continue;
+      const rad = 2.6 * t.scale;
+      pushAo(t.x, t.z, rad, rad, t.yaw);
+    }
+    for (const p of map.props) {
+      if (!p.kind.startsWith('rock')) continue;
+      const rad = 2.4 * p.scale;
+      pushAo(p.x, p.z, rad, rad, p.yaw);
     }
 
     if (matrices.length === 0) return;
-    const geo = new THREE.PlaneGeometry(2.55, 5.25);
+    const geo = new THREE.PlaneGeometry(1, 1);
     geo.rotateX(-Math.PI / 2);
     const mat = applyFogOfWar(
       new THREE.MeshBasicMaterial({
-        map: rutTex,
-        color: 0xd6c7b4,
+        map: aoTex,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.88,
+        blending: THREE.NormalBlending,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
+        fog: true,
       }),
       this.fogCtrl.uniforms
     );
@@ -1241,7 +1341,7 @@ export class DioramaScene {
           map: tex,
           color: kind === 'cart' ? 0xd2c4b4 : 0x2c2218,
           transparent: true,
-          opacity: kind === 'cart' ? 0.50 : 0.32,
+          opacity: kind === 'cart' ? 0.26 : 0.28,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
@@ -1397,8 +1497,14 @@ export class DioramaScene {
 
   private setContactShadow(idx: number, x: number, y: number, z: number, scale = 1.0, visible = true): void {
     if (idx < 0 || idx >= 96) return;
-    this._shadowDummy.position.set(x, y + 0.03, z);
-    this._shadowDummy.rotation.set(0, 0, 0);
+    this._shadowDummy.position.set(x, y + 0.035, z);
+    if (visible && scale > 0.01) {
+      const n = this.state.map.getNormal(x, z);
+      this._vA.set(n.x, n.y, n.z);
+      this._shadowDummy.quaternion.setFromUnitVectors(this._up, this._vA);
+    } else {
+      this._shadowDummy.quaternion.identity();
+    }
     this._shadowDummy.scale.setScalar(visible ? scale : 0);
     this._shadowDummy.updateMatrix();
     this.contactShadowsInst.setMatrixAt(idx, this._shadowDummy.matrix);
@@ -1452,7 +1558,6 @@ export class DioramaScene {
       'assets/world/village/Prop_WoodenFence_Single.glb',
       'assets/world/nature/CommonTree_1.glb',
       'assets/world/nature/Bush_Common.glb',
-      'assets/world/nature/Mushroom_Common.glb',
       'assets/world/props/ruin_castle.glb',
       'assets/world/props/ruin_forge.glb',
       'assets/world/props/ruin_well.glb',
@@ -1480,7 +1585,6 @@ export class DioramaScene {
       'assets/world/props/mush_amethyst.glb',
       'assets/world/props/mush_conk.glb',
       'assets/world/props/mush_bolete.glb',
-      'assets/world/props/mush_agaric.glb',
       'assets/world/props/mush_inky.glb',
       'assets/world/props/palisade_cheval.glb',
       'assets/world/props/palisade_stakes.glb',
@@ -1506,7 +1610,6 @@ export class DioramaScene {
       'assets/world/biome/fern_deer.glb',
       'assets/world/biome/fungus_morel.glb',
       'assets/world/biome/fungus_bird.glb',
-      'assets/world/biome/lichen-reindeer.glb',
       'assets/world/biome/debris_mossy_fallen.glb',
       'assets/world/biome/debris_splintered_stump.glb',
       'assets/world/biome/debris_exposed_root_fan.glb',
@@ -1572,7 +1675,6 @@ export class DioramaScene {
       fenceGltf,
       common1Gltf,
       bushGltf,
-      mushroomGltf,
       ruinCastleGltf,
       ruinForgeGltf,
       ruinWellGltf,
@@ -1600,7 +1702,6 @@ export class DioramaScene {
       mushAmethystGltf,
       mushConkGltf,
       mushBoleteGltf,
-      mushAgaricGltf,
       mushInkyGltf,
       palisadeChevalGltf,
       palisadeStakesGltf,
@@ -1626,7 +1727,6 @@ export class DioramaScene {
       bioFernDeerGltf,
       bioFungusMorelGltf,
       bioFungusBirdGltf,
-      bioLichenGltf,
       bioDebrisFallenGltf,
       bioDebrisStumpGltf,
       bioDebrisRootGltf,
@@ -1783,17 +1883,15 @@ export class DioramaScene {
       twisted1: { scene: coniferPineGltf.scene, tint: 0x4b5842, strength: 0.44, isTree: true },
       dead1: { scene: coniferFirGltf.scene, tint: 0x44423f, strength: 0.56, isTree: true },
       dead2: { scene: coniferDead1Gltf.scene, tint: 0x454042, strength: 0.25, isTree: true },
-      rock1: { scene: cliffCraggyAGltf.scene, tint: 0x68645d, strength: 0.20, isTree: false },
-      rock2: { scene: cliffCraggyBGltf.scene, tint: 0x5f5b56, strength: 0.20, isTree: false },
-      rock3: { scene: cliffCraggyCGltf.scene, tint: 0x484447, strength: 0.38, isTree: false },
+      rock1: { scene: cliffCraggyAGltf.scene, tint: 0x625f58, strength: 0.24, isTree: false },
+      rock2: { scene: cliffCraggyBGltf.scene, tint: 0x4b4a45, strength: 0.42, isTree: false },
+      rock3: { scene: cliffCraggyCGltf.scene, tint: 0x444043, strength: 0.42, isTree: false },
       bush: { scene: bushGltf.scene, tint: 0x9cb86e, strength: 0.25, isTree: false },
-      mushroom: { scene: mushroomGltf.scene, tint: 0x7c4a9c, strength: 0.35, isTree: false },
       foliage_bush: { scene: foliageBushGltf.scene, tint: 0x8ea85e, strength: 0.22, isTree: false },
       foliage_wildflowers: { scene: foliageWildflowersGltf.scene, isTree: false },
       mush_amethyst: { scene: mushAmethystGltf.scene, isTree: false },
       mush_conk: { scene: mushConkGltf.scene, isTree: false },
       mush_bolete: { scene: mushBoleteGltf.scene, isTree: false },
-      mush_agaric: { scene: mushAgaricGltf.scene, isTree: false },
       mush_inky: { scene: mushInkyGltf.scene, isTree: false },
     };
 
@@ -1928,9 +2026,9 @@ export class DioramaScene {
       if (t.kind === 'pine2' && groveParity === 1) {
         resolvedKind = 'pine_alt';
       }
-      // Inside playable Z3 Ash Scar, use branched fire-damaged English Oak instead of dense telephone-pole dead conifers
+      // Inside playable Z3 Ash Scar, use branched fire-damaged English Oak instead of telephone-pole dead conifers
       const insidePlayable = t.x >= 8 && t.x <= WORLD_WIDTH - 8 && t.z >= 8 && t.z <= WORLD_DEPTH - 8;
-      if (insidePlayable && t.zone === 3 && t.kind === 'dead1') continue;
+      if (insidePlayable && t.zone === 3 && (t.kind === 'dead1' || t.kind === 'dead2')) continue;
       dummy.position.set(t.x, t.y, t.z);
       dummy.rotation.set(0, t.yaw, 0);
       dummy.scale.setScalar(t.scale * treeScaleMult(resolvedKind));
@@ -1942,11 +2040,9 @@ export class DioramaScene {
         ? 1.25
         : p.kind === 'foliage_wildflowers'
           ? 1.05
-          : p.kind === 'mushroom'
-            ? 1.45
-            : p.kind.includes('bush')
-              ? 0.95
-              : 0.9;
+          : p.kind.includes('bush')
+            ? 0.95
+            : 0.9;
       dummy.position.set(p.x, p.y, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.setScalar(p.scale * baseSc);
@@ -1954,7 +2050,9 @@ export class DioramaScene {
       const inAshZoneRock =
         p.kind.startsWith('rock') &&
         (p.z < ZONE_2_MIN_Z || Math.hypot(p.x - BOSS_CRATER_POS.x, p.z - BOSS_CRATER_POS.z) < 90);
-      addToMacroCell(p.kind, p.x, p.z, dummy.matrix.clone(), inAshZoneRock ? 0x4a4345 : 0xffffff, false);
+      const inMireRock = p.kind.startsWith('rock') && !inAshZoneRock && p.zone === 2;
+      const rockColor = inAshZoneRock ? 0x4a4345 : inMireRock ? 0x6e726b : 0xffffff;
+      addToMacroCell(p.kind, p.x, p.z, dummy.matrix.clone(), rockColor, false);
     }
 
     const matCombined = new THREE.Matrix4();
@@ -2026,7 +2124,17 @@ export class DioramaScene {
       if (!b.broken) {
         const bridgeH = 3.2;
         const bridgeMesh = stoneArchBridgeGltf.scene.clone();
-        prepareMatteMaterials(bridgeMesh, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true });
+        prepareMatteMaterials(bridgeMesh, this.fogCtrl.uniforms, {
+          tintHex: 0x676b70,
+          tintStrength: 0.48,
+          envMapIntensity: 0.32,
+          castShadow: false,
+          receiveShadow: true,
+        });
+        bridgeMesh.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (m && m.color) m.color.multiplyScalar(0.78);
+        });
         bridgeMesh.position.set(b.x, 1.24 - 0.84 * bridgeH, b.z);
         bridgeMesh.rotation.set(0, b.yaw, 0);
         bridgeMesh.scale.set(7.4 / 0.314, bridgeH / 0.245, (span * 1.18) / 1.0);
@@ -2232,7 +2340,7 @@ export class DioramaScene {
     this.scene.add(capGroup);
     this.cullableLandmarks.push({ obj: capGroup, x: CAPITAL_BARRICADE_POS.x, z: CAPITAL_BARRICADE_POS.z, maxDistSq: 130 * 130 });
 
-    // 3B. Exact 13 MIT biome_treegen Assets (No simplify, proportional caps, castShadow=false on groundcover)
+    // 3B. Exact 12 MIT biome_treegen Assets (lichen-reindeer removed; proportional caps, castShadow=false on groundcover)
     const addBiomeZoneGroups = () => {
       const map = this.state.map;
       const rng = (seed: number) => {
@@ -2326,14 +2434,12 @@ export class DioramaScene {
       const z2Ferns: THREE.Matrix4[] = [];
       const z2Morel: THREE.Matrix4[] = [];
       const z2Bird: THREE.Matrix4[] = [];
-      const z2Lichen: THREE.Matrix4[] = [];
       const z2Fallen: THREE.Matrix4[] = [];
       const z2Roots: THREE.Matrix4[] = [];
       const z2Leaves: THREE.Matrix4[] = [];
       const z2DeadOaks: THREE.Matrix4[] = [];
 
       const z3Cheat: THREE.Matrix4[] = [];
-      const z3Lichen: THREE.Matrix4[] = [];
       const z3Stumps: THREE.Matrix4[] = [];
       const z3BurnedOaks: THREE.Matrix4[] = [];
 
@@ -2491,22 +2597,15 @@ export class DioramaScene {
         }
       }
 
-      for (const b of map.props) {
-        if (!b.kind.startsWith('rock')) continue;
-        if (b.zone === 2 && z2Lichen.length < 2 && bioRand() < 0.35) {
-          z2Lichen.push(mkMatrix(b.x + 0.9, map.getHeight(b.x + 0.9, b.z) - 0.02, b.z, bioRand() * Math.PI * 2, 1.6 + bioRand() * 0.4));
-        } else if (b.zone === 3 && z3Lichen.length < 2 && bioRand() < 0.35) {
-          z3Lichen.push(mkMatrix(b.x - 0.9, map.getHeight(b.x - 0.9, b.z) - 0.02, b.z, bioRand() * Math.PI * 2, 1.6 + bioRand() * 0.4));
-        }
-      }
-
       for (const [bx, bz, sc] of [
         [493, 932, 0.92],
         [526, 934, 0.86],
         [492, 902, 0.90],
         [524, 904, 0.84],
       ] as const) {
-        z1DeadOaks.push(mkMatrix(bx, map.getHeight(bx, bz) - 0.14, bz, bx * 0.4, sc));
+        if (!map.riverInfoAt(bx, bz).inRiver && map.riverInfoAt(bx, bz).bankDist >= 4.0 && map.getDistanceToRoadM(bx, bz) >= 7.0) {
+          z1DeadOaks.push(mkMatrix(bx, map.getHeight(bx, bz) - 0.14, bz, bx * 0.4, sc));
+        }
       }
       for (let i = 0; i < 16 && z2DeadOaks.length < 9; i++) {
         const dx = 135 + ((i * 89 + 41) % 520);
@@ -2551,14 +2650,12 @@ export class DioramaScene {
       instInto(z2Group, bioFernDeerGltf.scene, z2Ferns, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.60 });
       instInto(z2Group, bioFungusMorelGltf.scene, z2Morel, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.56 });
       instInto(z2Group, bioFungusBirdGltf.scene, z2Bird, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50 });
-      instInto(z2Group, bioLichenGltf.scene, z2Lichen, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50, tintHex: 0x666d60, tintStrength: 0.55 });
       instInto(z2Group, bioDebrisFallenGltf.scene, z2Fallen, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z2Group, bioDebrisRootGltf.scene, z2Roots, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z2Group, bioDebrisLeafGltf.scene, z2Leaves, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50 });
       instInto(z2Group, bioOakDeadGltf.scene, z2DeadOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.56, tintHex: 0x4b4744, tintStrength: 0.28 });
 
       instInto(z3Group, bioGrassCheatGltf.scene, z3Cheat, { castShadow: false, receiveShadow: false, doubleSideCutout: true, heavyLowRatio: 0.58, tintHex: 0x625a52, tintStrength: 0.40 });
-      instInto(z3Group, bioLichenGltf.scene, z3Lichen, { castShadow: false, receiveShadow: false, heavyLowRatio: 0.50, tintHex: 0x55565a, tintStrength: 0.60 });
       instInto(z3Group, bioDebrisStumpGltf.scene, z3Stumps, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.50, tintHex: 0x453e3b, tintStrength: 0.38 });
       instInto(z3Group, bioOakGltf.scene, z3BurnedOaks, { castShadow: false, receiveShadow: true, heavyLowRatio: 0.55, tintHex: 0x3b3532, tintStrength: 0.42 });
 
@@ -2718,7 +2815,7 @@ export class DioramaScene {
         new THREE.MeshBasicMaterial({
           map: scorchTex,
           transparent: true,
-          opacity: 0.90,
+          opacity: 0.76,
           depthWrite: false,
           polygonOffset: true,
           polygonOffsetFactor: -2,
@@ -2789,7 +2886,6 @@ export class DioramaScene {
 
       if (poi.kind === 'watchtower') {
         placeStaticIn(poiStatic, ruinedWatchtowerGltf.scene, poi.x, this.state.map.getHeight(poi.x, poi.z) - 0.35, poi.z, 0.35, 1.0);
-        placeStaticIn(poiStatic, oliveTentScene, poi.x - 4.8, this.state.map.getHeight(poi.x - 4.8, poi.z + 3.0), poi.z + 3.0, 0.7, 0.95);
         placeStaticIn(poiStatic, propFirewoodGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z + 3.8), poi.z + 3.8, 0.2, 1.1);
         placeStaticIn(poiStatic, propLanternGltf.scene, poi.x + 3.0, this.state.map.getHeight(poi.x + 3.0, poi.z + 2.2), poi.z + 2.2, 0, 1.15);
         placeStaticIn(poiStatic, propBannerGltf.scene, poi.x + 3.8, this.state.map.getHeight(poi.x + 3.8, poi.z - 2.2), poi.z - 2.2, -0.4, 1.15);
@@ -2819,10 +2915,10 @@ export class DioramaScene {
           }
         }
       } else if (poi.kind === 'outpost') {
-        placeStaticIn(poiStatic, sunkenOutpostGltf.scene, poi.x - 2.4, this.state.map.getHeight(poi.x - 2.4, poi.z - 2.2) - 0.18, poi.z - 2.2, 0.4, 1.0);
-        // Alchemical props staged cleanly on dry east approach beside expanded 2x swamp
-        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 12.2, this.state.map.getHeight(poi.x + 12.2, poi.z - 3.6), poi.z - 3.6, -0.3, 1.2);
-        placeStaticIn(poiStatic, propPotionsGltf.scene, poi.x + 13.0, this.state.map.getHeight(poi.x + 13.0, poi.z - 4.3), poi.z - 4.3, 0.5, 1.35);
+        // Y-sync Sunken Outpost foundations cleanly into the sculpted -1.15m mud basin so ruins sit partially submerged
+        placeStaticIn(poiStatic, sunkenOutpostGltf.scene, poi.x - 3.2, SWAMP_WATER_LEVEL - 0.62, poi.z - 1.2, 0.4, 1.0);
+        // Cauldron seated firmly on dry east approach bank (white potion flecks removed)
+        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 12.2, this.state.map.getHeight(poi.x + 12.2, poi.z - 3.6) - 0.04, poi.z - 3.6, -0.3, 1.2);
         // Expanded 2x swamp rim bushes framing murky peat pool
         for (const [rxOff, rzOff, ry, sc] of [[-21.0, -3.5, 0.4, 1.2], [-22.5, 8.5, 1.8, 1.3], [-10.0, 21.5, -0.9, 1.15], [7.5, 20.5, 2.2, 1.1]] as const) {
           const rrx = SWAMP_BASIN_CENTER.x + rxOff;
@@ -2869,7 +2965,7 @@ export class DioramaScene {
       if (cache.looted) continue;
       const cy = this.state.map.getHeight(cache.x, cache.z);
       const ch = crateGltf.scene.clone();
-      prepareMatteMaterials(ch, this.fogCtrl.uniforms, { tintHex: 0x8f6b43, tintStrength: 0.25, castShadow: false, receiveShadow: false });
+      prepareMatteMaterials(ch, this.fogCtrl.uniforms, { tintHex: 0x5c4732, tintStrength: 0.48, envMapIntensity: 0.32, castShadow: false, receiveShadow: false });
       ch.position.set(cache.x, cy, cache.z);
       ch.scale.setScalar(0.82);
       this.scene.add(ch);
@@ -2899,7 +2995,7 @@ export class DioramaScene {
       targetHeightM?: number
     ): AnimatedUnit => {
       const root = SkeletonUtils.clone(baseScene);
-      prepareMatteMaterials(root, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false });
+      prepareMatteMaterials(root, this.fogCtrl.uniforms, { envMapIntensity: 0.76, castShadow: false, receiveShadow: false });
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
           obj.frustumCulled = false;
@@ -2948,10 +3044,19 @@ export class DioramaScene {
       const walkAction = walkClip ? bound.mixer.clipAction(walkClip) : null;
       const runAction = runClip ? bound.mixer.clipAction(runClip) : null;
       const roarAction = roarClip ? bound.mixer.clipAction(roarClip) : null;
+      idleAction?.setLoop(THREE.LoopRepeat, Infinity);
+      walkAction?.setLoop(THREE.LoopRepeat, Infinity);
+      runAction?.setLoop(THREE.LoopRepeat, Infinity);
       if (roarAction) {
         roarAction.setLoop(THREE.LoopOnce, 1);
       }
-      idleAction?.play();
+      if (idleAction) {
+        idleAction.enabled = true;
+        idleAction.setEffectiveTimeScale(1);
+        idleAction.setEffectiveWeight(1);
+        idleAction.time = 0.2;
+        idleAction.play();
+      }
       bound.mixer.update(0.05);
 
       let footOffsetY = 0;
@@ -3005,6 +3110,7 @@ export class DioramaScene {
       prepareMatteMaterials(root, this.fogCtrl.uniforms, {
         tintHex,
         tintStrength: tintHex !== undefined ? 0.48 : 0,
+        envMapIntensity: 0.75,
         castShadow: false,
         receiveShadow: false,
         skipMaterialNames: skipSkinTint ? ['Skin', 'Regular'] : [],
@@ -3035,14 +3141,14 @@ export class DioramaScene {
       this.breadcrumbs.push({ x: START_POS.x, z: START_POS.z + (28 - d), arcLen: d });
     }
 
-    this.heroUnit = spawnMixamoUnit(torinGltf.scene, START_POS.x, START_POS.z, ['idle_warior', 'idle'], 1.0, false, 99, 99, 1.0);
+    this.heroUnit = spawnMixamoUnit(torinGltf.scene, START_POS.x, START_POS.z, getCrewIdleClipOrder('vanguard'), 1.0, false, 99, 99, 1.0);
 
     this.spawnFollowerUnitFn = (specId: SpecialistId, fx: number, fz: number): AnimatedUnit | null => {
       if (specId === 'hunter') {
-        return spawnMixamoUnit(rowanGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.95);
+        return spawnMixamoUnit(rowanGltf.scene, fx, fz, getCrewIdleClipOrder('hunter'), 1.0, false, 99, 99, 0.95);
       }
       if (specId === 'cook') {
-        const bramUnit = spawnMixamoUnit(bramwellGltf.scene, fx, fz, ['idle_ready', 'idle'], 1.0, false, 99, 99, 1.05);
+        const bramUnit = spawnMixamoUnit(bramwellGltf.scene, fx, fz, getCrewIdleClipOrder('cook'), 1.0, false, 99, 99, 1.05);
         const torchGroup = new THREE.Group();
         const torchHandle = new THREE.Mesh(
           new THREE.CylinderGeometry(0.03, 0.035, 0.56, 6),
@@ -3062,19 +3168,19 @@ export class DioramaScene {
         return bramUnit;
       }
       if (specId === 'herbalist') {
-        return spawnMixamoUnit(oonaGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.92);
+        return spawnMixamoUnit(oonaGltf.scene, fx, fz, getCrewIdleClipOrder('herbalist'), 1.0, false, 99, 99, 0.92);
       }
       if (specId === 'scout') {
-        return spawnMixamoUnit(pipGltf.scene, fx, fz, ['idle_warior', 'idle'], 1.0, false, 99, 99, 0.95);
+        return spawnMixamoUnit(pipGltf.scene, fx, fz, getCrewIdleClipOrder('scout'), 1.0, false, 99, 99, 0.95);
       }
       if (specId === 'tinker') {
-        return spawnMixamoUnit(tamsinGltf.scene, fx, fz, ['idle'], 1.0, false, 99, 99, 0.96);
+        return spawnMixamoUnit(tamsinGltf.scene, fx, fz, getCrewIdleClipOrder('tinker'), 1.0, false, 99, 99, 0.96);
       }
       return null;
     };
     this.syncPartyFollowers();
 
-    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at dry Z2 Outpost) + Tents + ONE Shared Instanced Palisade
+    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at dry Z2 Outpost) + Tents + Neat Dark-Wood U-Palisades
     const recruitTimberMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.94 });
     const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7b24 });
     const recruitFlameMat = new THREE.MeshBasicMaterial({ color: 0xffcf6b });
@@ -3085,9 +3191,8 @@ export class DioramaScene {
     for (const rid of RECRUIT_IDS) {
       const def = RECRUIT_DEFS[rid];
       const srcScene = rid === 'pip' ? pipGltf.scene : tamsinGltf.scene;
-      // Grounded calm idle stance (Tamsin uses 'idle' so she never stretches arms or sways)
-      const idleAnims = rid === 'tamsin' ? ['idle'] : ['idle_warior', 'idle'];
-      const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, idleAnims, 1.0, true, 58, 42, 0.96, true, false);
+      const specRole = rid === 'pip' ? 'scout' : 'tinker';
+      const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, getCrewIdleClipOrder(specRole), 1.0, true, 58, 42, 0.96, true, false);
       unit.root.rotation.y = Math.PI;
       const cullEntry = this.cullableUnits[this.cullableUnits.length - 1];
 
@@ -3101,47 +3206,69 @@ export class DioramaScene {
       const fwX = def.worldX + 1.4;
       const fwZ = def.worldZ + 0.9;
       placeStaticIn(campStatic, propFirewoodGltf.scene, fwX, this.state.map.getHeight(fwX, fwZ), fwZ, 0.7, 1.0);
+      const fireX = def.worldX + 1.15;
+      const fireZ = def.worldZ + 0.55;
+      const fireY = this.state.map.getWalkableHeight(fireX, fireZ);
+      for (let l = 0; l < 4; l++) {
+        const log = new THREE.Mesh(logGeo, recruitTimberMat);
+        log.position.set(
+          fireX + Math.cos(l * Math.PI * 0.5) * 0.14,
+          fireY + 0.08,
+          fireZ + Math.sin(l * Math.PI * 0.5) * 0.14
+        );
+        log.rotation.order = 'YXZ';
+        log.rotation.y = l * Math.PI * 0.5 + 0.4;
+        log.rotation.z = 1.08;
+        campStatic.add(log);
+      }
       const campLand = mergeStaticByMaterial(campStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
       this.scene.add(campLand);
       this.cullableLandmarks.push({ obj: campLand, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
 
-      const stakeAngles = rid === 'pip' ? [-2.7, -2.1, -1.5, -0.9, 2.7] : [-2.2, -1.6, -1.0, -0.4, 0.2];
-      for (const a of stakeAngles) {
-        const sx = def.worldX + Math.cos(a) * 5.2;
-        const sz = def.worldZ + Math.sin(a) * 5.2;
+      // Neat U-shaped dark-wood protective arc behind each camp (facing open toward road approach)
+      const uAngles =
+        rid === 'pip'
+          ? [-2.85, -2.45, -2.05, -1.65, -1.25, -0.85, -0.45, 2.75, 2.35]
+          : [-2.45, -2.05, -1.65, -1.25, -0.85, -0.45, -0.05, 0.35, -2.85];
+      for (const a of uAngles) {
+        const sx = def.worldX + Math.cos(a) * 5.6;
+        const sz = def.worldZ + Math.sin(a) * 5.6;
         palDummyRec.position.set(sx, this.state.map.getHeight(sx, sz), sz);
         palDummyRec.rotation.set(0, Math.atan2(sx - def.worldX, sz - def.worldZ), 0);
-        palDummyRec.scale.set(0.95, 1.15, 0.95);
+        palDummyRec.scale.set(0.96, 1.18, 0.96);
         palDummyRec.updateMatrix();
         allRecruitPalisadeMats.push(palDummyRec.matrix.clone());
       }
 
       const campProp = new THREE.Group();
-      for (let l = 0; l < 4; l++) {
-        const log = new THREE.Mesh(logGeo, recruitTimberMat);
-        log.position.set(Math.cos(l * Math.PI * 0.5) * 0.14, 0.08, Math.sin(l * Math.PI * 0.5) * 0.14);
-        log.rotation.order = 'YXZ';
-        log.rotation.y = l * Math.PI * 0.5 + 0.4;
-        log.rotation.z = 1.08;
-        log.castShadow = false;
-        log.receiveShadow = false;
-        campProp.add(log);
-      }
       const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), recruitEmberMat);
       emberCore.scale.set(1.15, 0.65, 1.15);
       emberCore.position.y = 0.09;
       const emberFlame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 6), recruitFlameMat);
       emberFlame.position.y = 0.22;
       campProp.add(emberCore, emberFlame);
-      const fireX = def.worldX + 1.15;
-      const fireZ = def.worldZ + 0.55;
-      campProp.position.set(fireX, this.state.map.getWalkableHeight(fireX, fireZ), fireZ);
+      campProp.position.set(fireX, fireY, fireZ);
       campProp.visible = false;
       this.scene.add(campProp);
 
+      const campFireLightPos = new THREE.Vector3(fireX, fireY + 1.35, fireZ);
+      this.firePositions.push(campFireLightPos);
+      this.lightAnchors.push({
+        pos: campFireLightPos,
+        color: 0xff8e2c,
+        intensity: rid === 'tamsin' ? 7.2 : 5.4,
+        distance: 26,
+        requireExplored: true,
+      });
+
       this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
     }
-    for (const im of createInstancedAsset(palisadeStakesGltf.scene, allRecruitPalisadeMats, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true })) {
+    for (const im of createInstancedAsset(palisadeStakesGltf.scene, allRecruitPalisadeMats, this.fogCtrl.uniforms, {
+      tintHex: 0x463528,
+      tintStrength: 0.45,
+      castShadow: false,
+      receiveShadow: true,
+    })) {
       this.scene.add(im);
     }
     this.syncRecruitNpcs();
@@ -3149,7 +3276,7 @@ export class DioramaScene {
     // Donkey + Composite Cart
     const dPt = this.sampleBreadcrumbByDist(this.getMuleDist());
     const dRoot = SkeletonUtils.clone(donkeyGltf.scene);
-    prepareMatteMaterials(dRoot, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false });
+    prepareMatteMaterials(dRoot, this.fogCtrl.uniforms, { envMapIntensity: 0.72, castShadow: false, receiveShadow: false });
     dRoot.scale.setScalar(0.40);
     const dy0 = this.state.map.getWalkableHeight(dPt.x, dPt.z);
     dRoot.position.set(dPt.x, dy0, dPt.z);
@@ -3177,8 +3304,8 @@ export class DioramaScene {
     this.buildCompositeCart();
 
     // 2 Mixamo Castle Guards flanking North Gate outside stone masonry, facing north
-    const gSerra = spawnMixamoUnit(guardGltf.scene, 395.8, 975.8, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
-    const gCorvus = spawnMixamoUnit(guardGltf.scene, 404.2, 975.8, ['idle_warior', 'idle'], 1.0, true, 70, 48, 0.95);
+    const gSerra = spawnMixamoUnit(guardGltf.scene, 395.8, 975.8, getCrewIdleClipOrder('vanguard'), 1.0, true, 34, 30, 0.95);
+    const gCorvus = spawnMixamoUnit(guardGltf.scene, 404.2, 975.8, getCrewIdleClipOrder('vanguard'), 1.0, true, 34, 30, 0.95);
     gSerra.root.rotation.y = Math.PI;
     gCorvus.root.rotation.y = Math.PI;
     this.townUnitRoots.add(gSerra.root).add(gCorvus.root);
@@ -3282,7 +3409,7 @@ export class DioramaScene {
       const scale = def.kind === 'boss_mutant' ? 1.22 : def.isBoss ? 1.25 : 1.0;
       const shadowSc = def.kind === 'boss_mutant' ? 1.85 : def.isBoss ? 1.45 : 1.0;
       const targetH = def.kind === 'boss_mutant' ? 3.35 : undefined;
-      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle_1', 'idle'], scale, true, visRad, animRad, shadowSc, true, isStalker, targetH);
+      const unit = spawnMixamoUnit(gltf.scene, def.homeX, def.homeZ, ['idle', 'idle_ready'], scale, true, visRad, animRad, shadowSc, true, isStalker, targetH);
       const escorts: AnimatedUnit[] = [];
 
       for (const [eIdx, ek] of ([def.escortKind, def.secondaryEscortKind].filter(Boolean) as MonsterArchetype[]).entries()) {
@@ -3292,7 +3419,7 @@ export class DioramaScene {
         if (ek === 'wolf') {
           escorts.push(spawnQuaterniusUnit(wolfGltf.scene, wolfGltf.animations, ex, ez, 0.40, undefined, false, 0.95, visRad, animRad, true));
         } else {
-          escorts.push(spawnMixamoUnit(mobGltfMap[ek].scene, ex, ez, ['idle_1', 'idle'], 0.96, true, visRad, animRad, 0.95, true));
+          escorts.push(spawnMixamoUnit(mobGltfMap[ek].scene, ex, ez, ['idle', 'idle_ready'], 0.96, true, visRad, animRad, 0.95, true));
         }
       }
 
@@ -3305,7 +3432,7 @@ export class DioramaScene {
       if (rec.kind === 'wolf') {
         return spawnQuaterniusUnit(gltf.scene, gltf.animations, rec.homeX, rec.homeZ, 0.42, undefined, false, 1.0, 58, 44, true);
       }
-      return spawnMixamoUnit(gltf.scene, rec.homeX, rec.homeZ, ['idle_1', 'idle'], 1.0, true, 58, 44, 1.0, true, isStalker);
+      return spawnMixamoUnit(gltf.scene, rec.homeX, rec.homeZ, ['idle', 'idle_ready'], 1.0, true, 58, 44, 1.0, true, isStalker);
     };
 
     this.spawnPursuitUnitFn = (def: HomewardPursuitDef): { unit: AnimatedUnit; escorts: AnimatedUnit[] } => {
@@ -3314,14 +3441,14 @@ export class DioramaScene {
       const unit =
         def.leadKind === 'wolf'
           ? spawnQuaterniusUnit(gltf.scene, gltf.animations, snapped.x, snapped.z, 0.44, undefined, false, 1.05, 68, 48, true)
-          : spawnMixamoUnit(gltf.scene, snapped.x, snapped.z, ['idle_1', 'idle'], 1.08, true, 68, 48, 1.15, true, false);
+          : spawnMixamoUnit(gltf.scene, snapped.x, snapped.z, ['idle', 'idle_ready'], 1.08, true, 68, 48, 1.15, true, false);
       const ex = snapped.x + 2.1;
       const ez = snapped.z + 1.6;
       const eg = mobGltfMap[def.escortKind];
       const escort =
         def.escortKind === 'wolf'
           ? spawnQuaterniusUnit(eg.scene, eg.animations, ex, ez, 0.40, undefined, false, 0.95, 68, 48, true)
-          : spawnMixamoUnit(eg.scene, ex, ez, ['idle_1', 'idle'], 0.98, true, 68, 48, 1.0, true, false);
+          : spawnMixamoUnit(eg.scene, ex, ez, ['idle', 'idle_ready'], 0.98, true, 68, 48, 1.0, true, false);
       return { unit, escorts: [escort] };
     };
 
@@ -3407,7 +3534,7 @@ export class DioramaScene {
         if (gk === 'wolf') {
           guardians.push(spawnQuaterniusUnit(wolfGltf.scene, wolfGltf.animations, gx, gz, 0.42, undefined, false, 0.95, 58, 44, true));
         } else {
-          guardians.push(spawnMixamoUnit(mobGltfMap[gk].scene, gx, gz, ['idle_1', 'idle'], 1.0, true, 58, 44, 1.0, true));
+          guardians.push(spawnMixamoUnit(mobGltfMap[gk].scene, gx, gz, ['idle', 'idle_ready'], 1.0, true, 58, 44, 1.0, true));
         }
       }
       this.blightedLairs.push({ def: lair, activeGroup, smokePoints, smokeOffsets, glowMat, guardians });
@@ -3582,7 +3709,7 @@ export class DioramaScene {
     }
   }
 
-  private setUnitMode(unit: AnimatedUnit, mode: 'idle' | 'walk' | 'run'): void {
+  private setUnitMode(unit: AnimatedUnit, mode: 'idle' | 'walk' | 'run', immediate = false): void {
     const targetAction =
       mode === 'run'
         ? unit.runAction ?? unit.walkAction ?? unit.idleAction
@@ -3591,7 +3718,7 @@ export class DioramaScene {
           : unit.idleAction;
     if (!targetAction) return;
 
-    if (unit.activeMode === mode && targetAction.isRunning() && targetAction.getEffectiveWeight() > 0.9) {
+    if (!immediate && unit.activeMode === mode && targetAction.isRunning() && targetAction.getEffectiveWeight() > 0.9) {
       return;
     }
 
@@ -3604,26 +3731,34 @@ export class DioramaScene {
     unit.activeMode = mode;
 
     const allActions = [unit.idleAction, unit.walkAction, unit.runAction];
-    for (const act of allActions) {
-      if (!act || act === targetAction) continue;
-      if (act === prevAction && act.isRunning() && act.getEffectiveWeight() > 0.15) {
-        act.stopFading();
-        act.fadeOut(0.15);
-      } else {
+    if (immediate) {
+      for (const act of allActions) {
+        if (!act || act === targetAction) continue;
         act.stop();
       }
+      targetAction.stopFading();
+      targetAction.enabled = true;
+      targetAction.paused = false;
+      targetAction.setEffectiveTimeScale(1);
+      targetAction.setEffectiveWeight(1);
+      if (!targetAction.isRunning()) targetAction.play();
+      unit.mixer.update(0.05);
+      return;
     }
 
-    const canBlend = Boolean(prevAction && prevAction !== targetAction && prevAction.isRunning() && prevAction.getEffectiveWeight() > 0.15);
     targetAction.stopFading();
     targetAction.enabled = true;
     targetAction.paused = false;
     targetAction.setEffectiveTimeScale(1);
-    if (canBlend) {
-      targetAction.reset().setEffectiveWeight(1).fadeIn(0.15).play();
+    targetAction.setEffectiveWeight(1);
+    if (!targetAction.isRunning()) targetAction.play();
+
+    if (prevAction && prevAction !== targetAction && prevAction.isRunning()) {
+      prevAction.crossFadeTo(targetAction, 0.16, false);
     } else {
-      targetAction.setEffectiveWeight(1);
-      if (!targetAction.isRunning()) targetAction.play();
+      for (const act of allActions) {
+        if (act && act !== targetAction) act.stop();
+      }
     }
   }
 
@@ -4328,12 +4463,12 @@ export class DioramaScene {
     }
 
     if (this.villageGroup) {
-      this.villageGroup.visible = focusZ >= 918;
+      this.villageGroup.visible = focusZ >= 932;
     }
     const inTown = this.state.isInsideAshenford(focusX, focusZ);
     if (this.biomeGroups) {
-      this.biomeGroups.z1Town.visible = focusZ >= 850;
-      this.biomeGroups.z1Wild.visible = focusZ >= 660 && !inTown && focusZ < 992;
+      this.biomeGroups.z1Town.visible = focusZ >= 912;
+      this.biomeGroups.z1Wild.visible = focusZ >= 660 && !inTown && focusZ < 960;
       this.biomeGroups.z2.visible = focusZ >= 300 && focusZ <= 780;
       this.biomeGroups.z3.visible = focusZ <= 420;
     }
@@ -5002,7 +5137,7 @@ export class DioramaScene {
           curTerrain !== 'bridge' &&
           curTerrain !== 'village' &&
           curTerrain !== 'gate' &&
-          (curTerrain === 'road' || curTerrain === 'mud' || curTerrain === 'spore' || this.state.getCurrentZone() === 3);
+          (this.state.map.getRoadBlend(nx, nz) >= 0.25 || curTerrain === 'mud' || curTerrain === 'spore' || this.state.getCurrentZone() === 3);
 
         if (softSurface) {
           this.decalDistAccumM += movedM;
@@ -5819,13 +5954,20 @@ export class DioramaScene {
     const baseFogDens = BASE_FOG_DENSITY * lp.fogDensityMult * (1 + bw.z2 * 0.22 + bw.z3 * 0.32);
     const dynFog = baseFogDens * (DEFAULT_ZOOM_DIST / Math.max(DEFAULT_ZOOM_DIST, this.zoomDist));
     this.sceneFog.density = dynFog;
+    const waterBrightness = Math.max(0.18, 1.0 - nightFactor * 0.78);
     this.waterObj.material.uniforms.uFogDensity.value = dynFog;
     this.waterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, sunAzimZ).normalize();
     this.waterObj.material.uniforms.uSkyColor.value.setHex(skyHex);
+    if (this.waterObj.material.uniforms.uTimeBrightness) {
+      this.waterObj.material.uniforms.uTimeBrightness.value = waterBrightness;
+    }
     if (this.swampWaterObj) {
       this.swampWaterObj.material.uniforms.uFogDensity.value = dynFog;
       this.swampWaterObj.material.uniforms.uSunDir.value.set(sunAzim, sunElev, sunAzimZ).normalize();
       this.swampWaterObj.material.uniforms.uSkyColor.value.setHex(skyHex);
+      if (this.swampWaterObj.material.uniforms.uTimeBrightness) {
+        this.swampWaterObj.material.uniforms.uTimeBrightness.value = waterBrightness;
+      }
     }
 
     this.sunLight.color.setHex(sunHex);
@@ -6224,7 +6366,7 @@ export class DioramaScene {
       this.heroUnit.root.position.set(px, y, pz);
       this.heroUnit.root.rotation.set(0, pyaw, 0);
       this.setContactShadow(this.heroUnit.shadowIdx, px, y, pz, this.heroUnit.shadowScale, true);
-      this.setUnitMode(this.heroUnit, 'idle');
+      this.setUnitMode(this.heroUnit, 'idle', true);
       this.enforceValidPoseWeight(this.heroUnit);
       this.heroUnit.mixer.update(0.016);
     }
@@ -6236,7 +6378,7 @@ export class DioramaScene {
       f.currentSpeedMps = 0;
       f.isWalking = false;
       this.setContactShadow(f.unit.shadowIdx, pt.x, fy, pt.z, f.unit.shadowScale, true);
-      this.setUnitMode(f.unit, 'idle');
+      this.setUnitMode(f.unit, 'idle', true);
       this.enforceValidPoseWeight(f.unit);
       f.unit.mixer.update(0.016);
     });
@@ -6248,7 +6390,7 @@ export class DioramaScene {
       this.donkeySmoothedSpeed = 0;
       this.donkeyIsWalking = false;
       this.setContactShadow(this.donkeyUnit.shadowIdx, dPt.x, dy, dPt.z, this.donkeyUnit.shadowScale, this.state.transport !== 'backpack');
-      this.setUnitMode(this.donkeyUnit, 'idle');
+      this.setUnitMode(this.donkeyUnit, 'idle', true);
       this.donkeyUnit.mixer.update(0.016);
     }
     if (this.cartRoot) {

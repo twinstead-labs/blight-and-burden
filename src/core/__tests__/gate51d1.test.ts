@@ -8,6 +8,7 @@ import {
   shouldBreakPatrolPursuit,
 } from '../MonsterSpawner.ts';
 import { computeTimeLightingParams } from '../TimeSystem.ts';
+import { getCrewIdleClipOrder, resolveMixamoClip } from '../WorldAssetLoader.ts';
 import { GATE_POS, START_POS } from '../WorldMap.ts';
 import { WorldProofState } from '../WorldProofState.ts';
 
@@ -210,11 +211,23 @@ describe('Gate 5.1D-1 — Hard-Reset, Anti-False-Victory Guard, Lighting Cycle, 
     expect(morning.sunAzimX).toBeGreaterThan(20); // East
     expect(dusk.sunAzimX).toBeLessThan(-20); // West
     expect(day.sunElevY).toBeGreaterThan(dusk.sunElevY);
+    expect(day.sunElevY - morning.sunElevY).toBeGreaterThanOrEqual(20);
     expect(night.environmentIntensity).toBeLessThanOrEqual(0.2);
     expect(morning.torchOn).toBe(false);
     expect(day.torchOn).toBe(false);
     expect(dusk.torchOn).toBe(true);
     expect(night.torchOn).toBe(true);
+
+    // Gate 5.4A-2 Torin & Pip T-pose regression guard: idle_1 and idle_warior are never returned by resolveMixamoClip
+    const fakeClips = [
+      { name: 'idle_1' },
+      { name: 'idle' },
+      { name: 'idle_warior' },
+    ] as unknown as Parameters<typeof resolveMixamoClip>[0];
+    expect(resolveMixamoClip(fakeClips, 'idle_1')?.name).toBe('idle');
+    expect(resolveMixamoClip(fakeClips, 'idle_warior')?.name).toBe('idle');
+    expect(getCrewIdleClipOrder('vanguard')).toEqual(['idle']);
+    expect(getCrewIdleClipOrder('scout')).toEqual(['idle']);
   });
 
   it('normalizes AudioManager buses, enforces Title/Cutscene silence, activates Homeward tension (> 35m vs <= 35m), and bounds patrol leashes', () => {

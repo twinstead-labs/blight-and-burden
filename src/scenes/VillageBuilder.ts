@@ -200,6 +200,7 @@ export function buildAshenfordFortress(
             }
             m.roughness = 0.91;
             m.metalness = 0.04;
+            m.envMapIntensity = 0.32;
             m.color.setHex(0xe8dfd0);
             m.needsUpdate = true;
             return m;
@@ -213,6 +214,7 @@ export function buildAshenfordFortress(
             }
             m.roughness = 0.87;
             m.metalness = 0.06;
+            m.envMapIntensity = 0.32;
             m.side = THREE.DoubleSide;
             m.color.setHex(0xffffff);
             m.needsUpdate = true;
@@ -235,6 +237,7 @@ export function buildAshenfordFortress(
     color: 0xd0d4da,
     roughness: 0.90,
     metalness: 0.05,
+    envMapIntensity: 0.32,
   });
   const fortTrimStoneMat = new THREE.MeshStandardMaterial({
     map: assets.stoneAlbedo ?? null,
@@ -243,6 +246,7 @@ export function buildAshenfordFortress(
     color: 0xb0b5bc,
     roughness: 0.92,
     metalness: 0.05,
+    envMapIntensity: 0.32,
   });
   const fortCobbleMat = new THREE.MeshStandardMaterial({
     map: assets.cobbleAlbedo ?? assets.stoneAlbedo ?? null,
@@ -251,6 +255,7 @@ export function buildAshenfordFortress(
     color: 0xc2c6cc,
     roughness: 0.89,
     metalness: 0.04,
+    envMapIntensity: 0.32,
   });
   const housePlasterMat = new THREE.MeshStandardMaterial({
     map: assets.plasterAlbedo ?? null,
@@ -259,19 +264,21 @@ export function buildAshenfordFortress(
     color: 0xebe3d5,
     roughness: 0.91,
     metalness: 0.04,
+    envMapIntensity: 0.32,
   });
-  const fortWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b3421, roughness: 0.91, metalness: 0.04 });
+  const fortWoodMat = new THREE.MeshStandardMaterial({ color: 0x4b3421, roughness: 0.91, metalness: 0.04, envMapIntensity: 0.32 });
   const fortRoofMat = new THREE.MeshStandardMaterial({
     map: assets.roofAlbedo ?? null,
     normalMap: assets.roofNor ?? null,
     color: 0x867264,
     roughness: 0.88,
     metalness: 0.05,
+    envMapIntensity: 0.32,
     side: THREE.DoubleSide,
   });
-  const fortIronMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.56, metalness: 0.72 });
+  const fortIronMat = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.56, metalness: 0.72, envMapIntensity: 0.45 });
   const fortSlitMat = new THREE.MeshBasicMaterial({ color: 0xe6ad52 });
-  const wellWaterMat = new THREE.MeshStandardMaterial({ color: 0x26434d, roughness: 0.25, metalness: 0.22 });
+  const wellWaterMat = new THREE.MeshStandardMaterial({ color: 0x26434d, roughness: 0.25, metalness: 0.22, envMapIntensity: 0.35 });
 
   const fortStatic = new THREE.Group();
   const addBox = (
@@ -500,6 +507,7 @@ export function buildAshenfordFortress(
       color: 0xe6ddce,
       roughness: 0.91,
       metalness: 0.04,
+      envMapIntensity: 0.32,
       side: THREE.DoubleSide,
     }),
     fogUniforms
@@ -638,6 +646,7 @@ export function buildAshenfordFortress(
         transparent: false,
         roughness: 0.86,
         metalness: 0.08,
+        envMapIntensity: 0.32,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
@@ -656,26 +665,56 @@ export function buildAshenfordFortress(
   makeDoorInst(assets.door2Tex, door2Mats);
 
   const windowGeo = new THREE.PlaneGeometry(1.06, 1.14);
-  const windowSharedMat = applyFogOfWar(
-    new THREE.MeshStandardMaterial({
-      map: assets.windowDayTex ?? null,
-      emissiveMap: null,
-      emissive: new THREE.Color(0xffb454),
-      emissiveIntensity: 0.0,
-      alphaTest: 0.45,
-      transparent: false,
-      roughness: 0.74,
-      metalness: 0.08,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
-    fogUniforms
-  );
+  const windowMatRaw = new THREE.MeshStandardMaterial({
+    map: assets.windowDayTex ?? null,
+    emissiveMap: null,
+    emissive: new THREE.Color(0xffb454),
+    emissiveIntensity: 0.0,
+    alphaTest: 0.45,
+    transparent: false,
+    roughness: 0.74,
+    metalness: 0.08,
+    envMapIntensity: 0.32,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  windowMatRaw.customProgramCacheKey = () => 'ashenford_win_emissive_v1';
+  windowMatRaw.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '// instance color reserved for emissive variation')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        #ifdef USE_INSTANCING_COLOR
+          totalEmissiveRadiance *= vColor;
+        #endif`
+      );
+  };
+  const windowSharedMat = applyFogOfWar(windowMatRaw, fogUniforms);
+
+  const assignWindowEmissiveColors = (inst: THREE.InstancedMesh, count: number, seedOffset: number): void => {
+    const winColor = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const h = ((Math.sin((i + 1 + seedOffset) * 78.233) * 43758.5453) % 1 + 1) % 1;
+      if (h < 0.16) {
+        // ~16% dark/unlit windows for natural lived-in variation
+        winColor.setRGB(0.05, 0.05, 0.05);
+      } else {
+        const lum = 0.56 + h * 0.58; // 0.56..1.14 varied candle/hearth glow
+        const warmShift = 0.85 + ((h * 7.3) % 1) * 0.25;
+        winColor.setRGB(lum * warmShift, lum * 0.92, lum * 0.68);
+      }
+      inst.setColorAt(i, winColor);
+    }
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+  };
+
   if (windowMatsList.length > 0 && assets.windowDayTex) {
     const winInst = new THREE.InstancedMesh(windowGeo, windowSharedMat, windowMatsList.length);
     for (let i = 0; i < windowMatsList.length; i++) winInst.setMatrixAt(i, windowMatsList[i]);
     winInst.instanceMatrix.needsUpdate = true;
+    assignWindowEmissiveColors(winInst, windowMatsList.length, 17);
     winInst.castShadow = false;
     winInst.receiveShadow = true;
     winInst.frustumCulled = false;
@@ -778,7 +817,7 @@ export function buildAshenfordFortress(
     builtGroup.add(mergeStaticByMaterial(builtStatic, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
     if (bD1.length > 0 && assets.door1Tex) {
       const bd1Mat = applyFogOfWar(
-        new THREE.MeshStandardMaterial({ map: assets.door1Tex, alphaTest: 0.45, roughness: 0.86, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        new THREE.MeshStandardMaterial({ map: assets.door1Tex, alphaTest: 0.45, roughness: 0.86, metalness: 0.08, envMapIntensity: 0.32, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         fogUniforms
       );
       const bd1Inst = new THREE.InstancedMesh(doorGeo, bd1Mat, bD1.length);
@@ -788,7 +827,7 @@ export function buildAshenfordFortress(
     }
     if (bD2.length > 0 && assets.door2Tex) {
       const bd2Mat = applyFogOfWar(
-        new THREE.MeshStandardMaterial({ map: assets.door2Tex, alphaTest: 0.45, roughness: 0.86, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+        new THREE.MeshStandardMaterial({ map: assets.door2Tex, alphaTest: 0.45, roughness: 0.86, metalness: 0.08, envMapIntensity: 0.32, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
         fogUniforms
       );
       const bd2Inst = new THREE.InstancedMesh(doorGeo, bd2Mat, bD2.length);
@@ -800,6 +839,7 @@ export function buildAshenfordFortress(
       const bwInst = new THREE.InstancedMesh(windowGeo, windowSharedMat, bWin.length);
       for (let i = 0; i < bWin.length; i++) bwInst.setMatrixAt(i, bWin[i]);
       bwInst.instanceMatrix.needsUpdate = true;
+      assignWindowEmissiveColors(bwInst, bWin.length, w.cx * 0.3);
       builtGroup.add(bwInst);
     }
     for (const inst of createInstancedAsset(remasteredRoof4x6, bR6, fogUniforms, {
@@ -893,45 +933,45 @@ export function buildAshenfordFortress(
   placeProp(assets.propWaterTrough, stablesFac.cx + 2.8, plateauY, stablesFac.cz + 1.5, 0.15, 1.2);
   placeProp(assets.propWeaponRack, GATE_POS.x - 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.5, 0.25, 1.05);
 
-  for (const [mx, mz, ry] of [
-    [390.5, 1007.5, 0.28],
-    [409.5, 1008.0, -0.24],
-    [391.0, 1020.5, -0.20],
-    [409.5, 1020.5, 0.22],
+  for (const [mx, mz, ry, sc] of [
+    [389.6, 1007.2, 0.36, 1.03],
+    [410.8, 1009.4, -0.42, 0.96],
+    [392.4, 1021.8, -0.14, 0.98],
+    [408.2, 1018.8, 0.58, 1.04],
   ] as const) {
-    placeProp(assets.villageStall, mx, plateauY, mz, ry, 1.0);
+    placeProp(assets.villageStall, mx, plateauY, mz, ry, sc);
   }
   placeProp(assets.propHayBale, 418.2, plateauY - 0.10, 974.4, 0.4, 1.05);
   placeProp(assets.propWaterTrough, 423.4, plateauY - 0.10, 972.8, 0.0, 1.15);
   placeProp(assets.villageBarrel, 405.8, plateauY - 0.04, 977.4, 0.2, 0.96);
   placeProp(assets.villageBarrel, 407.1, plateauY - 0.04, 977.6, -0.5, 0.92);
   for (const [x, z, ry, s] of [
-    [389.2, 1006.2, 0.25, 1.2],
-    [411.2, 1009.8, -0.4, 1.2],
-    [389.8, 1022.4, 0.5, 1.2],
-    [411.5, 1022.2, -0.3, 1.18],
-    [apothFac.cx + 2.0, apothFac.cz - 0.5, 0.3, 1.2],
-    [393.5, 986.5, 0.1, 1.25],
-    [407.0, 986.5, -0.35, 1.25],
+    [388.2, 1005.8, 0.42, 1.24],
+    [411.8, 1010.8, -0.55, 1.14],
+    [390.6, 1023.4, 0.72, 1.28],
+    [407.2, 1020.6, -0.22, 1.08],
+    [apothFac.cx + 2.2, apothFac.cz - 0.6, 0.48, 1.2],
+    [393.1, 987.2, 0.18, 1.22],
+    [407.8, 985.8, -0.46, 1.16],
   ] as const) {
     placeProp(assets.crate, x, plateauY, z, ry, s);
   }
-  for (const [x, z, ry] of [
-    [416.0, 1006.5, 0.55],
-    [388.5, 1033.5, -0.4],
+  for (const [x, z, ry, s] of [
+    [414.8, 1005.6, 0.72, 0.98],
+    [387.8, 1032.4, -0.58, 0.92],
   ] as const) {
-    placeProp(assets.wagon, x, plateauY, z, ry, 0.95);
+    placeProp(assets.wagon, x, plateauY, z, ry, s);
   }
-  for (const [bx, bz, ry] of [
-    [392.0, 1009.5, 0.4],
-    [411.2, 1006.2, -0.3],
-    [396.5, 987.2, 0.9],
-    [435.5, 1004.5, -0.6],
-    [366.8, 1024.5, 0.2],
-    [407.8, 1021.8, 0.7],
-    [393.0, 1019.2, -0.4],
+  for (const [bx, bz, ry, s] of [
+    [391.4, 1009.8, 0.4, 0.95],
+    [412.1, 1007.4, -0.3, 0.88],
+    [395.8, 987.6, 0.9, 0.92],
+    [435.5, 1004.5, -0.6, 0.94],
+    [366.8, 1024.5, 0.2, 0.96],
+    [409.2, 1021.2, 0.7, 0.89],
+    [394.2, 1019.6, -0.4, 0.93],
   ] as const) {
-    placeProp(assets.villageBarrel, bx, plateauY, bz, ry, 0.92);
+    placeProp(assets.villageBarrel, bx, plateauY, bz, ry, s);
   }
   const courtyardWoodGeo = new THREE.Group();
   const addCourtyardWood = (sx: number, sy: number, sz: number, px: number, py: number, pz: number, ry = 0) => {
@@ -940,34 +980,35 @@ export function buildAshenfordFortress(
     m.rotation.y = ry;
     courtyardWoodGeo.add(m);
   };
-  addCourtyardWood(1.85, 0.14, 0.52, 395.2, plateauY + 0.44, 1014.0, Math.PI / 2);
-  addCourtyardWood(1.85, 0.14, 0.52, 404.8, plateauY + 0.44, 1014.0, Math.PI / 2);
-  addCourtyardWood(1.45, 0.44, 0.72, 392.4, plateauY + 0.22, 991.8, 0.15);
-  addCourtyardWood(1.45, 0.44, 0.72, 408.2, plateauY + 0.22, 991.8, -0.15);
+  addCourtyardWood(1.85, 0.14, 0.52, 395.4, plateauY + 0.44, 1013.4, 1.38);
+  addCourtyardWood(1.85, 0.14, 0.52, 404.2, plateauY + 0.44, 1016.8, -0.35);
+  addCourtyardWood(1.45, 0.44, 0.72, 391.6, plateauY + 0.22, 991.2, 0.24);
+  addCourtyardWood(1.65, 0.28, 0.68, 409.4, plateauY + 0.14, 993.6, -0.62);
   stationPropsGroup.add(courtyardWoodGeo);
 
   group.add(mergeStaticByMaterial(stationPropsGroup, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
 
-  // 7. 7 Garrison Courtyard Shade Trees
+  // 7. 7 Garrison Courtyard Shade Trees (asymmetric sizes & varied mossy/olive tints)
   const shadeTreeMats: THREE.Matrix4[] = [];
-  for (const [tx, tz, sc, ry] of [
-    [356.0, 995.5, 0.85, 0.3],
-    [393.0, 998.0, 0.78, 1.2],
-    [408.5, 997.5, 0.80, 2.1],
-    [443.5, 998.0, 0.88, 0.9],
-    [356.5, 1032.5, 0.84, 1.7],
-    [407.0, 1029.5, 0.78, 2.8],
-    [444.0, 1031.0, 0.85, 0.5],
+  const shadeTreeColors = [0x688446, 0x5b783c, 0x728c4b, 0x546e38, 0x6c8642, 0x5e7c44, 0x768e50];
+  for (const [tx, tz, sc, ry, yOff] of [
+    [355.4, 994.8, 0.92, 0.3, -0.10],
+    [391.8, 997.4, 0.72, 1.45, -0.06],
+    [409.8, 999.2, 0.84, 2.35, -0.12],
+    [444.2, 996.4, 0.96, 0.85, -0.14],
+    [357.8, 1033.4, 0.80, 1.95, -0.08],
+    [405.6, 1028.4, 0.76, 2.95, -0.10],
+    [443.1, 1031.8, 0.88, 0.42, -0.12],
   ]) {
-    dummy.position.set(tx, plateauY - 0.1, tz);
+    dummy.position.set(tx, plateauY + yOff, tz);
     dummy.rotation.set(0, ry, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
     shadeTreeMats.push(dummy.matrix.clone());
   }
   for (const inst of createInstancedAsset(assets.shadeTree, shadeTreeMats, fogUniforms, {
-    tintHex: 0x628040,
-    tintStrength: 0.25,
+    instanceColors: shadeTreeColors,
+    tintStrength: 0.28,
     castShadow: false,
     receiveShadow: false,
   })) {
@@ -985,6 +1026,7 @@ export function buildAshenfordFortress(
     prepareMatteMaterials(model, fogUniforms, {
       tintHex: hv.tintHex,
       tintStrength: hv.tintStrength,
+      envMapIntensity: 0.75,
       castShadow: false,
       receiveShadow: false,
     });

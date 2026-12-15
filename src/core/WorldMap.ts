@@ -305,50 +305,53 @@ function sampleCatmullRomPolyline(pts: RoadPolyline, subdivisions = 5): Array<re
 }
 
 const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
-  // Ashenford Gate -> Start -> Organic Forecourt Fork
+  // Ashenford Gate -> Start -> Organic Forecourt Curve
   [
     [GATE_POS.x, GATE_POS.z + 2],
     [START_POS.x, START_POS.z],
-    [400, 956],
+    [393, 954],
   ],
-  // Organic NE Branch -> Broken Bridge (510, 920) -> North Bank -> Ruined Watchtower (505, 882)
+  // Organic NE Branch -> Broken Bridge (510, 920) -> Curves cleanly South/East of Ruined Watchtower -> North Highway
   [
-    [400, 956],
-    [442, 944],
-    [486, 934],
-    [511.5, 928.5],
+    [404, 956],
+    [448, 943],
+    [488, 934],
+    [513.5, 931.0],
     [BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z],
-    [508.0, 910.0],
-    [506.0, 896.0],
-    [505.0, 882.0],
+    [506.8, 909.0],
+    [514.0, 896.0],
+    [519.0, 882.0],
+    [520.5, 842.0],
+    [516.5, 792.0],
+    [522.0, 748.0],
   ],
-  // Organic SW Story Trail: Capital Road (Cut Off) toward Valenhold
+  // Organic SW Story Trail: Curves organically west toward Valenhold Capital Cutoff
   [
-    [400, 956],
-    [358, 951],
-    [315, 948],
+    [362, 938],
+    [324, 946],
+    [276, 942],
     [CAPITAL_SIGNPOST_POS.x, CAPITAL_SIGNPOST_POS.z],
     [CAPITAL_BARRICADE_POS.x, CAPITAL_BARRICADE_POS.z],
     [42, 920],
   ],
-  // Organic NW Z1 Highway: Fork -> West Bridge (flush south/center/north pin) -> Roadside Pocket -> Chokepoint 1
+  // Organic NW Z1 Highway: Forecourt -> Curved Valley Road -> West Bridge (190, 810) -> Roadside Pocket -> Chokepoint 1
   [
-    [400, 956],
-    [346, 938],
-    [286, 905],
-    [232, 864],
+    [393, 954],
+    [362, 938],
+    [308, 908],
+    [244, 868],
     [186.3, 819.3],
     [WEST_BRIDGE_POS.x, WEST_BRIDGE_POS.z],
     [193.7, 800.7],
-    [165, 760],
-    [265, 755],
-    [405, 770],
+    [172, 762],
+    [268, 756],
+    [404, 772],
     [522, 748],
-    [615, 712],
-    [665, 678],
+    [614, 714],
+    [666, 680],
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
   ],
-  // Short entrance driveway spur -> Waystation 1 (18m off road centerline, South entrance)
+  // Short entrance driveway spur -> Waystation 1 (South entrance)
   [
     [522, 748],
     [WAYSTATION_1_POS.x, WAYSTATION_1_POS.z + 6],
@@ -356,54 +359,48 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
   ],
   // Z1 Spur -> Overgrown Supply Convoy
   [
-    [165, 760],
-    [180, 725],
+    [172, 762],
+    [182, 728],
     [195, 700],
   ],
-  // Z1 Spur -> Ruined Watchtower (approached from North Highway & Broken Bridge North Bank)
-  [
-    [522, 748],
-    [515, 818],
-    [505, 882],
-  ],
-  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (flush pin) -> Roadside Pocket -> Chokepoint 2
+  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (485, 470) -> Roadside Pocket -> Chokepoint 2
   [
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
-    [630, 588],
-    [540, 520],
-    [488.0, 479.5],
+    [626, 594],
+    [544, 524],
+    [488.5, 480.5],
     [Z2_BRIDGE_POS.x, Z2_BRIDGE_POS.z],
-    [482.0, 460.5],
-    [415, 442],
+    [481.5, 459.5],
+    [418, 444],
     [348, 430],
-    [235, 412],
-    [145, 378],
+    [238, 412],
+    [146, 378],
     [CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z],
   ],
-  // Short entrance driveway spur -> Waystation 2 (18m off road centerline, South entrance)
+  // Short entrance driveway spur -> Waystation 2 (South entrance)
   [
     [348, 430],
     [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z + 6],
     [WAYSTATION_2_POS.x, WAYSTATION_2_POS.z],
   ],
-  // Z2 Spur -> Dry Sunken Alchemy Outpost East Causeway (stops cleanly on dry bank outside 2x swamp water!)
+  // Z2 Spur -> Dry Sunken Alchemy Outpost East Causeway (stops cleanly on dry bank outside swamp basin)
   [
-    [540, 520],
-    [492, 542],
+    [544, 524],
+    [498, 541],
     [466, 546],
   ],
   // Z3 Ash Scar Highway: Chokepoint 2 -> Shattered Siege Battery -> Boss Crater SW Breach
   [
     [CHOKEPOINT_2_POS.x, CHOKEPOINT_2_POS.z],
-    [178, 285],
-    [260, 200],
-    [395, 148],
+    [174, 290],
+    [256, 204],
+    [388, 152],
     [BOSS_CRATER_POS.x, BOSS_CRATER_POS.z],
   ],
 ];
 
 const SMOOTH_ROAD_POLYLINES: readonly RoadPolyline[] = RAW_ROAD_POLYLINES.map((p) =>
-  sampleCatmullRomPolyline(p, 5)
+  sampleCatmullRomPolyline(p, 8)
 );
 
 export function getMainRoadPolylines(): ReadonlyArray<ReadonlyArray<readonly [number, number]>> {
@@ -664,6 +661,13 @@ export class WorldMap {
    * Worn packed-dirt lanes inside Ashenford connecting plaza & main road to houses, Blacksmith, Apothecary, and Stables.
    */
   public getCourtyardDirtWeight(x: number, z: number): number {
+    // Exterior NE North Gate Paddock earth patch so fence posts sit firmly in mud/earth
+    if (x >= 415.0 && x <= 426.5 && z >= 969.5 && z <= 979.2) {
+      const dx = Math.abs(x - 420.5) / 5.5;
+      const dz = Math.abs(z - 974.2) / 4.4;
+      const padDist = Math.hypot(dx, dz);
+      return clamp((1 - smoothstep(0.55, 1.05, padDist)) * 0.85, 0, 1);
+    }
     if (
       x < ASHENFORD_BOUNDS.minX + 1.5 ||
       x > ASHENFORD_BOUNDS.maxX - 1.5 ||
@@ -851,16 +855,16 @@ export class WorldMap {
       hill += bowl + rim;
     }
 
-    // 2x Expanded Sunken Alchemy Outpost shallow swamp basin (y ~ -0.06m, Tamsin camp (466.5, 538.5) & East road pad stay dry >= 0.62m)
+    // 2x Expanded Sunken Alchemy Outpost sculpted mud basin (y ~ -1.15m floor -> distinct 1.7-1.9m sunken bowl beneath 0.34m water, while Tamsin camp (466.5, 538.5) & East road stay dry)
     const swDx = x - SWAMP_BASIN_CENTER.x;
     const swDz = z - SWAMP_BASIN_CENTER.z;
     const swD = Math.hypot(swDx, swDz);
-    if (swD < 27.5) {
-      const basinMask = 1 - smoothstep(11.0, 26.5, swD);
+    if (swD < 28.0) {
+      const basinMask = 1 - smoothstep(11.5, 27.0, swD);
       const tamsinDryPad = 1 - smoothstep(5.5, 10.5, Math.hypot(x - 466.5, z - 538.5));
       const eastRoadPad = smoothstep(459.5, 466.0, x) * (1 - smoothstep(4.5, 9.0, Math.abs(z - 550.0)));
       const effectiveSink = basinMask * Math.max(0, 1 - Math.max(tamsinDryPad, eastRoadPad));
-      hill = hill * (1 - effectiveSink * 0.94) - 0.06 * (effectiveSink * 0.94);
+      hill = hill * (1 - effectiveSink * 0.96) - 1.15 * (effectiveSink * 0.96);
     }
 
     // Ruined Watchtower sits proudly on a raised bluff overlook (y ~ 1.65m)
@@ -1167,18 +1171,20 @@ export class WorldMap {
       }
     }
 
-    // Pinch-free 8-10m wide navigable corridor across all bridges (including Broken Bridge emergency timber planks)
+    // Contiguous navigable corridors across all bridges (including full Broken Bridge emergency timber approach)
     for (const b of this.bridges) {
-      const minCx = clamp(Math.floor((b.x - 16) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
-      const maxCx = clamp(Math.ceil((b.x + 16) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
-      const minCz = clamp(Math.floor((b.z - 16) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
-      const maxCz = clamp(Math.ceil((b.z + 16) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+      const maxAlongOpen = b.broken ? b.halfLength + 4.5 : b.halfLength + 2.5;
+      const maxAcrossOpen = b.broken ? b.halfWidth + 1.8 : 3.25;
+      const minCx = clamp(Math.floor((b.x - 18) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+      const maxCx = clamp(Math.ceil((b.x + 18) / NAV_CELL_SIZE), 0, NAV_COLS - 1);
+      const minCz = clamp(Math.floor((b.z - 18) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
+      const maxCz = clamp(Math.ceil((b.z + 18) / NAV_CELL_SIZE), 0, NAV_ROWS - 1);
       for (let cz = minCz; cz <= maxCz; cz++) {
         for (let cx = minCx; cx <= maxCx; cx++) {
           const wx = cx * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
           const wz = cz * NAV_CELL_SIZE + NAV_CELL_SIZE * 0.5;
           const loc = this.toBridgeLocal(wx, wz, b);
-          if (Math.abs(loc.across) <= b.halfWidth + 1.8 && Math.abs(loc.along) <= b.halfLength + 2.5) {
+          if (Math.abs(loc.across) <= maxAcrossOpen && Math.abs(loc.along) <= maxAlongOpen) {
             const idx = cz * NAV_COLS + cx;
             this.terrainGrid[idx] = 'bridge';
             this.solidGrid[idx] = 0;
@@ -1218,7 +1224,7 @@ export class WorldMap {
   }
 
   private isNearClearingOrRoad(x: number, z: number): boolean {
-    if (this.getRoadBlend(x, z) > 0.10) return true;
+    if (this.getRoadBlend(x, z) > 0.08 || this.getDistanceToRoadM(x, z) < 7.0) return true;
     // Open 30-40m military firing clearance around Ashenford's outer walls (315..485, 942..1085)
     if (
       x >= ASHENFORD_BOUNDS.minX - 35 &&
@@ -1228,8 +1234,8 @@ export class WorldMap {
     ) {
       return true;
     }
-    if (this.riverInfoAt(x, z).bankDist < 4.5 || this.bridgeAt(x, z)) return true;
-    if (Math.hypot(x - BROKEN_BRIDGE_POS.x, z - BROKEN_BRIDGE_POS.z) < 18) return true;
+    if (this.riverInfoAt(x, z).bankDist < 5.0 || this.bridgeAt(x, z)) return true;
+    if (Math.hypot(x - BROKEN_BRIDGE_POS.x, z - BROKEN_BRIDGE_POS.z) < 20) return true;
     if (Math.abs(z - this.ridge1CenterZ(x)) < 14.0 || Math.abs(z - this.ridge2CenterZ(x)) < 14.0) return true;
     if (Math.hypot(x - START_POS.x, z - START_POS.z) < 12) return true;
     if (Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) < 14) return true;
@@ -1261,7 +1267,7 @@ export class WorldMap {
         if (insidePlayable) continue;
         const px = x + (rng() - 0.5) * 9.0;
         const pz = z + (rng() - 0.5) * 9.0;
-        if (this.riverInfoAt(px, pz).inRiver) continue;
+        if (this.riverInfoAt(px, pz).bankDist < 4.5 || this.getDistanceToRoadM(px, pz) < 7.0) continue;
         const zId = zoneForWorldZ(clamp(pz, 0, WORLD_DEPTH));
         const kind: TreeSpawnDef['kind'] = zId === 3 ? 'dead1' : 'pine2';
         this.vistaTrees.push({
@@ -1285,7 +1291,10 @@ export class WorldMap {
         const isBorder = px < 28 || px > WORLD_WIDTH - 28 || pz > WORLD_DEPTH - 24;
 
         if (!isBorder && this.isNearClearingOrRoad(px, pz)) continue;
-        if (this.riverInfoAt(px, pz).inRiver) continue;
+        if (this.riverInfoAt(px, pz).bankDist < 4.8) continue;
+        if (!isBorder && (this.getDistanceToRoadM(px, pz) < 7.2 || Math.hypot(px - BROKEN_BRIDGE_POS.x, pz - BROKEN_BRIDGE_POS.z) < 20)) {
+          continue;
+        }
 
         const w = this.getBiomeWeights(px, pz);
         if (!isBorder && w.mud > 0.45) continue;
@@ -1372,7 +1381,8 @@ export class WorldMap {
           const px = x + (rng() - 0.5) * 6.0;
           const pz = riverFn(px) + side * (5.8 + rng() * 2.6) * invHyp;
           if (px < 8 || px > WORLD_WIDTH - 8 || pz < 8 || pz > WORLD_DEPTH - 8) continue;
-          if (this.bridgeAt(px, pz) || this.getRoadBlend(px, pz) > 0.3) continue;
+          if (this.bridgeAt(px, pz) || this.getRoadBlend(px, pz) > 0.25 || this.getDistanceToRoadM(px, pz) < 6.8) continue;
+          if (Math.hypot(px - BROKEN_BRIDGE_POS.x, pz - BROKEN_BRIDGE_POS.z) < 15) continue;
           const isBush = rId === 1 && rng() < 0.55;
           this.riverProps.push({
             x: px,
@@ -1413,7 +1423,7 @@ export class WorldMap {
           continue;
         }
 
-        if (this.isNearClearingOrRoad(px, pz) || this.getDistanceToRoadM(px, pz) < 6.5) continue;
+        if (this.isNearClearingOrRoad(px, pz) || this.getDistanceToRoadM(px, pz) < 7.0) continue;
         if (rng() > 0.58) continue;
         const pKind: PropSpawnDef['kind'] =
           zId === 3
@@ -1425,10 +1435,32 @@ export class WorldMap {
               : rng() < 0.62
                 ? 'bush'
                 : 'rock1';
+        let propX = px;
+        let propZ = pz;
+        if (pKind === 'bush' && this.trees.length > 0) {
+          // Cluster isolated Z1 green bushes naturally against nearby Z1 tree trunks instead of open empty lawn
+          let anchorTree: TreeSpawnDef | null = null;
+          let bestDistSq = 12 * 12;
+          for (let ti = 0; ti < this.trees.length; ti += 3) {
+            const tr = this.trees[ti];
+            if (tr.zone !== 1) continue;
+            const dSq = (tr.x - px) * (tr.x - px) + (tr.z - pz) * (tr.z - pz);
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              anchorTree = tr;
+            }
+          }
+          if (!anchorTree) continue;
+          const a = rng() * Math.PI * 2;
+          const rOff = 1.9 + rng() * 1.4;
+          propX = anchorTree.x + Math.cos(a) * rOff;
+          propZ = anchorTree.z + Math.sin(a) * rOff;
+          if (this.getDistanceToRoadM(propX, propZ) < 6.5 || this.riverInfoAt(propX, propZ).bankDist < 3.5) continue;
+        }
         this.props.push({
-          x: px,
-          y: this.getHeight(px, pz) - 0.05,
-          z: pz,
+          x: propX,
+          y: this.getHeight(propX, propZ) - 0.05,
+          z: propZ,
           scale: pKind.startsWith('mush_') ? 1.05 + rng() * 0.45 : 0.9 + rng() * 0.35,
           yaw: rng() * Math.PI * 2,
           zone: zId,
@@ -1625,6 +1657,13 @@ export class WorldMap {
       if (cx < 0 || cx >= NAV_COLS || cz < 0 || cz >= NAV_ROWS) return true;
 
       const bridgeHere = this.bridgeAt(px, pz);
+      if (bridgeHere && !bridgeHere.broken) {
+        const loc = this.toBridgeLocal(px, pz, bridgeHere);
+        // Solid stone bridge parapet side rails: force crossing along open bridge deck only
+        if (Math.abs(loc.along) <= bridgeHere.halfLength - 0.8 && Math.abs(loc.across) >= 3.35) {
+          return true;
+        }
+      }
       if (!bridgeHere && this.solidGrid[cz * NAV_COLS + cx] === 1) return true;
 
       if (Math.hypot(px - CAPITAL_BARRICADE_POS.x, pz - CAPITAL_BARRICADE_POS.z) <= 7.8) return true;

@@ -53,14 +53,15 @@ describe('Gate 5.1B — Wartales 3D World Remaster, DoubleSide Foliage & ACES Ca
     expect(fs.existsSync(path.join(WORLD_DIR, 'sprites', 'blight_fissure_glow.webp'))).toBe(false);
   });
 
-  it('validates all 16 remaster GLBs + all 13 un-simplified biome_treegen GLBs, minY=0 grounding, and FogOfWar pure slate-mix shader', () => {
+  it('validates all 16 remaster GLBs + all 12 un-simplified biome_treegen GLBs, minY=0 grounding, and FogOfWar pure slate-mix shader', () => {
     const manifestPath = path.join(WORLD_DIR, 'remaster', 'remaster_manifest.json');
     expect(fs.existsSync(manifestPath)).toBe(true);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
     expect(manifest.version).toBe('5.1D-2');
     expect(manifest.models).toHaveLength(16);
-    expect(manifest.biome).toHaveLength(13);
+    expect(manifest.biome).toHaveLength(12);
+    expect(fs.existsSync(path.join(WORLD_DIR, 'biome', 'lichen-reindeer.glb'))).toBe(false);
 
     for (const b of manifest.biome) {
       const fullPath = path.join(WORLD_DIR, b.path);

@@ -49,6 +49,11 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
       expect(mat.uniforms.uSkyColor).toBeDefined();
       expect(mat.uniforms.uTime).toBeDefined();
     }
+    for (const owMat of [river.material, swamp.material]) {
+      expect(owMat.uniforms.uTimeBrightness).toBeDefined();
+      expect(owMat.fragmentShader).toContain('uFogTex');
+      expect(owMat.fragmentShader).toContain('uTimeBrightness');
+    }
 
     // Swamp anti-Z-fighting guard
     expect(swamp.material.polygonOffset).toBe(true);
@@ -69,8 +74,8 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
   it('syncs Sunken Outpost swamp basin, dry Tamsin/approach pads, 2x enlarged Boss Crater heightmap, and North Gate road cutoff', () => {
     const map = new WorldMap();
 
-    // Sunken Alchemy Outpost 2x basin < SWAMP_WATER_LEVEL, while Tamsin (466.5, 538.5) & East road stay strictly dry
-    expect(map.getHeight(OUTPOST_SWAMP_CENTER.x, OUTPOST_SWAMP_CENTER.z)).toBeLessThan(SWAMP_WATER_LEVEL - 0.08);
+    // Sunken Alchemy Outpost 2x basin < -0.7m (submerged below SWAMP_WATER_LEVEL), while Tamsin (466.5, 538.5) & East road stay strictly dry
+    expect(map.getHeight(OUTPOST_SWAMP_CENTER.x, OUTPOST_SWAMP_CENTER.z)).toBeLessThan(-0.7);
     expect(map.getHeight(466.5, 538.5)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
     expect(map.getHeight(466.0, 550.0)).toBeGreaterThan(SWAMP_WATER_LEVEL + 0.08);
     expect(map.getWalkableHeight(466.5, 538.5)).toBeCloseTo(map.getHeight(466.5, 538.5), 4);

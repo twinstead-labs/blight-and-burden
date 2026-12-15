@@ -70,9 +70,30 @@ describe('Gate 3.0D 800x1120m Canon Blueprint Pathfinder & Pinch-Free Diagonal B
       { z1: false, z2: false }
     );
     expect(bridgeRoute.reachable).toBe(true);
+    expect(bridgeRoute.totalDistanceM).toBeLessThan(80);
+
+    for (const tier of ['backpack', 'cart'] as const) {
+      const directBroken = findWorldPath(
+        map,
+        { x: 510, z: 926 },
+        { x: 508, z: 906 },
+        tier,
+        ['vanguard', 'hunter'],
+        { z1: false, z2: false }
+      );
+      expect(directBroken.reachable).toBe(true);
+      expect(directBroken.totalDistanceM).toBeLessThan(30);
+    }
   });
 
-  it('explicitly crosses BOTH 8-10m wide diagonal bridges (West Bridge & Z2 Bridge) with Expedition Cart with zero pinching', () => {
+  it('explicitly crosses BOTH 8-10m wide diagonal bridges (West Bridge & Z2 Bridge) with Expedition Cart with zero pinching and solid bridge parapets', () => {
+    const westBridge = map.bridges.find((b) => b.id === 'west_bridge')!;
+    const nx = Math.cos(westBridge.yaw);
+    const nz = -Math.sin(westBridge.yaw);
+    expect(map.isSolidAt(westBridge.x, westBridge.z, 0.25)).toBe(false);
+    expect(map.isSolidAt(westBridge.x + nx * 4.2, westBridge.z + nz * 4.2, 0.25)).toBe(true);
+    expect(map.isSolidAt(westBridge.x - nx * 4.2, westBridge.z - nz * 4.2, 0.25)).toBe(true);
+
     const westLocal = findWorldPath(
       map,
       { x: 235, z: 868 },
@@ -85,7 +106,7 @@ describe('Gate 3.0D 800x1120m Canon Blueprint Pathfinder & Pinch-Free Diagonal B
     const westRes = findWorldPath(
       map,
       START_POS,
-      WAYSTATION_1_POS,
+      { x: 195, z: 700 },
       'cart',
       ['vanguard'],
       { z1: false, z2: false }

@@ -5,10 +5,33 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 export const MIXAMO_CLIP_ALIASES: Record<string, string> = {
   hit_react: 'hit_react_small_form_front',
   hit_react_heavy: 'hit_react_large_form_front',
-  idle_warrior: 'idle_warior',
+  idle_warrior: 'idle',
   attack: 'attack_melee',
   cast: 'cast_skill',
 };
+
+export const BLOCKED_MIXAMO_CLIPS = new Set<string>(['idle_1', 'idle_warior', 'idle_warrior']);
+
+export function getCrewIdleClipOrder(roleOrRigId: string): readonly string[] {
+  switch (roleOrRigId) {
+    case 'cook':
+    case 'bramwell_brute':
+      return ['idle_ready', 'idle'];
+    case 'vanguard':
+    case 'torin_paladin':
+    case 'scout':
+    case 'pip_heraklios':
+    case 'hunter':
+    case 'rowan_erika':
+    case 'herbalist':
+    case 'oona_arissa':
+    case 'tinker':
+    case 'tamsin_dreyar':
+      return ['idle'];
+    default:
+      return ['idle', 'idle_ready'];
+  }
+}
 
 export function normalizeMixamoBoneName(raw: string): string {
   const leaf = raw.includes('|') ? raw.slice(raw.lastIndexOf('|') + 1) : raw;
@@ -39,7 +62,8 @@ export function resolveMixamoClip(
   clips: readonly THREE.AnimationClip[],
   requestedName: string
 ): THREE.AnimationClip | null {
-  const key = normalizeMixamoClipName(requestedName);
+  const rawKey = normalizeMixamoClipName(requestedName);
+  const key = BLOCKED_MIXAMO_CLIPS.has(rawKey) ? 'idle' : rawKey;
   const direct = clips.find((c) => c.name === key || normalizeMixamoClipName(c.name) === key);
   if (direct) return direct;
   const aliased = MIXAMO_CLIP_ALIASES[key];

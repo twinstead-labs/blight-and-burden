@@ -962,7 +962,6 @@ async function processBiomeTreegen(io) {
     { file: 'fern_deer.glb', texSize: 256, cutoutCard: true },
     { file: 'fungus_morel.glb', texSize: 256, cutoutCard: false },
     { file: 'fungus_bird.glb', texSize: 256, cutoutCard: false },
-    { file: 'lichen-reindeer.glb', texSize: 256, cutoutCard: false },
     { file: 'debris_mossy_fallen.glb', texSize: 256, cutoutCard: false },
     { file: 'debris_splintered_stump.glb', texSize: 256, cutoutCard: false },
     { file: 'debris_exposed_root_fan.glb', texSize: 256, cutoutCard: false },
@@ -972,7 +971,7 @@ async function processBiomeTreegen(io) {
   ];
 
   const outputs = [];
-  console.log('\n--- Exporting 13 biome_treegen GLBs (NO simplify, texture compression + minY=0 snap) ---');
+  console.log('\n--- Exporting 12 biome_treegen GLBs (NO simplify, texture compression + minY=0 snap) ---');
   for (const spec of specs) {
     const srcPath = path.join(srcDir, spec.file);
     const doc = await io.read(srcPath);
