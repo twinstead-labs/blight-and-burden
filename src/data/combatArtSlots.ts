@@ -93,10 +93,10 @@ export function getSkillIconUrl(skillId: string): string | null {
 }
 
 export const EPILOGUE_BANNER_ART: Record<EpilogueBannerSlotId, EpilogueBannerArtSlot> = {
-  dawn: { id: 'dawn', expectedStem: 'epilogue_dawn_over_ashenford', activeUrl: null },
-  bastion: { id: 'bastion', expectedStem: 'epilogue_hard_won_bastion', activeUrl: null },
-  ashes: { id: 'ashes', expectedStem: 'epilogue_ashes_at_the_gate', activeUrl: null },
-  fallen: { id: 'fallen', expectedStem: 'epilogue_ashenford_fallen', activeUrl: null },
+  dawn: { id: 'dawn', expectedStem: 'epilogue_dawn_over_ashenford', activeUrl: 'assets/story/epilogue_04.webp' },
+  bastion: { id: 'bastion', expectedStem: 'epilogue_hard_won_bastion', activeUrl: 'assets/story/epilogue_01.webp' },
+  ashes: { id: 'ashes', expectedStem: 'epilogue_ashes_at_the_gate', activeUrl: 'assets/story/epilogue_08.webp' },
+  fallen: { id: 'fallen', expectedStem: 'epilogue_ashenford_fallen', activeUrl: 'assets/story/epilogue_fallen.webp' },
 };
 
 export const epilogueBannerArt = EPILOGUE_BANNER_ART;

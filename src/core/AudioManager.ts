@@ -165,7 +165,13 @@ export class AudioManager {
   private footstepBus: GainNode | null = null;
   private combatMusicBus: GainNode | null = null;
   private combatSfxBus: GainNode | null = null;
+  private voBus: GainNode | null = null;
   private heartbeatGain: GainNode | null = null;
+  private cutsceneActive = false;
+  private activeVoSource: AudioBufferSourceNode | null = null;
+  private activeVoGain: GainNode | null = null;
+  private activeVoToken = 0;
+  private voBufferCache = new Map<string, AudioBuffer>();
 
   // Single-Bind HTMLAudioElement Tracking
   private activeBgmKey: BgmKey | null = null;
@@ -715,6 +721,11 @@ export class AudioManager {
     this.combatSfxBus.gain.value = COMBAT_SFX_BUS_NOMINAL;
     this.combatSfxBus.connect(this.dreadFilter);
 
+    // Voiceover bypasses dread lowpass filter so narration stays clear while obeying masterBus/limiter
+    this.voBus = ctx.createGain();
+    this.voBus.gain.value = 1.0;
+    this.voBus.connect(this.masterBus);
+
     // Heartbeat bypasses lowpass muffle so it remains chest-heavy while obeying masterBus
     this.heartbeatGain = ctx.createGain();
     this.heartbeatGain.gain.value = 1;
@@ -1184,8 +1195,9 @@ export class AudioManager {
     // Explicit guard: when dreadLevel === 0, lowpass stays wide open (>= 18000 Hz)
     const rawHz = this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
     this.lastFilterHz = Number.isFinite(rawHz) ? Math.max(650, Math.min(20000, rawHz)) : 20000;
-    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92);
-    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL;
+    const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
+    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck;
+    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL * cutDuck;
 
     if (this.dreadFilter) {
       this.dreadFilter.frequency.value = this.lastFilterHz;
@@ -1241,6 +1253,7 @@ export class AudioManager {
 
     const prevTension = this.homewardTensionActive;
     const shouldTension =
+      !this.cutsceneActive &&
       !this.inBattleMode &&
       this.state.carryingBlightCore &&
       !this.state.campaignCompleted &&
@@ -1392,9 +1405,159 @@ export class AudioManager {
     }
   }
 
+  public setCutsceneActive(active: boolean): void {
+    this.cutsceneActive = active;
+    if (this.ambienceBus) {
+      const cutDuck = active ? 0.22 : 1.0;
+      const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
+      this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+      this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.25);
+    }
+    if (active) {
+      this.homewardTensionActive = false;
+      this.activeBgmKey = null;
+      for (const k of ALL_BGM_KEYS) {
+        this.bgmTargets.set(k, 0);
+        const gNode = this.bgmGains.get(k);
+        if (gNode) this.rampGainSafe(gNode.gain, 0, 0.25);
+      }
+      for (const a of this.bgmEls.values()) {
+        if (!a.paused) a.pause();
+      }
+    }
+  }
+
+  public isCutsceneActive(): boolean {
+    return this.cutsceneActive;
+  }
+
+  public stopStoryVoiceover(): void {
+    this.activeVoToken++;
+    if (this.activeVoSource) {
+      try {
+        this.activeVoSource.onended = null;
+        this.activeVoSource.stop();
+        this.activeVoSource.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      this.activeVoSource = null;
+    }
+    if (this.activeVoGain) {
+      try {
+        this.activeVoGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.activeVoGain = null;
+    }
+  }
+
+  public playStoryVoiceover(audioUrl: string, onEnded?: () => void, onUnavailable?: () => void): void {
+    this.stopStoryVoiceover();
+    const token = this.activeVoToken;
+    if (this.destroyed || this.state.muted) {
+      onUnavailable?.();
+      return;
+    }
+
+    this.ensureAudioContext();
+    if (!this.ctx || typeof this.ctx.createBufferSource !== 'function') {
+      onUnavailable?.();
+      return;
+    }
+    if (this.ctx.state === 'suspended' && typeof this.ctx.resume === 'function') {
+      void this.ctx.resume().catch(() => {});
+    }
+
+    const startFromBuffer = (buf: AudioBuffer) => {
+      if (this.destroyed || this.state.muted || token !== this.activeVoToken || !this.ctx) {
+        return;
+      }
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.96;
+        src.connect(g);
+        g.connect(this.voBus ?? this.masterBus ?? this.ctx.destination);
+        src.onended = () => {
+          if (token === this.activeVoToken) {
+            this.activeVoSource = null;
+            onEnded?.();
+          }
+        };
+        this.activeVoSource = src;
+        this.activeVoGain = g;
+        src.start(0);
+      } catch {
+        if (token === this.activeVoToken) {
+          this.activeVoSource = null;
+          onUnavailable?.();
+        }
+      }
+    };
+
+    const cached = this.voBufferCache.get(audioUrl);
+    if (cached) {
+      startFromBuffer(cached);
+      return;
+    }
+
+    void this.decodeAudioSafe(audioUrl).then((decoded) => {
+      if (token !== this.activeVoToken || this.destroyed) return;
+      if (!decoded || this.state.muted) {
+        onUnavailable?.();
+        return;
+      }
+      this.voBufferCache.set(audioUrl, decoded);
+      startFromBuffer(decoded);
+    });
+  }
+
+  public playStoryCue(cue: 'none' | 'rupture' | 'tremor' | 'second_core'): void {
+    if (cue === 'none' || this.destroyed || this.state.muted || this.paused || !this.ctx) return;
+    if (this.ctx.state === 'suspended' || typeof this.ctx.createOscillator !== 'function') return;
+    try {
+      const t0 = this.ctx.currentTime ?? 0;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(cue === 'second_core' ? 74 : 58, t0);
+      osc.frequency.exponentialRampToValueAtTime(26, t0 + (cue === 'tremor' ? 1.35 : 1.55));
+
+      const peak = cue === 'second_core' ? 0.22 : 0.16;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.14);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.6);
+
+      osc.connect(g);
+      g.connect(this.dreadFilter ?? this.masterBus ?? this.ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 1.65);
+
+      if (cue === 'second_core') {
+        const roarBuf = this.combatSfxBuffers.get('sfx_monster_roar');
+        if (roarBuf && typeof this.ctx.createBufferSource === 'function') {
+          const rSrc = this.ctx.createBufferSource();
+          rSrc.buffer = roarBuf;
+          const rGain = this.ctx.createGain();
+          rGain.gain.value = 0.16;
+          rSrc.connect(rGain);
+          rGain.connect(this.combatSfxBus ?? this.masterBus ?? this.ctx.destination);
+          rSrc.start(t0 + 0.28);
+        }
+      }
+    } catch {
+      // Ignore Web Audio cue errors cleanly
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.battleAmbActive = false;
+    this.stopStoryVoiceover();
+    this.voBufferCache.clear();
     this.stopBattleAmbience();
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];

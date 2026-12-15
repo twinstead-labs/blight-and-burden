@@ -157,6 +157,7 @@ export class WorldProofState {
   public masterVolume = readPersistedMasterVolume();
   public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
+  public isCutsceneActive = false;
   public isAudioSuspended = false;
   public cameraYaw = 0;
   public villageLevels: VillageLevels = DEFAULT_VILLAGE_LEVELS();
@@ -1137,5 +1138,13 @@ export class WorldProofState {
     if (modalChanged) EventBus.emit('game:paused', open);
     if (audioChanged) EventBus.emit('audio:suspended', targetAudioSuspended);
     EventBus.emit('state:changed', undefined);
+  }
+
+  public setCutsceneActive(active: boolean): void {
+    if (this.isCutsceneActive !== active) {
+      this.isCutsceneActive = active;
+      EventBus.emit('story:cutscene-state', active);
+    }
+    this.setModalOpen(active, false);
   }
 }

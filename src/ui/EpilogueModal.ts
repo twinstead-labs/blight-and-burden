@@ -1,3 +1,4 @@
+import type { AudioManager } from '../core/AudioManager.ts';
 import {
   canLoadSafeCheckpoint,
   evaluateFallenReport,
@@ -7,19 +8,22 @@ import {
 import { EventBus } from '../core/EventBus.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { getEpilogueBannerUrl } from '../data/combatArtSlots.ts';
+import { FALLEN_SLIDE } from '../data/story52Data.ts';
 
 export class EpilogueModal {
   private readonly root: HTMLElement;
   private readonly state: WorldProofState;
+  private readonly audio?: AudioManager;
   private readonly backdropEl: HTMLElement;
   private readonly modalEl: HTMLElement;
 
   private isOpen = false;
   private unsubs: Array<() => void> = [];
 
-  constructor(root: HTMLElement, state: WorldProofState) {
+  constructor(root: HTMLElement, state: WorldProofState, audio?: AudioManager) {
     this.root = root;
     this.state = state;
+    this.audio = audio;
 
     this.backdropEl = document.createElement('div');
     this.backdropEl.id = 'epilogue-modal-backdrop';
@@ -71,6 +75,7 @@ export class EpilogueModal {
   }
 
   public close(): void {
+    this.audio?.stopStoryVoiceover();
     if (!this.isOpen) return;
     this.isOpen = false;
     this.backdropEl.classList.add('hidden');
@@ -148,11 +153,12 @@ export class EpilogueModal {
   public openFallen(report: FallenReport): void {
     this.openCommon();
     EventBus.emit('combat:sfx', 'defeat');
+    this.audio?.playStoryVoiceover(FALLEN_SLIDE.audioUrl);
     this.modalEl.className = 'epilogue-modal bb-modal ep-fallen-theme';
 
     const bannerUrl = getEpilogueBannerUrl(report.bannerSlot);
     const bannerHtml = bannerUrl
-      ? `<div class="ep-banner-frame"><img src="${bannerUrl}" alt="${report.title}" /></div>`
+      ? `<div class="ep-banner-frame ep-banner-fallen"><img src="${bannerUrl}" alt="${report.title}" /></div>`
       : '';
 
     const checkpoint = canLoadSafeCheckpoint();
@@ -180,6 +186,7 @@ export class EpilogueModal {
       <div class="bb-divider"></div>
 
       <div class="ep-chronicle">
+        <p class="ep-fallen-quote">${FALLEN_SLIDE.subtitle}</p>
         <p class="ep-para">${report.summary}</p>
       </div>
 
@@ -223,6 +230,7 @@ export class EpilogueModal {
   }
 
   public destroy(): void {
+    this.audio?.stopStoryVoiceover();
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
     this.backdropEl.remove();

@@ -3666,7 +3666,7 @@ export class DioramaScene {
       if (this.activeCombatScene) return;
       const targetEl = e.target as HTMLElement | null;
       if (targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName)) return;
-      if (this.state.isModalOpen) return;
+      if (this.state.isCutsceneActive || this.state.isModalOpen) return;
 
       const k = e.key.toLowerCase();
       this.keysDown.add(k);
@@ -4966,7 +4966,7 @@ export class DioramaScene {
     this.syncHomewardPursuitMeshes();
     EventBus.emit('combat:sfx', 'victory');
     EventBus.emit('save:request', 'Campaign Victory');
-    EventBus.emit('epilogue:open', report);
+    EventBus.emit('story:play-epilogue', report);
   }
 
   private syncDefeatedGatekeepers(): void {
@@ -5732,6 +5732,14 @@ export class DioramaScene {
 
   public getAudioDebugState() {
     return this.audio.getAudioDebugState();
+  }
+
+  public getAudioManager(): AudioManager {
+    return this.audio;
+  }
+
+  public unlockAudioFromUserGesture(): void {
+    this.audio.unlockFromUserGesture();
   }
 
   public getCameraYaw(): number {

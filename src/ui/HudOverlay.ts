@@ -103,7 +103,6 @@ export class HudOverlay {
     this.root = root;
     this.state = state;
     this.renderShell();
-    document.getElementById('boot-splash')?.remove();
     this.bindEvents();
     this.sync();
     this.showToast({ text: 'Click ground or hold WASD (+Shift Sprint) · [Z] Reset Camera · [P/Esc] Pause & Settings', tone: 'amber' });
@@ -185,6 +184,7 @@ export class HudOverlay {
             <button type="button" class="pause-btn bb-btn" id="btn-pause-save">Save Game</button>
             <button type="button" class="pause-btn bb-btn" id="btn-pause-load">Load Save</button>
             <button type="button" class="pause-btn bb-btn-danger danger" id="btn-pause-new">New Expedition</button>
+            <button type="button" class="pause-btn bb-btn" id="btn-pause-prologue">Replay Prologue</button>
             <span class="pause-save-status" id="pause-save-status"></span>
           </div>
 
@@ -360,6 +360,11 @@ export class HudOverlay {
       EventBus.emit('save:new', undefined);
     });
 
+    this.root.querySelector('#btn-pause-prologue')?.addEventListener('click', () => {
+      this.setPauseModalOpen(false);
+      EventBus.emit('story:play-prologue', undefined);
+    });
+
     this.pauseMuteBtn.addEventListener('click', () => {
       this.state.toggleMute();
     });
@@ -453,7 +458,7 @@ export class HudOverlay {
 
   private bindEvents(): void {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (this.inCombat) return;
+      if (this.inCombat || this.state.isCutsceneActive) return;
       const k = e.key.toLowerCase();
       const targetEl = e.target as HTMLElement | null;
       const typing = Boolean(targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName));
@@ -642,12 +647,18 @@ export class HudOverlay {
   }
 
   private updateLoading(p: LoadingProgressPayload): void {
+    const bootStatus = document.getElementById('boot-status');
+    const bootFill = document.getElementById('boot-progress-fill');
     if (p.done) {
       this.loadingEl.classList.add('done');
+      if (bootStatus) bootStatus.textContent = 'Expedition Ready · 100%';
+      if (bootFill) bootFill.style.width = '100%';
       return;
     }
     const pct = p.total > 0 ? Math.min(99, Math.round((p.loaded / p.total) * 100)) : 0;
     this.loadingEl.textContent = `Loading Expedition… ${pct}%`;
+    if (bootStatus) bootStatus.textContent = `Preparing Expedition… ${pct}%`;
+    if (bootFill) bootFill.style.width = `${pct}%`;
   }
 
   private updateFacilityBadges(badges: FacilityBadgeScreenItem[]): void {

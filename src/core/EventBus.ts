@@ -129,6 +129,9 @@ export interface EventMap {
   'epilogue:open': EpilogueReport;
   'epilogue:close': undefined;
   'campaign:failed': undefined;
+  'story:play-prologue': undefined;
+  'story:play-epilogue': EpilogueReport;
+  'story:cutscene-state': boolean;
 }
 
 type Listener<T> = (payload: T) => void;

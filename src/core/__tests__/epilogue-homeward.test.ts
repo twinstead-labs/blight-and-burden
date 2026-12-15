@@ -222,12 +222,19 @@ describe('Gate 4.3B — Homeward March, 100% Creep Loss & Dynamic Epilogue', () 
     expect(state.campaignFailed).toBe(false);
   });
 
-  it('provides zero-404 epilogueBannerArt slots with no literal image file extensions while unbacked', () => {
+  it('provides relative zero-404 epilogueBannerArt URLs backed by converted Gate 5.2 story WebPs', () => {
+    const expected: Record<EpilogueBannerSlotId, string> = {
+      dawn: 'assets/story/epilogue_04.webp',
+      bastion: 'assets/story/epilogue_01.webp',
+      ashes: 'assets/story/epilogue_08.webp',
+      fallen: 'assets/story/epilogue_fallen.webp',
+    };
     const keys: EpilogueBannerSlotId[] = ['dawn', 'bastion', 'ashes', 'fallen'];
     for (const k of keys) {
       expect(EPILOGUE_BANNER_ART[k]).toBeDefined();
-      expect(epilogueBannerArt[k].activeUrl).toBeNull();
-      expect(getEpilogueBannerUrl(k)).toBeNull();
+      expect(epilogueBannerArt[k].activeUrl).toBe(expected[k]);
+      expect(getEpilogueBannerUrl(k)).toBe(expected[k]);
+      expect(epilogueBannerArt[k].activeUrl?.startsWith('assets/')).toBe(true);
       expect(epilogueBannerArt[k].expectedStem).not.toMatch(/\.(png|jpg|jpeg|webp)$/i);
     }
   });

@@ -14,6 +14,7 @@ import { EpilogueModal } from './ui/EpilogueModal.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
 import { InventoryDrawer } from './ui/InventoryDrawer.ts';
 import { RecruitmentModal } from './ui/RecruitmentModal.ts';
+import { StoryCutscenePlayer } from './ui/StoryCutscenePlayer.ts';
 import { VillageModal } from './ui/VillageModal.ts';
 import { WorldMapModal } from './ui/WorldMapModal.ts';
 import { preloadAllUiAssets } from './ui/assetCache.ts';
@@ -27,6 +28,7 @@ if (!gameRoot || !hudRoot) {
 
 const state = new WorldProofState();
 const scene = createDioramaGame(gameRoot, state);
+const audio = scene.getAudioManager();
 preloadAllUiAssets(hudRoot);
 new HudOverlay(hudRoot, state);
 new InventoryDrawer(hudRoot, state);
@@ -34,17 +36,92 @@ new CampModal(hudRoot, state);
 new VillageModal(hudRoot, state);
 new WorldMapModal(hudRoot, state, scene);
 new RecruitmentModal(hudRoot, state);
-new EpilogueModal(hudRoot, state);
+new EpilogueModal(hudRoot, state, audio);
 new CombatHud(hudRoot, state);
+const storyPlayer = new StoryCutscenePlayer(hudRoot, state, audio);
+
+(window as unknown as Record<string, unknown>).__blightStory = {
+  isCutsceneActive: () => storyPlayer.isCutsceneActive(),
+};
+
+const bootSplashEl = document.getElementById('boot-splash');
+const bootLoadingWrapEl = document.getElementById('boot-loading-wrap');
+const bootActionsEl = document.getElementById('boot-actions');
+const btnTitleContinue = document.getElementById('btn-title-continue') as HTMLButtonElement | null;
+const btnTitleNew = document.getElementById('btn-title-new') as HTMLButtonElement | null;
+const btnTitlePrologue = document.getElementById('btn-title-prologue') as HTMLButtonElement | null;
+
+let titleScreenVisible = Boolean(bootSplashEl);
+if (titleScreenVisible) {
+  state.setModalOpen(true, false);
+}
+
+const hideBootSplash = () => {
+  titleScreenVisible = false;
+  if (!bootSplashEl) return;
+  bootSplashEl.classList.add('hidden');
+  state.setModalOpen(false, false);
+};
 
 const saved = loadFromStorage();
 if (saved) {
   scene.restoreFromSave(saved);
-  EventBus.emit('toast:show', {
-    text: `Resumed Day ${saved.day} · ${(saved.timeOfDayMinutes / 60).toFixed(0).padStart(2, '0')}h Expedition`,
-    tone: 'amber',
-  });
 }
+
+EventBus.on('loading:progress', (p) => {
+  if (!p.done || !bootSplashEl) return;
+  bootLoadingWrapEl?.classList.add('hidden');
+  bootActionsEl?.classList.remove('hidden');
+
+  const canContinue = hasSavedGame() && Boolean(saved);
+  if (btnTitleContinue) {
+    btnTitleContinue.classList.toggle('hidden', !canContinue);
+  }
+  if (btnTitleNew) {
+    btnTitleNew.className = canContinue ? 'bb-btn boot-btn' : 'bb-btn-primary boot-btn';
+  }
+});
+
+btnTitleContinue?.addEventListener('click', () => {
+  scene.unlockAudioFromUserGesture();
+  hideBootSplash();
+  if (saved) {
+    EventBus.emit('toast:show', {
+      text: `Resumed Day ${saved.day} · ${(saved.timeOfDayMinutes / 60).toFixed(0).padStart(2, '0')}h Expedition`,
+      tone: 'amber',
+    });
+  }
+});
+
+btnTitleNew?.addEventListener('click', () => {
+  scene.unlockAudioFromUserGesture();
+  hideBootSplash();
+  clearStorage();
+  scene.resetNewExpedition();
+  storyPlayer.playPrologue(() => {
+    EventBus.emit('toast:show', { text: 'Started fresh expedition at Ashenford Gate.', tone: 'amber' });
+  });
+});
+
+btnTitlePrologue?.addEventListener('click', () => {
+  scene.unlockAudioFromUserGesture();
+  hideBootSplash();
+  storyPlayer.playPrologue();
+});
+
+EventBus.on('story:play-prologue', () => {
+  scene.unlockAudioFromUserGesture();
+  if (titleScreenVisible) hideBootSplash();
+  storyPlayer.playPrologue();
+});
+
+EventBus.on('story:play-epilogue', (report) => {
+  scene.unlockAudioFromUserGesture();
+  if (titleScreenVisible) hideBootSplash();
+  storyPlayer.playEpilogueWithCredits(report, (r) => {
+    EventBus.emit('epilogue:open', r);
+  });
+});
 
 EventBus.on('save:request', (reason) => {
   const payload = state.buildSavePayload(scene.getFogEncoded());
@@ -67,9 +144,13 @@ EventBus.on('save:load', () => {
 });
 
 EventBus.on('save:new', () => {
+  scene.unlockAudioFromUserGesture();
+  if (titleScreenVisible) hideBootSplash();
   clearStorage();
   scene.resetNewExpedition();
-  EventBus.emit('toast:show', { text: 'Started fresh expedition at Ashenford Gate.', tone: 'amber' });
+  storyPlayer.playPrologue(() => {
+    EventBus.emit('toast:show', { text: 'Started fresh expedition at Ashenford Gate.', tone: 'amber' });
+  });
 });
 
 window.addEventListener('beforeunload', () => {
