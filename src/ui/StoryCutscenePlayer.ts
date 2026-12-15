@@ -2,6 +2,7 @@ import type { AudioManager } from '../core/AudioManager.ts';
 import type { EpilogueReport } from '../core/EpilogueSystem.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import {
+  END_CREDITS_BG_IMAGE,
   END_CREDITS_CARDS,
   END_CREDITS_TBC_TEXT,
   EPILOGUE_SLIDES,
@@ -24,10 +25,12 @@ export class StoryCutscenePlayer {
   private readonly adaptiveBadgeEl: HTMLElement;
   private readonly subtitleEl: HTMLElement;
   private readonly pipsEl: HTMLElement;
-  private readonly skipBtnEl: HTMLButtonElement;
+  private readonly skipInlineEl: HTMLButtonElement;
   private readonly creditsStageEl: HTMLElement;
+  private readonly creditsBgEl: HTMLImageElement;
   private readonly creditsCardsEl: HTMLElement;
   private readonly creditsTbcEl: HTMLElement;
+  private readonly creditsSkipInlineEl: HTMLButtonElement;
 
   private mode: CutsceneMode = 'none';
   private slides: readonly StorySlide[] = [];
@@ -71,17 +74,30 @@ export class StoryCutscenePlayer {
           </div>
           <div class="story-controls-row">
             <div class="story-pips" id="story-pips"></div>
-            <span class="story-hint-text">Click or press [Space] to continue</span>
+            <span class="story-hint-text">Click / [Space] Next</span>
+            <span class="story-hint-sep">·</span>
+            <button type="button" class="story-skip-inline" id="btn-story-skip">[Esc] Skip</button>
           </div>
         </div>
       </div>
 
       <div class="story-credits-stage hidden" id="story-credits-stage">
+        <img
+          class="story-credits-bg"
+          id="story-credits-bg"
+          src="${END_CREDITS_BG_IMAGE}"
+          alt=""
+          aria-hidden="true"
+          decoding="async"
+        />
         <div class="story-credits-track" id="story-credits-cards"></div>
         <div class="story-credits-tbc hidden" id="story-credits-tbc">${END_CREDITS_TBC_TEXT}</div>
+        <div class="story-credits-footer">
+          <span class="story-hint-text">Click / [Space]</span>
+          <span class="story-hint-sep">·</span>
+          <button type="button" class="story-skip-inline" id="btn-credits-skip">[Esc] Skip Credits</button>
+        </div>
       </div>
-
-      <button type="button" class="bb-btn story-skip-btn" id="btn-story-skip">[SKIP]</button>
     `;
 
     this.root.appendChild(this.overlayEl);
@@ -93,10 +109,12 @@ export class StoryCutscenePlayer {
     this.adaptiveBadgeEl = this.overlayEl.querySelector('#story-adaptive-badge')!;
     this.subtitleEl = this.overlayEl.querySelector('#story-subtitle-text')!;
     this.pipsEl = this.overlayEl.querySelector('#story-pips')!;
-    this.skipBtnEl = this.overlayEl.querySelector('#btn-story-skip')!;
+    this.skipInlineEl = this.overlayEl.querySelector('#btn-story-skip')!;
     this.creditsStageEl = this.overlayEl.querySelector('#story-credits-stage')!;
+    this.creditsBgEl = this.overlayEl.querySelector('#story-credits-bg')!;
     this.creditsCardsEl = this.overlayEl.querySelector('#story-credits-cards')!;
     this.creditsTbcEl = this.overlayEl.querySelector('#story-credits-tbc')!;
+    this.creditsSkipInlineEl = this.overlayEl.querySelector('#btn-credits-skip')!;
 
     this.bindEvents();
   }
@@ -110,9 +128,16 @@ export class StoryCutscenePlayer {
       this.overlayEl.addEventListener(ev, (e) => e.stopPropagation());
     }
 
-    this.skipBtnEl.addEventListener('click', (e) => {
+    this.skipInlineEl.addEventListener('click', (e) => {
       e.stopPropagation();
+      this.state.markCutsceneEscapeConsumed(220);
       this.skipCurrentPhase();
+    });
+
+    this.creditsSkipInlineEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.state.markCutsceneEscapeConsumed(220);
+      this.finish();
     });
 
     this.slideStageEl.addEventListener('click', () => {
@@ -145,6 +170,7 @@ export class StoryCutscenePlayer {
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
+      this.state.markCutsceneEscapeConsumed(220);
       this.skipCurrentPhase();
     }
   };
@@ -195,7 +221,7 @@ export class StoryCutscenePlayer {
     this.overlayEl.classList.remove('hidden', 'fade-out');
     this.slideStageEl.classList.remove('hidden');
     this.creditsStageEl.classList.add('hidden');
-    this.skipBtnEl.textContent = '[SKIP]';
+    this.skipInlineEl.textContent = '[Esc] Skip';
   }
 
   private renderCurrentSlide(): void {
@@ -309,7 +335,10 @@ export class StoryCutscenePlayer {
     this.creditsStageEl.classList.remove('hidden', 'fade-in');
     this.creditsTbcEl.classList.add('hidden');
     this.creditsCardsEl.classList.remove('hidden', 'scroll-active');
-    this.skipBtnEl.textContent = '[SKIP CREDITS]';
+    this.creditsBgEl.classList.remove('zoom-active');
+    void this.creditsBgEl.offsetWidth;
+    this.creditsBgEl.classList.add('zoom-active');
+    this.creditsSkipInlineEl.textContent = '[Esc] Skip Credits';
 
     this.creditsCardsEl.innerHTML = END_CREDITS_CARDS.map(
       (c) => `

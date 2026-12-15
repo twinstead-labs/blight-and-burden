@@ -458,7 +458,7 @@ export class HudOverlay {
 
   private bindEvents(): void {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (this.inCombat || this.state.isCutsceneActive) return;
+      if (this.inCombat || this.state.isCutsceneActive || this.state.wasCutsceneEscapeJustConsumed()) return;
       const k = e.key.toLowerCase();
       const targetEl = e.target as HTMLElement | null;
       const typing = Boolean(targetEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(targetEl.tagName));

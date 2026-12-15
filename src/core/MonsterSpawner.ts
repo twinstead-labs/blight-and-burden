@@ -26,12 +26,30 @@ export const ASHENFORD_SAFE_MAX_Z = 940;
 export const CROSSING_EXCLUSION_RADIUS_M = 22;
 export const PLAYER_SPAWN_EXCLUSION_M = 50;
 export const MIN_SQUAD_SPACING_M = 48;
+export const DEFAULT_PATROL_LEASH_M = 38;
+export const PURSUIT_SQUAD_LEASH_M = 40;
 
 export function isInsideWaystationSanctuary(x: number, z: number): boolean {
   return (
     Math.hypot(x - WAYSTATION_1_POS.x, z - WAYSTATION_1_POS.z) <= WAYSTATION_REPEL_RADIUS_M ||
     Math.hypot(x - WAYSTATION_2_POS.x, z - WAYSTATION_2_POS.z) <= WAYSTATION_REPEL_RADIUS_M
   );
+}
+
+/**
+ * Prevents patrols or pursuit squads from chasing infinitely across the map or into safe sanctuaries.
+ */
+export function shouldBreakPatrolPursuit(
+  distFromHomeM: number,
+  distToPartyM: number,
+  leashRadiusM: number,
+  partyInSafeZone: boolean,
+  patrolInSafeZone: boolean
+): boolean {
+  if (partyInSafeZone || patrolInSafeZone) return true;
+  if (distFromHomeM > leashRadiusM) return true;
+  if (distToPartyM > leashRadiusM * 1.15) return true;
+  return false;
 }
 
 export interface ActivePatrolRecord {

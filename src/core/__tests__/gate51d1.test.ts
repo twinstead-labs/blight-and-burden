@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { AudioManager } from '../AudioManager.ts';
+import { AudioManager, HOMEWARD_TENSION_CUTOFF_M } from '../AudioManager.ts';
 import { CombatEngine } from '../CombatEngine.ts';
 import { isQaHotkeyAllowed } from '../EpilogueSystem.ts';
+import {
+  DEFAULT_PATROL_LEASH_M,
+  PURSUIT_SQUAD_LEASH_M,
+  shouldBreakPatrolPursuit,
+} from '../MonsterSpawner.ts';
 import { computeTimeLightingParams } from '../TimeSystem.ts';
 import { GATE_POS, START_POS } from '../WorldMap.ts';
 import { WorldProofState } from '../WorldProofState.ts';
@@ -212,7 +217,7 @@ describe('Gate 5.1D-1 — Hard-Reset, Anti-False-Victory Guard, Lighting Cycle, 
     expect(night.torchOn).toBe(true);
   });
 
-  it('normalizes AudioManager buses, limiter & filter Q, and activates Homeward March tension (> 130m) vs relief (<= 130m)', () => {
+  it('normalizes AudioManager buses, enforces Title/Cutscene silence, activates Homeward tension (> 35m vs <= 35m), and bounds patrol leashes', () => {
     const state = new WorldProofState();
     const { audio, filters, compressors } = makeAudioHarness(state);
     audio.unlockFromUserGesture();
@@ -222,20 +227,37 @@ describe('Gate 5.1D-1 — Hard-Reset, Anti-False-Victory Guard, Lighting Cycle, 
     expect(snap.footstepNominal).toBeLessThanOrEqual(0.78);
     expect(filters[0].Q.value).toBeLessThanOrEqual(1.0);
     expect(compressors[0].threshold.value).toBe(-4);
+    expect(HOMEWARD_TENSION_CUTOFF_M).toBe(35);
 
-    // Homeward March > 130m from Gate activates muffled tension loop
+    audio.setTitleScreenActive(true);
+    expect(audio.getAudioDebugState().masterGain).toBe(0);
+    audio.setTitleScreenActive(false);
+
+    audio.setCutsceneActive(true);
+    expect(audio.getAmbientBusGain()).toBe(0);
+    audio.setCutsceneActive(false);
+
+    // Homeward March > 35m from Gate activates muffled tension loop
     state.finalBossDefeated = true;
     state.carryingBlightCore = true;
     state.partyX = GATE_POS.x;
-    state.partyZ = GATE_POS.z - 220;
+    state.partyZ = GATE_POS.z - 50;
     audio.update(0.1, 0, 'road', { timeHours: 14, inAshenford: false });
     expect(audio.isHomewardTensionActive()).toBe(true);
     expect(audio.getActiveBgmKey()).toBe('bgm_battle');
 
-    // Crossing south within <= 130m transitions smoothly out of tension to calm relief ambience
-    state.partyZ = GATE_POS.z - 90;
+    // Crossing south within <= 35m transitions smoothly out of tension to calm relief ambience
+    state.partyZ = GATE_POS.z - 25;
     audio.update(0.1, 0, 'road', { timeHours: 14, inAshenford: false });
     expect(audio.isHomewardTensionActive()).toBe(false);
     expect(audio.getActiveBgmKey()).toBeNull();
+
+    // Patrol & Homeward Pursuit leash caps
+    expect(DEFAULT_PATROL_LEASH_M).toBe(38);
+    expect(PURSUIT_SQUAD_LEASH_M).toBe(40);
+    expect(shouldBreakPatrolPursuit(20, 15, DEFAULT_PATROL_LEASH_M, false, false)).toBe(false);
+    expect(shouldBreakPatrolPursuit(39, 15, DEFAULT_PATROL_LEASH_M, false, false)).toBe(true);
+    expect(shouldBreakPatrolPursuit(41, 15, PURSUIT_SQUAD_LEASH_M, false, false)).toBe(true);
+    expect(shouldBreakPatrolPursuit(10, 10, DEFAULT_PATROL_LEASH_M, true, false)).toBe(true);
   });
 });

@@ -160,6 +160,7 @@ export class WorldProofState {
   public isCutsceneActive = false;
   public isInventoryOpen = false;
   public isAudioSuspended = false;
+  private cutsceneEscapeConsumedUntilMs = 0;
   public cameraYaw = 0;
   public villageLevels: VillageLevels = DEFAULT_VILLAGE_LEVELS();
   public unlockedTransportTier: TransportTier = 'backpack';
@@ -1153,5 +1154,15 @@ export class WorldProofState {
       EventBus.emit('story:cutscene-state', active);
     }
     this.setModalOpen(active, false);
+  }
+
+  public markCutsceneEscapeConsumed(windowMs = 220): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.cutsceneEscapeConsumedUntilMs = now + windowMs;
+  }
+
+  public wasCutsceneEscapeJustConsumed(): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    return now <= this.cutsceneEscapeConsumedUntilMs;
   }
 }

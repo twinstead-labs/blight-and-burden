@@ -8,6 +8,8 @@ import {
   BarkSystem,
   DEFAULT_BARK_DURATION_MS,
   MIN_POST_BARK_GAP_MS,
+  PER_BARK_COOLDOWN_MS,
+  shouldTriggerLowSupplyBark,
 } from '../BarkSystem.ts';
 import { loadFromStorage, saveToStorage, type StorageLike } from '../SaveManager.ts';
 import { WorldProofState } from '../WorldProofState.ts';
@@ -266,5 +268,32 @@ describe('Gate 5.3 — 28 Voiced Character Barks, Core Fallbacks, Cooldowns & Pe
     // NEW EXPEDITION resets seenBarkIds atomically
     state.resetToNewExpedition();
     expect(state.seenBarkIds.size).toBe(0);
+  });
+
+  it('enforces 210s per-bark cooldown with camp reset and suppresses low-supply barks on Day 1 morning', () => {
+    expect(PER_BARK_COOLDOWN_MS).toBe(210_000);
+    expect(shouldTriggerLowSupplyBark(1, 'morning', 1, 0.1)).toBe(false);
+    expect(shouldTriggerLowSupplyBark(1, 'day', 4, 0.9)).toBe(false);
+    expect(shouldTriggerLowSupplyBark(1, 'day', 2, 0.9)).toBe(true);
+    expect(shouldTriggerLowSupplyBark(2, 'morning', 5, 0.25)).toBe(true);
+
+    const core = new Set<SpecialistId>(['vanguard', 'hunter', 'cook', 'herbalist']);
+    const sys = new BarkSystem(new Set(), () => 0);
+    const first = sys.tryTrigger('time_dusk', core, 10_000);
+    expect(first).not.toBeNull();
+    sys.clearActive(14_000);
+
+    // Second eligible time_dusk variant plays after global ambient cooldown, then BOTH are locked for 210s
+    const second = sys.tryTrigger('time_dusk', core, 45_000);
+    expect(second).not.toBeNull();
+    expect(second?.id).not.toBe(first?.id);
+    sys.clearActive(49_000);
+    expect(sys.tryTrigger('time_dusk', core, 80_000)).toBeNull();
+
+    // After 210s elapses or after camping (resetPerBarkCooldowns), it can trigger again
+    expect(sys.tryTrigger('time_dusk', core, 10_000 + PER_BARK_COOLDOWN_MS + 1)).not.toBeNull();
+    sys.clearActive(10_000 + PER_BARK_COOLDOWN_MS + 5000);
+    sys.resetPerBarkCooldowns();
+    expect(sys.tryTrigger('time_dusk', core, 10_000 + PER_BARK_COOLDOWN_MS + 40_000)).not.toBeNull();
   });
 });

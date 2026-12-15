@@ -5,12 +5,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
-import { BarkSystem } from '../core/BarkSystem.ts';
+import { BarkSystem, shouldTriggerLowSupplyBark } from '../core/BarkSystem.ts';
 import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType, type CombatBiomeContext } from '../core/CombatEngine.ts';
 import { isQaHotkeyAllowed } from '../core/EpilogueSystem.ts';
 import { EventBus, type FacilityBadgeScreenItem } from '../core/EventBus.ts';
-import { isInsideWaystationSanctuary, type ActivePatrolRecord } from '../core/MonsterSpawner.ts';
+import {
+  DEFAULT_PATROL_LEASH_M,
+  isInsideWaystationSanctuary,
+  PURSUIT_SQUAD_LEASH_M,
+  shouldBreakPatrolPursuit,
+  type ActivePatrolRecord,
+} from '../core/MonsterSpawner.ts';
 import { findWorldPath, type WorldPathResult, type WorldPoint } from '../core/Pathfinder.ts';
 import { RECRUIT_DEFS, RECRUIT_IDS, type RecruitDefinition, type RecruitId } from '../core/RecruitmentSystem.ts';
 import { bindMixamoClips, createWorldGltfLoader, resolveMixamoClip } from '../core/WorldAssetLoader.ts';
@@ -394,6 +400,7 @@ export class DioramaScene {
   private pendingGatekeeperBark = false;
   private pendingHomewardBark = false;
   private lastCarryCoreForBark = false;
+  private openingGateBarkTimer: ReturnType<typeof setTimeout> | null = null;
   private cartRoot!: THREE.Group;
   private cartWheelsInst!: THREE.InstancedMesh;
   private cartWheelAngle = 0;
@@ -3981,6 +3988,7 @@ export class DioramaScene {
       }),
       EventBus.on('camp:close', () => {
         this.isCampModalOpen = false;
+        this.barkSystem.resetPerBarkCooldowns();
       }),
       EventBus.on('party:recruited', () => {
         this.syncPartyFollowers();
@@ -4615,12 +4623,30 @@ export class DioramaScene {
   private isBarkSuppressed(): boolean {
     return Boolean(
       this.activeCombatScene ||
+        this.audio.isTitleScreenActive() ||
         this.state.isCutsceneActive ||
         this.state.isModalOpen ||
         this.state.isInventoryOpen ||
         this.state.campaignFailed ||
         !this.worldReady
     );
+  }
+
+  public cancelOpeningGateBark(): void {
+    if (this.openingGateBarkTimer !== null) {
+      clearTimeout(this.openingGateBarkTimer);
+      this.openingGateBarkTimer = null;
+    }
+  }
+
+  public scheduleOpeningGateBark(delayMs = 1500): void {
+    this.cancelOpeningGateBark();
+    if (this.destroyed) return;
+    this.openingGateBarkTimer = setTimeout(() => {
+      this.openingGateBarkTimer = null;
+      if (this.destroyed || this.isBarkSuppressed()) return;
+      this.tryFireBark('gate_exit', performance.now());
+    }, Math.max(0, delayMs));
   }
 
   private resolveSpeakerWorldPosition(role: SpecialistId): THREE.Vector3 | null {
@@ -4807,8 +4833,16 @@ export class DioramaScene {
     );
     if (wounded && this.tryFireBark('low_crew_hp', nowMs)) return;
 
-    const lowStam = this.state.party.some((m) => m.stamina <= 28);
-    if ((this.state.provisions <= 1 || lowStam) && this.tryFireBark('low_provisions_or_stamina', nowMs)) return;
+    const minStaminaRatio = this.state.party.reduce((minR, m) => {
+      const r = m.stamina / Math.max(1, m.maxStamina || 100);
+      return r < minR ? r : minR;
+    }, 1);
+    if (
+      shouldTriggerLowSupplyBark(this.state.day, curPhase, this.state.provisions, minStaminaRatio) &&
+      this.tryFireBark('low_provisions_or_stamina', nowMs)
+    ) {
+      return;
+    }
   }
 
   private syncVillageVisuals(): void {
@@ -5203,7 +5237,6 @@ export class DioramaScene {
     this.updateRoutePreview();
     const report = this.state.completeBlightCoreDelivery();
     this.syncHomewardPursuitMeshes();
-    EventBus.emit('combat:sfx', 'victory');
     EventBus.emit('save:request', 'Campaign Victory');
     EventBus.emit('story:play-epilogue', report);
   }
@@ -5595,14 +5628,22 @@ export class DioramaScene {
       const distToParty = Math.hypot(hx - ux, hz - uz);
       const distFromHome = Math.hypot(ux - dp.rec.homeX, uz - dp.rec.homeZ);
 
-      // 24m Waystation Sanctuary Repel & 42m Leash: instantly break pursuit
-      if (partyInFort || partyInWaystation || distFromHome > 42 || isInsideWaystationSanctuary(ux, uz)) {
+      // 24m Waystation Sanctuary Repel & 38m Leash: break pursuit and return to territory
+      if (
+        shouldBreakPatrolPursuit(
+          distFromHome,
+          distToParty,
+          DEFAULT_PATROL_LEASH_M,
+          partyInFort || partyInWaystation,
+          isInsideWaystationSanctuary(ux, uz)
+        )
+      ) {
         if (dp.pursuing) {
           dp.pursuing = false;
           dp.targetX = dp.rec.homeX;
           dp.targetZ = dp.rec.homeZ;
         }
-      } else if (distToParty <= aggroRad && distFromHome <= 40) {
+      } else if (distToParty <= aggroRad && distFromHome <= DEFAULT_PATROL_LEASH_M - 3) {
         dp.pursuing = true;
       }
 
@@ -5651,13 +5692,21 @@ export class DioramaScene {
         const uz = hp.unit.root.position.z;
         const distToParty = Math.hypot(hx - ux, hz - uz);
         const distFromHome = Math.hypot(ux - hp.def.x, uz - hp.def.z);
-        if (partyInFort || partyInWaystation || distFromHome > 48 || isInsideWaystationSanctuary(ux, uz)) {
+        if (
+          shouldBreakPatrolPursuit(
+            distFromHome,
+            distToParty,
+            PURSUIT_SQUAD_LEASH_M,
+            partyInFort || partyInWaystation,
+            isInsideWaystationSanctuary(ux, uz)
+          )
+        ) {
           if (hp.pursuing) {
             hp.pursuing = false;
             hp.targetX = hp.def.x;
             hp.targetZ = hp.def.z;
           }
-        } else if (distToParty <= 24 && distFromHome <= 44) {
+        } else if (distToParty <= 24 && distFromHome <= PURSUIT_SQUAD_LEASH_M - 4) {
           hp.pursuing = true;
         }
         if (hp.pursuing) {
@@ -6042,6 +6091,7 @@ export class DioramaScene {
   }
 
   public restoreFromSave(save: SavePayloadV1): void {
+    this.cancelOpeningGateBark();
     this.activeWaypoints = [];
     this.audio.stopCharacterBark();
     this.barkSystem.clearActive(performance.now());
@@ -6065,12 +6115,14 @@ export class DioramaScene {
   }
 
   public resetNewExpedition(): void {
+    this.cancelOpeningGateBark();
     this.activeWaypoints = [];
     this.pendingGatekeeperPatrol = null;
     this.pendingRecruitClick = null;
     this.encounterCooldownMs = 0;
     this.audio.stopCharacterBark();
     this.barkSystem.reset();
+    this.barkSystem.resetPerBarkCooldowns();
     this.lastBarkProjKey = '';
     EventBus.emit('bark:clear', undefined);
     this.state.resetToNewExpedition();
@@ -6227,6 +6279,7 @@ export class DioramaScene {
 
   public destroy(): void {
     this.destroyed = true;
+    this.cancelOpeningGateBark();
     this.activeCombatScene?.dispose();
     this.activeCombatScene = null;
     if (this.combatAssetPool) {

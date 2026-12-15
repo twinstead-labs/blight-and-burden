@@ -112,10 +112,11 @@ export interface AudioManagerDeps {
   fetchAudio?: (url: string) => Promise<ArrayBuffer | null>;
 }
 
-const AMBIENCE_BUS_NOMINAL = 0.68;
-const FOOTSTEP_BUS_NOMINAL = 0.76;
+const AMBIENCE_BUS_NOMINAL = 0.62;
+const FOOTSTEP_BUS_NOMINAL = 0.72;
 export const COMBAT_MUSIC_BUS_NOMINAL = 0.92;
 export const COMBAT_SFX_BUS_NOMINAL = 0.56;
+export const HOMEWARD_TENSION_CUTOFF_M = 35;
 const DEFERRED_COMBAT_SFX_KEYS: readonly CombatSfxFileKey[] = ALL_COMBAT_SFX_KEYS.filter(
   (k) => k !== 'sfx_combat_start' && k !== 'sfx_monster_roar'
 );
@@ -168,6 +169,7 @@ export class AudioManager {
   private voBus: GainNode | null = null;
   private heartbeatGain: GainNode | null = null;
   private cutsceneActive = false;
+  private titleScreenActive = false;
   private activeVoSource: AudioBufferSourceNode | null = null;
   private activeVoGain: GainNode | null = null;
   private activeVoToken = 0;
@@ -301,7 +303,7 @@ export class AudioManager {
 
   private syncMasterGain(immediate = false): void {
     const vol = Number.isFinite(this.state.masterVolume) ? this.state.masterVolume : 1.0;
-    const target = this.state.muted ? 0 : Math.max(0, Math.min(1, vol));
+    const target = this.state.muted || this.titleScreenActive ? 0 : Math.max(0, Math.min(1, vol));
     if (!this.masterBus) return;
     if (!immediate && Math.abs(target - this.lastScheduledMasterGain) <= 0.001) return;
     this.lastScheduledMasterGain = target;
@@ -313,6 +315,36 @@ export class AudioManager {
     } else {
       this.rampGainSafe(this.masterBus.gain, target, 0.04);
     }
+  }
+
+  public setTitleScreenActive(active: boolean): void {
+    if (this.destroyed) return;
+    this.titleScreenActive = active;
+    if (active) {
+      this.stopCharacterBark();
+      this.stopStoryVoiceover();
+      this.homewardTensionActive = false;
+      this.activeBgmKey = null;
+      for (const k of ALL_BGM_KEYS) {
+        this.bgmTargets.set(k, 0);
+        const gNode = this.bgmGains.get(k);
+        if (gNode) this.rampGainSafe(gNode.gain, 0, 0);
+      }
+      for (const a of this.bgmEls.values()) {
+        if (!a.paused) a.pause();
+      }
+      for (const entry of this.ambLoops.values()) {
+        entry.targetGain = 0;
+        entry.currentGain = 0;
+        if (entry.gain) this.rampGainSafe(entry.gain.gain, 0, 0);
+      }
+    }
+    this.syncMasterGain(true);
+    this.syncAudioDebugAttrs();
+  }
+
+  public isTitleScreenActive(): boolean {
+    return this.titleScreenActive;
   }
 
   private forceResumeAudioPipeline(): void {
@@ -594,7 +626,7 @@ export class AudioManager {
     const rawMaster = this.masterBus?.gain.value;
     const masterGain = Number.isFinite(rawMaster)
       ? rawMaster!
-      : this.state.muted
+      : this.state.muted || this.titleScreenActive
         ? 0
         : this.state.masterVolume;
     return {
@@ -718,7 +750,7 @@ export class AudioManager {
 
     this.footstepBus = ctx.createGain();
     this.footstepBus.gain.value = FOOTSTEP_BUS_NOMINAL;
-    this.footstepBus.connect(this.dreadFilter);
+    this.footstepBus.connect(this.masterBus);
 
     this.combatMusicBus = ctx.createGain();
     this.combatMusicBus.gain.value = COMBAT_MUSIC_BUS_NOMINAL;
@@ -730,7 +762,7 @@ export class AudioManager {
 
     // Voiceover bypasses dread lowpass filter so narration stays clear while obeying masterBus/limiter
     this.voBus = ctx.createGain();
-    this.voBus.gain.value = 1.0;
+    this.voBus.gain.value = 0.85;
     this.voBus.connect(this.masterBus);
 
     // Heartbeat bypasses lowpass muffle so it remains chest-heavy while obeying masterBus
@@ -1103,7 +1135,13 @@ export class AudioManager {
     src.buffer = buf;
     src.playbackRate.value = rate;
     const gain = this.ctx.createGain();
-    gain.gain.value = volume;
+    if (typeof gain.gain.setValueAtTime === 'function' && typeof gain.gain.linearRampToValueAtTime === 'function') {
+      const t0 = Number.isFinite(this.ctx.currentTime) ? this.ctx.currentTime : 0;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0001, volume), t0 + 0.005);
+    } else {
+      gain.gain.value = volume;
+    }
 
     const dest: AudioNode = bus ?? this.dreadFilter ?? this.ctx.destination;
     if (softLowpass) {
@@ -1203,10 +1241,16 @@ export class AudioManager {
     // Explicit guard: when dreadLevel === 0, lowpass stays wide open (>= 18000 Hz)
     const rawHz = this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
     this.lastFilterHz = Number.isFinite(rawHz) ? Math.max(650, Math.min(20000, rawHz)) : 20000;
-    const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
     const barkDuck = this.barkDuckingActive ? 0.75 : 1.0;
-    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * barkDuck;
-    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL * cutDuck * barkDuck;
+    const rawAmbScalar =
+      this.cutsceneActive || this.titleScreenActive
+        ? 0
+        : AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92) * barkDuck;
+    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar)
+      ? rawAmbScalar
+      : this.cutsceneActive || this.titleScreenActive
+        ? 0
+        : AMBIENCE_BUS_NOMINAL * barkDuck;
 
     if (this.dreadFilter) {
       this.dreadFilter.frequency.value = this.lastFilterHz;
@@ -1262,12 +1306,13 @@ export class AudioManager {
 
     const prevTension = this.homewardTensionActive;
     const shouldTension =
+      !this.titleScreenActive &&
       !this.cutsceneActive &&
       !this.inBattleMode &&
       this.state.carryingBlightCore &&
       !this.state.campaignCompleted &&
       !inTownOrGate &&
-      (distToGate > 130 || this.homewardPreviewUntilGate);
+      (distToGate > HOMEWARD_TENSION_CUTOFF_M || this.homewardPreviewUntilGate);
     this.homewardTensionActive = shouldTension;
 
     if (shouldTension) {
@@ -1304,29 +1349,39 @@ export class AudioManager {
       entry.targetRate = playbackRate;
     };
 
-    if (this.inBattleMode || inTownOrGate || this.homewardTensionActive) {
+    if (this.inBattleMode || inTownOrGate || this.homewardTensionActive || this.titleScreenActive || this.cutsceneActive) {
       for (const k of WILDERNESS_LOOP_KEYS) setTarget(k, 0, 1.0);
-      setTarget('amb_ashenford', !this.inBattleMode && inTownOrGate ? 0.38 : 0, 1.0);
+      setTarget(
+        'amb_ashenford',
+        !this.inBattleMode && inTownOrGate && !this.titleScreenActive && !this.cutsceneActive ? 0.34 : 0,
+        1.0
+      );
     } else {
       setTarget('amb_ashenford', 0, 1.0);
-      setTarget('amb_z1_day', zone === 1 ? 0.45 * (1 - nightBlend) : 0, 1.0);
-      setTarget('amb_z1_night', zone === 1 ? 0.40 * nightBlend : 0, 1.0);
-      setTarget('amb_z2_mire', zone === 2 ? 0.28 : 0, 1.0 - 0.08 * nightBlend);
-      setTarget('amb_z3_ash', zone === 3 ? 0.30 : 0, 1.0 - 0.10 * nightBlend);
+      setTarget('amb_z1_day', zone === 1 ? 0.42 * (1 - nightBlend) : 0, 1.0);
+      setTarget('amb_z1_night', zone === 1 ? 0.36 * nightBlend : 0, 1.0);
+      setTarget('amb_z2_mire', zone === 2 ? 0.095 * (1 - 0.35 * nightBlend) : 0, 1.0 - 0.08 * nightBlend);
+      setTarget('amb_z3_ash', zone === 3 ? 0.18 * (1 - 0.35 * nightBlend) : 0, 1.0 - 0.10 * nightBlend);
 
       const nightDreadTarget =
-        zone === 1 ? 0.07 : zone === 2 ? 0.14 : 0.20 + 0.07 * craterProx;
+        zone === 1 ? 0.06 : zone === 2 ? 0.085 : 0.14 + 0.05 * craterProx;
       setTarget('amb_night_dread', nightBlend * nightDreadTarget, 1.0);
     }
 
-    const linFire = !this.inBattleMode && fireDist < 13 ? Math.max(0, 1 - fireDist / 13) : 0;
-    const campFireFloor =
-      !this.inBattleMode && (this.campFireOverlayActive || (!inTownOrGate && env.campFireBoost))
-        ? this.campFireOverlayActive
-          ? 0.24
-          : 0.20
+    const linFire =
+      !this.inBattleMode && !this.titleScreenActive && !this.cutsceneActive && fireDist < 13
+        ? Math.max(0, 1 - fireDist / 13)
         : 0;
-    setTarget('amb_campfire', Math.max(linFire * linFire * 0.24, campFireFloor), 1.0);
+    const campFireFloor =
+      !this.inBattleMode &&
+      !this.titleScreenActive &&
+      !this.cutsceneActive &&
+      (this.campFireOverlayActive || (!inTownOrGate && env.campFireBoost))
+        ? this.campFireOverlayActive
+          ? 0.22
+          : 0.18
+        : 0;
+    setTarget('amb_campfire', Math.max(linFire * linFire * 0.22, campFireFloor), 1.0);
 
     // Ramp-safe Tier-1 crossfades (cancelScheduledValues + setValueAtTime + linearRampToValueAtTime)
     const maxSwellStep = (this.inBattleMode ? 0.9 : 0.135) * clampedDt;
@@ -1420,13 +1475,18 @@ export class AudioManager {
       this.stopCharacterBark();
     }
     if (this.ambienceBus) {
-      const cutDuck = active ? 0.22 : 1.0;
       const barkDuck = this.barkDuckingActive ? 0.75 : 1.0;
-      const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
-      this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * barkDuck);
-      this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.25);
+      const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.62;
+      this.lastAmbienceBusScalar =
+        active || this.titleScreenActive
+          ? 0
+          : Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * barkDuck);
+      this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, active ? 0.18 : 0.28);
     }
     if (active) {
+      for (const entry of this.ambLoops.values()) {
+        entry.targetGain = 0;
+      }
       this.homewardTensionActive = false;
       this.activeBgmKey = null;
       for (const k of ALL_BGM_KEYS) {
@@ -1446,23 +1506,60 @@ export class AudioManager {
 
   public stopStoryVoiceover(): void {
     this.activeVoToken++;
-    if (this.activeVoSource) {
+    const src = this.activeVoSource;
+    const gain = this.activeVoGain;
+    this.activeVoSource = null;
+    this.activeVoGain = null;
+    if (!src && !gain) return;
+
+    if (
+      src &&
+      gain &&
+      this.ctx?.state === 'running' &&
+      typeof gain.gain?.linearRampToValueAtTime === 'function'
+    ) {
       try {
-        this.activeVoSource.onended = null;
-        this.activeVoSource.stop();
-        this.activeVoSource.disconnect();
+        src.onended = null;
+        this.rampGainSafe(gain.gain, 0.0001, 0.02);
+        const dispose = () => {
+          try {
+            src.stop();
+            src.disconnect();
+          } catch {
+            // Ignore already-stopped nodes
+          }
+          try {
+            gain.disconnect();
+          } catch {
+            // Ignore
+          }
+        };
+        if (typeof setTimeout !== 'undefined') {
+          setTimeout(dispose, 28);
+        } else {
+          dispose();
+        }
+        return;
+      } catch {
+        // Fall through to synchronous cleanup
+      }
+    }
+
+    if (src) {
+      try {
+        src.onended = null;
+        src.stop();
+        src.disconnect();
       } catch {
         // Ignore already-stopped nodes
       }
-      this.activeVoSource = null;
     }
-    if (this.activeVoGain) {
+    if (gain) {
       try {
-        this.activeVoGain.disconnect();
+        gain.disconnect();
       } catch {
         // Ignore
       }
-      this.activeVoGain = null;
     }
   }
 
@@ -1491,9 +1588,10 @@ export class AudioManager {
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         const g = this.ctx.createGain();
-        g.gain.value = 0.96;
+        g.gain.value = 0.0001;
         src.connect(g);
         g.connect(this.voBus ?? this.masterBus ?? this.ctx.destination);
+        this.rampGainSafe(g.gain, 0.86, 0.02);
         src.onended = () => {
           if (token === this.activeVoToken) {
             this.activeVoSource = null;
@@ -1593,9 +1691,11 @@ export class AudioManager {
     if (this.barkDuckingActive) {
       this.barkDuckingActive = false;
       if (this.ambienceBus && !this.destroyed && !this.paused) {
-        const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
-        const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
-        this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+        const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.62;
+        this.lastAmbienceBusScalar =
+          this.cutsceneActive || this.titleScreenActive
+            ? 0
+            : Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92));
         this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.30);
       }
     }
@@ -1608,7 +1708,14 @@ export class AudioManager {
   ): void {
     this.stopCharacterBark();
     const token = this.activeBarkToken;
-    if (this.destroyed || this.paused || this.cutsceneActive || this.inBattleMode || this.state.muted) {
+    if (
+      this.destroyed ||
+      this.paused ||
+      this.titleScreenActive ||
+      this.cutsceneActive ||
+      this.inBattleMode ||
+      this.state.muted
+    ) {
       return;
     }
 
@@ -1625,6 +1732,7 @@ export class AudioManager {
       if (
         this.destroyed ||
         this.paused ||
+        this.titleScreenActive ||
         this.cutsceneActive ||
         this.inBattleMode ||
         this.state.muted ||
@@ -1638,15 +1746,18 @@ export class AudioManager {
         const src = this.ctx.createBufferSource();
         src.buffer = buf;
         const g = this.ctx.createGain();
-        g.gain.value = 0.90;
+        g.gain.value = 0.0001;
         src.connect(g);
         g.connect(this.voBus ?? this.masterBus ?? this.ctx.destination);
+        this.rampGainSafe(g.gain, 0.74, 0.015);
 
         this.barkDuckingActive = true;
         if (this.ambienceBus) {
-          const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
-          const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
-          this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * 0.75);
+          const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.62;
+          this.lastAmbienceBusScalar =
+            this.cutsceneActive || this.titleScreenActive
+              ? 0
+              : Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * 0.75);
           this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.18);
         }
 
@@ -1656,9 +1767,11 @@ export class AudioManager {
             this.activeBarkGain = null;
             this.barkDuckingActive = false;
             if (this.ambienceBus && !this.destroyed && !this.paused) {
-              const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
-              const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
-              this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+              const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.62;
+              this.lastAmbienceBusScalar =
+                this.cutsceneActive || this.titleScreenActive
+                  ? 0
+                  : Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92));
               this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.35);
             }
             onEnded?.();

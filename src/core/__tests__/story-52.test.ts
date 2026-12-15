@@ -6,6 +6,7 @@ import { WorldProofState } from '../WorldProofState.ts';
 import { EPILOGUE_BANNER_ART, getEpilogueBannerUrl } from '../../data/combatArtSlots.ts';
 import {
   ALL_STORY_SLIDES,
+  END_CREDITS_BG_IMAGE,
   END_CREDITS_CARDS,
   END_CREDITS_TBC_TEXT,
   EPILOGUE_SLIDES,
@@ -83,7 +84,7 @@ describe('Gate 5.2 — 18 Story Cutscenes, 18 Cornelius VO Clips, Relative URLs 
 
     expect(PROLOGUE_SLIDES[5].audioUrl).toBe('assets/audio/story/vo_pro_06.mp3');
     expect(PROLOGUE_SLIDES[5].subtitle).toBe(
-      'Terrified by what they had woken, both crowns signed a hollow truce. Valen pulled its legions back to the heartland—leaving its own frontier town to rot.'
+      'Terrified by what they had woken, both crowns signed a hollow truce. Valen pulled its legions back to the heartland, leaving its own frontier town to rot.'
     );
 
     expect(EPILOGUE_SLIDES[6].audioUrl).toBe('assets/audio/story/vo_epi_07.mp3');
@@ -93,14 +94,21 @@ describe('Gate 5.2 — 18 Story Cutscenes, 18 Cornelius VO Clips, Relative URLs 
 
     expect(EPILOGUE_SLIDES[7].audioUrl).toBe('assets/audio/story/vo_epi_08.mp3');
     expect(EPILOGUE_SLIDES[7].subtitle).toBe(
-      'Atop the battlements, the four sellswords turn east in grim silence—cleaver, bow, and lantern steady against the dusk. There is no rest on a dying frontier. When the dark rises again... can you survive it once more?'
+      'Atop the battlements, the four sellswords turn east in grim silence, cleaver, bow, and lantern steady against the dusk. There is no rest on a dying frontier. When the dark rises again... can you survive it once more?'
     );
 
     expect(FALLEN_SLIDE.imageUrl).toBe('assets/story/epilogue_fallen.webp');
     expect(FALLEN_SLIDE.audioUrl).toBe('assets/audio/story/vo_epi_fallen.mp3');
     expect(FALLEN_SLIDE.subtitle).toBe(
-      "The mist swallowed the stone walls before dawn. Ashenford's torches went out one by one—until only the Blight remained."
+      "The mist swallowed the stone walls before dawn. Ashenford's torches went out one by one, until only the Blight remained."
     );
+
+    for (const slide of ALL_STORY_SLIDES) {
+      expect(slide.subtitle).not.toContain('—');
+    }
+
+    expect(END_CREDITS_BG_IMAGE).toBe('assets/story/epilogue_08.webp');
+    expect(existsSync(path.join(ROOT, 'public', END_CREDITS_BG_IMAGE))).toBe(true);
   });
 
   it('includes required End Credits attributions and To be continued beat', () => {
@@ -225,9 +233,9 @@ describe('Gate 5.2 — 18 Story Cutscenes, 18 Cornelius VO Clips, Relative URLs 
     const voSources = () => sources.filter((s) => !s.loop);
     expect(voSources().length).toBe(1);
 
-    // Playing slide 2 stops slide 1 cleanly
+    // Playing slide 2 fades out & stops slide 1 cleanly
     audio.playStoryVoiceover('assets/audio/story/vo_pro_02.mp3');
-    await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, 55));
     expect(voSources()[0].stopCount).toBe(1);
     expect(voSources()[0].disconnectCount).toBe(1);
     expect(voSources().length).toBe(2);
@@ -242,5 +250,24 @@ describe('Gate 5.2 — 18 Story Cutscenes, 18 Cornelius VO Clips, Relative URLs 
     audio.setCutsceneActive(false);
     expect(audio.isCutsceneActive()).toBe(false);
     audio.destroy();
+  });
+
+  it('tracks Escape consumption window for cutscene isolation and restricts victory fanfare to Victory Epilogue', async () => {
+    const state = new WorldProofState();
+    expect(state.wasCutsceneEscapeJustConsumed()).toBe(false);
+    state.markCutsceneEscapeConsumed(40);
+    expect(state.wasCutsceneEscapeJustConsumed()).toBe(true);
+    await new Promise((r) => setTimeout(r, 55));
+    expect(state.wasCutsceneEscapeJustConsumed()).toBe(false);
+
+    const epilogueSrc = readFileSync(path.join(ROOT, 'src', 'ui', 'EpilogueModal.ts'), 'utf8');
+    expect(epilogueSrc).toContain("EventBus.emit('combat:sfx', 'victory')");
+    const victoryBlockIdx = epilogueSrc.indexOf('public openVictory(');
+    const fallenBlockIdx = epilogueSrc.indexOf('public openFallen(');
+    const fanfareIdx = epilogueSrc.indexOf("EventBus.emit('combat:sfx', 'victory')");
+    expect(victoryBlockIdx).toBeGreaterThan(-1);
+    expect(fallenBlockIdx).toBeGreaterThan(victoryBlockIdx);
+    expect(fanfareIdx).toBeGreaterThan(victoryBlockIdx);
+    expect(fanfareIdx).toBeLessThan(fallenBlockIdx);
   });
 });

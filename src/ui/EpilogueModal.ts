@@ -84,6 +84,7 @@ export class EpilogueModal {
 
   public openVictory(report: EpilogueReport): void {
     this.openCommon();
+    EventBus.emit('combat:sfx', 'victory');
     this.modalEl.className = `epilogue-modal bb-modal ep-tier-${report.tier}`;
 
     const bannerUrl = getEpilogueBannerUrl(report.bannerSlot);

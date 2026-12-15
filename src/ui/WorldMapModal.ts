@@ -6,6 +6,7 @@ import {
   CAPITAL_BARRICADE_POS,
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
+  getMainRoadPolylines,
   WORLD_DEPTH,
   WORLD_WIDTH,
   ZONE_1_MIN_Z,
@@ -246,50 +247,34 @@ export class WorldMapModal {
         const hSouth = py + 1 < MAP_H ? map.getHeight(wx, wz + 2) : h;
         const n = map.getNormal(wx, wz);
 
-        // Warm high-contrast aged vellum parchment (#3c3123 center -> #261e15 edges)
+        // Layer 1 (Fog of War Shroud): Shaded sepia-charcoal cloud shroud (#5a4c3c -> #403528)
         const grain = (((Math.sin(px * 12.9898 + py * 78.233) * 43758.5453) % 1) + 1) % 1;
-        const rad = Math.min(1, Math.hypot(uNorm - 0.5, vNorm - 0.5) * 1.28);
-        const rBase = 60 * (1 - rad) + 38 * rad + grain * 9;
-        const gBase = 49 * (1 - rad) + 30 * rad + grain * 7;
-        const bBase = 35 * (1 - rad) + 21 * rad + grain * 5;
-        let sr = rBase;
-        let sg = gBase;
-        let sb = bBase;
+        const nCloud =
+          0.5 +
+          0.28 * Math.sin(px * 0.045 + py * 0.025) +
+          0.22 * Math.cos(px * 0.021 - py * 0.052);
+        const rad = Math.min(1, Math.hypot(uNorm - 0.5, vNorm - 0.5) * 1.24);
+        let sr = 90 * (1 - rad) + 64 * rad + grain * 6 + (nCloud - 0.5) * 14;
+        let sg = 76 * (1 - rad) + 53 * rad + grain * 5 + (nCloud - 0.5) * 11;
+        let sb = 60 * (1 - rad) + 40 * rad + grain * 4 + (nCloud - 0.5) * 9;
 
-        // Elevation contour lines (every 3.5m) + sepia mountain ridge ink hatching
         const band = Math.floor(h / 3.5);
         const isContour = Math.floor(hEast / 3.5) !== band || Math.floor(hSouth / 3.5) !== band;
         if (isContour && h > 1.2) {
-          sr -= 10;
-          sg -= 9;
-          sb -= 7;
+          sr -= 6;
+          sg -= 5;
+          sb -= 4;
         }
-        if (ridge || h > 9.5) {
-          const hatch = (px + py) % 4 === 0 || (px * 2 - py + 800) % 7 === 0;
-          const rt = ridge ? 0.42 : Math.min(0.32, (h - 9.5) / 22);
-          if (hatch) {
-            sr = sr * (1 - rt) + 24 * rt;
-            sg = sg * (1 - rt) + 18 * rt;
-            sb = sb * (1 - rt) + 13 * rt;
-          } else {
-            sr = sr * (1 - rt) + 84 * rt;
-            sg = sg * (1 - rt) + 68 * rt;
-            sb = sb * (1 - rt) + 49 * rt;
-          }
+        if (ridge || h > 10.5) {
+          const rt = ridge ? 0.24 : Math.min(0.18, (h - 10.5) / 22);
+          sr = sr * (1 - rt) + 46 * rt;
+          sg = sg * (1 - rt) + 37 * rt;
+          sb = sb * (1 - rt) + 29 * rt;
         }
         if (rInfo.inRiver) {
-          sr = sr * 0.52 + 46 * 0.48;
-          sg = sg * 0.52 + 64 * 0.48;
-          sb = sb * 0.52 + 72 * 0.48;
-        } else if (rInfo.bankDist < 2.2) {
-          sr -= 9;
-          sg -= 8;
-          sb -= 6;
-        }
-        if (road > 0.35) {
-          sr += 14;
-          sg += 10;
-          sb += 5;
+          sr = sr * 0.78 + 46 * 0.22;
+          sg = sg * 0.78 + 56 * 0.22;
+          sb = sb * 0.78 + 58 * 0.22;
         }
 
         const idx = (py * MAP_W + px) * 4;
@@ -298,65 +283,74 @@ export class WorldMapModal {
         sData[idx + 2] = Math.max(0, Math.min(255, Math.round(sb)));
         sData[idx + 3] = 255;
 
-        // Warm, high-contrast sepia-tinted revealed cartography
-        let cr = 122 * bw.z1 + 88 * bw.z2 + 90 * bw.z3;
-        let cg = 126 * bw.z1 + 104 * bw.z2 + 80 * bw.z3;
-        let cb = 78 * bw.z1 + 88 * bw.z2 + 80 * bw.z3;
+        // Layer 2 (Revealed Chart): 15th-Century Warm Aged Parchment (#d6c4a1 center -> #c5b089 edges)
+        const vellumR = 216 * (1 - rad) + 196 * rad + (grain - 0.5) * 9;
+        const vellumG = 198 * (1 - rad) + 174 * rad + (grain - 0.5) * 8;
+        const vellumB = 162 * (1 - rad) + 135 * rad + (grain - 0.5) * 6;
+
+        const zTintR = 178 * bw.z1 + 158 * bw.z2 + 168 * bw.z3;
+        const zTintG = 182 * bw.z1 + 162 * bw.z2 + 148 * bw.z3;
+        const zTintB = 132 * bw.z1 + 142 * bw.z2 + 128 * bw.z3;
+        let cr = vellumR * 0.70 + zTintR * 0.30;
+        let cg = vellumG * 0.70 + zTintG * 0.30;
+        let cb = vellumB * 0.70 + zTintB * 0.30;
 
         if (bw.mud > 0.25) {
-          const mt = Math.min(1, bw.mud) * 0.52;
-          cr = cr * (1 - mt) + 82 * mt;
-          cg = cg * (1 - mt) + 70 * mt;
-          cb = cb * (1 - mt) + 52 * mt;
+          const mt = Math.min(1, bw.mud) * 0.34;
+          cr = cr * (1 - mt) + 148 * mt;
+          cg = cg * (1 - mt) + 128 * mt;
+          cb = cb * (1 - mt) + 100 * mt;
         }
         if (bw.spore > 0.25) {
-          const st = Math.min(1, bw.spore) * 0.45;
-          cr = cr * (1 - st) + 84 * st;
-          cg = cg * (1 - st) + 72 * st;
-          cb = cb * (1 - st) + 96 * st;
+          const st = Math.min(1, bw.spore) * 0.30;
+          cr = cr * (1 - st) + 152 * st;
+          cg = cg * (1 - st) + 136 * st;
+          cb = cb * (1 - st) + 146 * st;
         }
 
-        const shade = Math.max(-0.22, Math.min(0.24, (-n.x * 0.65 - n.z * 0.55) * 0.55));
-        cr += shade * 62 + grain * 6;
-        cg += shade * 55 + grain * 5;
-        cb += shade * 45 + grain * 3;
-        if (isContour && h > 1.2) {
-          cr -= 20;
-          cg -= 17;
-          cb -= 13;
+        // Subtle cartographic relief shading + sepia iso-elevation lines
+        const shade = Math.max(-0.2, Math.min(0.2, (-n.x * 0.65 - n.z * 0.55) * 0.45));
+        cr += shade * 28;
+        cg += shade * 24;
+        cb += shade * 18;
+        if (isContour && h > 1.4) {
+          cr -= 14;
+          cg -= 12;
+          cb -= 10;
         }
 
         if (ridge || h > 9.5) {
           const hatch = (px + py) % 4 === 0 || (px * 2 - py + 800) % 7 === 0;
-          const rt = ridge ? 0.68 : Math.min(0.62, (h - 9.5) / 14);
+          const rt = ridge ? 0.38 : Math.min(0.32, (h - 9.5) / 18);
           if (hatch) {
-            cr = cr * (1 - rt) + 28 * rt;
-            cg = cg * (1 - rt) + 22 * rt;
-            cb = cb * (1 - rt) + 17 * rt;
+            cr = cr * (1 - rt) + 92 * rt;
+            cg = cg * (1 - rt) + 72 * rt;
+            cb = cb * (1 - rt) + 52 * rt;
           } else {
-            cr = cr * (1 - rt) + 72 * rt;
-            cg = cg * (1 - rt) + 58 * rt;
-            cb = cb * (1 - rt) + 46 * rt;
+            cr = cr * (1 - rt) + 168 * rt;
+            cg = cg * (1 - rt) + 144 * rt;
+            cb = cb * (1 - rt) + 112 * rt;
           }
         }
 
         if (road > 0.22 || wsDirt > 0.25) {
           const p = Math.min(1, Math.max(road, wsDirt));
-          cr = cr * (1 - p * 0.78) + 198 * (p * 0.78);
-          cg = cg * (1 - p * 0.78) + 162 * (p * 0.78);
-          cb = cb * (1 - p * 0.78) + 106 * (p * 0.78);
+          cr = cr * (1 - p * 0.48) + 232 * (p * 0.48);
+          cg = cg * (1 - p * 0.48) + 218 * (p * 0.48);
+          cb = cb * (1 - p * 0.48) + 184 * (p * 0.48);
         }
 
+        // Ink-outlined muted slate-teal watercolor rivers
         if (rInfo.inRiver) {
-          const dt = 0.84 + rInfo.depthFactor * 0.14;
-          cr = cr * (1 - dt) + 38 * dt;
-          cg = cg * (1 - dt) + 84 * dt;
-          cb = cb * (1 - dt) + 110 * dt;
-        } else if (rInfo.bankDist < 2.4) {
-          const bt = (1 - rInfo.bankDist / 2.4) * 0.42;
-          cr = cr * (1 - bt) + 44 * bt;
-          cg = cg * (1 - bt) + 64 * bt;
-          cb = cb * (1 - bt) + 62 * bt;
+          const dt = 0.78 + rInfo.depthFactor * 0.16;
+          cr = cr * (1 - dt) + 106 * dt;
+          cg = cg * (1 - dt) + 138 * dt;
+          cb = cb * (1 - dt) + 148 * dt;
+        } else if (rInfo.bankDist < 2.2) {
+          const bt = (1 - rInfo.bankDist / 2.2) * 0.62;
+          cr = cr * (1 - bt) + 64 * bt;
+          cg = cg * (1 - bt) + 46 * bt;
+          cb = cb * (1 - bt) + 32 * bt;
         }
 
         cData[idx] = Math.max(0, Math.min(255, Math.round(cr)));
@@ -380,12 +374,17 @@ export class WorldMapModal {
     cCtx.putImageData(this.prebakeColorImg, 0, 0);
     const map = this.state.map;
 
-    // Fine brass latitude/longitude border frame & ticks on BOTH layers (no rigid dashed zone bars!)
-    for (const ctx of [sCtx, cCtx]) {
+    // Double-ruled dark-sepia cartography border frame + metric ticks on BOTH layers
+    for (const [ctx, strokeClr] of [
+      [sCtx, 'rgba(34, 24, 15, 0.75)'],
+      [cCtx, '#2b1e14'],
+    ] as const) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(198, 162, 102, 0.48)';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = strokeClr;
+      ctx.lineWidth = 1.3;
       ctx.strokeRect(3.5, 3.5, MAP_W - 7, MAP_H - 7);
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(6.5, 6.5, MAP_W - 13, MAP_H - 13);
       for (let x = 20; x < MAP_W; x += 20) {
         ctx.beginPath();
         ctx.moveTo(x, 3.5);
@@ -405,16 +404,121 @@ export class WorldMapModal {
       ctx.restore();
     }
 
+    // Hand-inked mountain ridges along ZONE_1_MIN_Z and ZONE_2_MIN_Z chokepoint ranges (passes left open)
+    const drawMountainPeak = (ctx: CanvasRenderingContext2D, mx: number, my: number, scale: number, isFoW: boolean) => {
+      const h = 7.5 * scale;
+      const w = 6.2 * scale;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.beginPath();
+      ctx.moveTo(-w, 2);
+      ctx.lineTo(0, -h);
+      ctx.lineTo(w, 2);
+      ctx.closePath();
+      ctx.fillStyle = isFoW ? 'rgba(66, 54, 42, 0.45)' : 'rgba(176, 150, 114, 0.78)';
+      ctx.fill();
+      // Right-slope ink shadow hatching
+      ctx.beginPath();
+      ctx.moveTo(0, -h);
+      ctx.lineTo(w, 2);
+      ctx.lineTo(1.2, 2);
+      ctx.closePath();
+      ctx.fillStyle = isFoW ? 'rgba(32, 25, 19, 0.48)' : 'rgba(68, 50, 34, 0.42)';
+      ctx.fill();
+      ctx.strokeStyle = isFoW ? 'rgba(28, 21, 15, 0.46)' : '#2b1e14';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-w, 2);
+      ctx.lineTo(0, -h);
+      ctx.lineTo(w, 2);
+      ctx.moveTo(0, -h);
+      ctx.lineTo(0.8, 2);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const ridgeDefs: Array<{ zWorld: number; passX: number }> = [
+      { zWorld: ZONE_1_MIN_Z, passX: CHOKEPOINT_1_POS.x },
+      { zWorld: ZONE_2_MIN_Z, passX: CHOKEPOINT_2_POS.x },
+    ];
+    for (const r of ridgeDefs) {
+      for (let wx = 24; wx <= WORLD_WIDTH - 24; wx += 22) {
+        if (Math.abs(wx - r.passX) < 18) continue;
+        const jx = Math.sin(wx * 0.13 + r.zWorld * 0.05) * 4;
+        const jz = Math.cos(wx * 0.09 + r.zWorld * 0.03) * 6;
+        const sc = 0.88 + ((wx * 17) % 5) * 0.07;
+        drawMountainPeak(cCtx, (wx + jx) / 2, (r.zWorld + jz) / 2, sc, false);
+        drawMountainPeak(sCtx, (wx + jx) / 2, (r.zWorld + jz) / 2, sc, true);
+      }
+    }
+
+    // Painterly ink-and-watercolor miniature forest tufts synced to live map.trees
+    cCtx.save();
+    for (let i = 0; i < map.trees.length; i += 7) {
+      const t = map.trees[i];
+      if (map.riverInfoAt(t.x, t.z).bankDist < 3) continue;
+      const mx = t.x / 2;
+      const my = t.z / 2;
+      cCtx.fillStyle =
+        t.zone === 1
+          ? 'rgba(116, 134, 86, 0.68)'
+          : t.zone === 2
+            ? 'rgba(98, 114, 88, 0.65)'
+            : 'rgba(112, 100, 86, 0.56)';
+      cCtx.strokeStyle = 'rgba(43, 30, 20, 0.68)';
+      cCtx.lineWidth = 0.75;
+      cCtx.beginPath();
+      cCtx.arc(mx, my - 1.2, 2.2, 0, Math.PI * 2);
+      cCtx.fill();
+      cCtx.stroke();
+      cCtx.beginPath();
+      cCtx.moveTo(mx, my + 1.0);
+      cCtx.lineTo(mx, my + 2.3);
+      cCtx.stroke();
+    }
+    cCtx.restore();
+
+    // Warm cream dashed cartographic trails synced 100% from getMainRoadPolylines()
+    const roads = getMainRoadPolylines();
+    cCtx.save();
+    cCtx.lineCap = 'round';
+    cCtx.lineJoin = 'round';
+    for (const poly of roads) {
+      if (poly.length < 2) continue;
+      cCtx.beginPath();
+      for (let i = 0; i < poly.length; i++) {
+        const rx = poly[i][0] / 2;
+        const ry = poly[i][1] / 2;
+        if (i === 0) cCtx.moveTo(rx, ry);
+        else cCtx.lineTo(rx, ry);
+      }
+      cCtx.strokeStyle = 'rgba(72, 50, 31, 0.65)';
+      cCtx.lineWidth = 3.2;
+      cCtx.setLineDash([]);
+      cCtx.stroke();
+
+      cCtx.strokeStyle = '#efe3c8';
+      cCtx.lineWidth = 1.6;
+      cCtx.setLineDash([4, 3]);
+      cCtx.stroke();
+    }
+    cCtx.setLineDash([]);
+    cCtx.restore();
+
     // Bridges & Ashenford keep walls on color canvas
     for (const br of map.bridges) {
       cCtx.save();
       cCtx.translate(br.x / 2, br.z / 2);
       cCtx.rotate(-br.yaw);
       if (br.broken) {
-        cCtx.fillStyle = '#5f4832';
-        cCtx.fillRect(-3, 2, 6, 4);
-        cCtx.fillRect(-3, -6, 6, 4);
-        cCtx.strokeStyle = '#d65a4f';
+        cCtx.fillStyle = '#8b6a48';
+        cCtx.strokeStyle = '#2b1e14';
+        cCtx.lineWidth = 0.9;
+        cCtx.fillRect(-3.5, 2, 7, 4);
+        cCtx.strokeRect(-3.5, 2, 7, 4);
+        cCtx.fillRect(-3.5, -6, 7, 4);
+        cCtx.strokeRect(-3.5, -6, 7, 4);
+        cCtx.strokeStyle = '#b3342c';
         cCtx.lineWidth = 1.6;
         cCtx.beginPath();
         cCtx.moveTo(-4, -3);
@@ -423,40 +527,58 @@ export class WorldMapModal {
         cCtx.lineTo(-4, 3);
         cCtx.stroke();
       } else {
-        cCtx.fillStyle = '#c49658';
-        cCtx.strokeStyle = '#382716';
-        cCtx.lineWidth = 1;
+        cCtx.fillStyle = '#d4b37d';
+        cCtx.strokeStyle = '#2b1e14';
+        cCtx.lineWidth = 1.05;
         cCtx.fillRect(-3.5, -5.5, 7, 11);
         cCtx.strokeRect(-3.5, -5.5, 7, 11);
       }
       cCtx.restore();
     }
 
-    // Weathered sepia & warm brass perimeter bastions around Ashenford
+    // Weathered sepia ink & warm sandstone wash around Ashenford
     cCtx.save();
-    cCtx.fillStyle = 'rgba(84, 64, 42, 0.55)';
-    cCtx.strokeStyle = '#c9a466';
+    cCtx.fillStyle = 'rgba(148, 122, 86, 0.48)';
+    cCtx.strokeStyle = '#2b1e14';
     cCtx.lineWidth = 1.5;
     cCtx.fillRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
     cCtx.strokeRect(350 / 2, 980 / 2, 100 / 2, 68 / 2);
     cCtx.restore();
 
-    // Organic cartographic region calligraphy (replaces rigid horizontal zone divider bars)
-    for (const [ctx, alpha] of [
-      [sCtx, 0.52],
-      [cCtx, 0.82],
-    ] as const) {
+    // Dark-sepia (#2b1e14) antique calligraphic labels with subtle light-parchment halo
+    const drawSepiaLabel = (
+      ctx: CanvasRenderingContext2D,
+      text: string,
+      x: number,
+      y: number,
+      font: string,
+      isFoW: boolean
+    ) => {
       ctx.save();
-      ctx.fillStyle = `rgba(232, 206, 158, ${alpha})`;
-      ctx.shadowColor = 'rgba(18, 12, 7, 0.72)';
-      ctx.shadowBlur = 3;
-      ctx.font = 'italic 700 10.5px Georgia, serif';
-      ctx.fillText('← Valenhold', 16, CAPITAL_BARRICADE_POS.z / 2 + 14);
-      ctx.font = 'italic 700 11px Georgia, serif';
-      ctx.fillText('ASH SCAR', 16, 26);
-      ctx.fillText('SPORE MIRE', 16, ZONE_2_MIN_Z / 2 + 24);
-      ctx.fillText('MOSSY FRINGE', 16, ZONE_1_MIN_Z / 2 + 24);
+      ctx.font = font;
+      if (isFoW) {
+        ctx.fillStyle = 'rgba(214, 196, 161, 0.42)';
+        ctx.fillText(text, x, y);
+      } else {
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(234, 217, 183, 0.88)';
+        ctx.lineWidth = 3.2;
+        ctx.strokeText(text, x, y);
+        ctx.fillStyle = '#2b1e14';
+        ctx.fillText(text, x, y);
+      }
       ctx.restore();
+    };
+
+    for (const [ctx, isFoW] of [
+      [sCtx, true],
+      [cCtx, false],
+    ] as const) {
+      drawSepiaLabel(ctx, '← Valenhold', 14, CAPITAL_BARRICADE_POS.z / 2 + 14, 'italic 700 10.5px Georgia, serif', isFoW);
+      drawSepiaLabel(ctx, 'ASH SCAR', 14, 24, '700 11px Georgia, serif', isFoW);
+      drawSepiaLabel(ctx, 'SPORE MIRE', 14, ZONE_2_MIN_Z / 2 + 24, '700 11px Georgia, serif', isFoW);
+      drawSepiaLabel(ctx, 'MOSSY FRINGE', 14, ZONE_1_MIN_Z / 2 + 24, '700 11px Georgia, serif', isFoW);
+      drawSepiaLabel(ctx, 'Ashenford', 362 / 2, 1066 / 2, 'italic 700 10px Georgia, serif', isFoW);
     }
   }
 
@@ -499,26 +621,32 @@ export class WorldMapModal {
   private drawCompassRose(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.fillStyle = 'rgba(18, 15, 11, 0.78)';
-    ctx.strokeStyle = 'rgba(196, 162, 103, 0.72)';
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = 'rgba(229, 212, 178, 0.90)';
+    ctx.strokeStyle = '#2b1e14';
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.arc(0, 0, 17.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // 4-point brass star
+    ctx.strokeStyle = 'rgba(43, 30, 20, 0.55)';
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4-point antique ink & gold compass star
     for (let i = 0; i < 4; i++) {
       ctx.save();
       ctx.rotate((i * Math.PI) / 2);
-      ctx.fillStyle = i === 0 ? '#f0c66c' : '#b29158';
+      ctx.fillStyle = i === 0 ? '#b67d2d' : '#735739';
       ctx.beginPath();
       ctx.moveTo(0, -13);
       ctx.lineTo(3.2, 0);
       ctx.lineTo(0, -2.5);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = '#6f5834';
+      ctx.fillStyle = '#2b1e14';
       ctx.beginPath();
       ctx.moveTo(0, -13);
       ctx.lineTo(-3.2, 0);
@@ -528,8 +656,8 @@ export class WorldMapModal {
       ctx.restore();
     }
 
-    ctx.fillStyle = '#f3d99c';
-    ctx.font = '700 7.5px Georgia, serif';
+    ctx.fillStyle = '#2b1e14';
+    ctx.font = '700 8px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', 0, -20.5);
@@ -612,12 +740,12 @@ export class WorldMapModal {
     rCtx.globalCompositeOperation = 'source-over';
     ctx.drawImage(this.revealBufferCanvas, 0, 0);
 
-    // 2. Dotted brass active waypoint route if marching
+    // 2. Crisp sepia-rimmed waypoint path when marching
     const wps = this.scene.getActiveWaypoints();
     if (wps.length > 0) {
       ctx.save();
-      ctx.strokeStyle = '#f3c882';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#2b1e14';
+      ctx.lineWidth = 2.8;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
       ctx.moveTo(this.state.partyX / 2, this.state.partyZ / 2);
@@ -625,12 +753,18 @@ export class WorldMapModal {
         ctx.lineTo(wp.x / 2, wp.z / 2);
       }
       ctx.stroke();
+      ctx.strokeStyle = '#ffe29c';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       const last = wps[wps.length - 1];
       ctx.setLineDash([]);
-      ctx.fillStyle = '#f3c882';
+      ctx.fillStyle = '#ffe29c';
+      ctx.strokeStyle = '#2b1e14';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(last.x / 2, last.z / 2, 3.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -687,14 +821,22 @@ export class WorldMapModal {
         ctx.fillStyle = '#24180d';
         ctx.fillRect(-1.5, 1, 3, 4);
       } else {
+        // Waystation sanctuary pitched tent + campfire diamond stamp
         ctx.beginPath();
         ctx.moveTo(0, -6);
-        ctx.lineTo(5.5, 0);
+        ctx.lineTo(5.8, 0);
         ctx.lineTo(0, 6);
-        ctx.lineTo(-5.5, 0);
+        ctx.lineTo(-5.8, 0);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#2b1e14';
+        ctx.beginPath();
+        ctx.moveTo(0, -3.2);
+        ctx.lineTo(2.4, 2.2);
+        ctx.lineTo(-2.4, 2.2);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
 
@@ -718,6 +860,17 @@ export class WorldMapModal {
 
     // Explored Broken Bridge
     if (exp(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z)) {
+      const mx = BROKEN_BRIDGE_POS.x / 2;
+      const my = BROKEN_BRIDGE_POS.z / 2;
+      ctx.save();
+      ctx.fillStyle = '#d4b37d';
+      ctx.strokeStyle = '#2b1e14';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.rect(mx - 4.5, my - 3.5, 9, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       markers.push({
         x: BROKEN_BRIDGE_POS.x,
         z: BROKEN_BRIDGE_POS.z,
@@ -726,27 +879,30 @@ export class WorldMapModal {
       });
     }
 
-    // Explored POIs
+    // Explored POIs (Miniature Ruin Pillar Banner Stamp)
     for (const poi of this.state.map.pois) {
       if (!exp(poi.x, poi.z) && !poi.discovered) continue;
       const mx = poi.x / 2;
       const my = poi.z / 2;
       ctx.save();
-      ctx.fillStyle = poi.looted ? '#568d68' : '#d6aa63';
-      ctx.strokeStyle = '#181410';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = poi.looted ? '#4e855f' : '#c99742';
+      ctx.strokeStyle = '#2b1e14';
+      ctx.lineWidth = 1.35;
       ctx.beginPath();
-      ctx.arc(mx, my, 4.2, 0, Math.PI * 2);
+      ctx.arc(mx, my, 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       if (poi.looted) {
-        ctx.strokeStyle = '#ecfff0';
+        ctx.strokeStyle = '#f6f2e2';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(mx - 2.2, my);
         ctx.lineTo(mx - 0.5, my + 2);
         ctx.lineTo(mx + 2.5, my - 2);
         ctx.stroke();
+      } else {
+        ctx.fillStyle = '#2b1e14';
+        ctx.fillRect(mx - 1.3, my - 2.2, 2.6, 4.4);
       }
       ctx.restore();
 
@@ -935,23 +1091,26 @@ export class WorldMapModal {
       }
     }
 
-    // 4. Caravan Marker + Facing Arrow
+    // 4. Caravan Marker + Ink-Rimmed Brass Facing Arrow
     const cx = this.state.partyX / 2;
     const cy = this.state.partyZ / 2;
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.fillStyle = 'rgba(248, 214, 122, 0.25)';
+    ctx.fillStyle = 'rgba(255, 240, 198, 0.52)';
+    ctx.strokeStyle = '#2b1e14';
+    ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffdc82';
-    ctx.strokeStyle = '#181209';
+    ctx.stroke();
+    ctx.fillStyle = '#e6aa38';
+    ctx.strokeStyle = '#2b1e14';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(0, -6);
-    ctx.lineTo(5, 4);
+    ctx.moveTo(0, -6.2);
+    ctx.lineTo(5.2, 4.2);
     ctx.lineTo(0, 1.8);
-    ctx.lineTo(-5, 4);
+    ctx.lineTo(-5.2, 4.2);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();

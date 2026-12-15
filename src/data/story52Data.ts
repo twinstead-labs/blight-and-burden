@@ -22,6 +22,8 @@ export interface StoryCreditCard {
   highlight?: boolean;
 }
 
+export const END_CREDITS_BG_IMAGE = 'assets/story/epilogue_08.webp';
+
 export const PROLOGUE_SLIDES: readonly StorySlide[] = [
   {
     id: 'pro_01',
@@ -42,7 +44,7 @@ export const PROLOGUE_SLIDES: readonly StorySlide[] = [
     index: 2,
     title: '1453 · WAR FOR THE ASHENVEIN',
     subtitle:
-      'Wealth invited ruin. Within a year, the Realm of Valen and the Korrish Empire marched north—bleeding the valley dry over the mines.',
+      'Wealth invited ruin. Within a year, the Realm of Valen and the Korrish Empire marched north, bleeding the valley dry over the mines.',
     imageUrl: 'assets/story/prologue_02.webp',
     audioUrl: 'assets/audio/story/vo_pro_02.mp3',
     kenBurns: 'pan-right',
@@ -68,7 +70,7 @@ export const PROLOGUE_SLIDES: readonly StorySlide[] = [
     index: 4,
     title: '1457 · FORBIDDEN ALCHEMY',
     subtitle:
-      'Desperate to end the stalemate, royal alchemists forged forbidden weapons—unstable Blight Cores brewed to break entire armies.',
+      'Desperate to end the stalemate, royal alchemists forged forbidden weapons, unstable Blight Cores brewed to break entire armies.',
     imageUrl: 'assets/story/prologue_04.webp',
     audioUrl: 'assets/audio/story/vo_pro_04.mp3',
     kenBurns: 'zoom-in',
@@ -94,7 +96,7 @@ export const PROLOGUE_SLIDES: readonly StorySlide[] = [
     index: 6,
     title: 'THE HOLLOW TRUCE',
     subtitle:
-      'Terrified by what they had woken, both crowns signed a hollow truce. Valen pulled its legions back to the heartland—leaving its own frontier town to rot.',
+      'Terrified by what they had woken, both crowns signed a hollow truce. Valen pulled its legions back to the heartland, leaving its own frontier town to rot.',
     imageUrl: 'assets/story/prologue_06.webp',
     audioUrl: 'assets/audio/story/vo_pro_06.mp3',
     kenBurns: 'pan-right',
@@ -107,7 +109,7 @@ export const PROLOGUE_SLIDES: readonly StorySlide[] = [
     index: 7,
     title: 'THOSE WHO SWORE TO STAY',
     subtitle:
-      'Most fled the ash. Yet a stubborn few—smiths, healers, and folk born to this soil—swore to stay until their dying breath.',
+      'Most fled the ash. Yet a stubborn few, smiths, healers, and folk born to this soil, swore to stay until their dying breath.',
     imageUrl: 'assets/story/prologue_07.webp',
     audioUrl: 'assets/audio/story/vo_pro_07.mp3',
     kenBurns: 'pan-left',
@@ -149,7 +151,7 @@ export const EPILOGUE_SLIDES: readonly StorySlide[] = [
     index: 1,
     title: 'HOMEWARD',
     subtitle:
-      "Battered and ash-stained, the company drags the northern Blight Core back through Ashenford's gate—met by Captain Serra's torches and the prayers of the living.",
+      "Battered and ash-stained, the company drags the northern Blight Core back through Ashenford's gate, met by Captain Serra's torches and the prayers of the living.",
     imageUrl: 'assets/story/epilogue_01.webp',
     audioUrl: 'assets/audio/story/vo_epi_01.mp3',
     kenBurns: 'zoom-in',
@@ -175,7 +177,7 @@ export const EPILOGUE_SLIDES: readonly StorySlide[] = [
     index: 3,
     title: 'MONTHS LATER',
     subtitle:
-      'Months pass. Before a single year turns, families who once fled the northern road begin returning—hauling timber, carts, and fragile hope.',
+      'Months pass. Before a single year turns, families who once fled the northern road begin returning, hauling timber, carts, and fragile hope.',
     imageUrl: 'assets/story/epilogue_03.webp',
     audioUrl: 'assets/audio/story/vo_epi_03.mp3',
     kenBurns: 'pan-right',
@@ -201,7 +203,7 @@ export const EPILOGUE_SLIDES: readonly StorySlide[] = [
     index: 5,
     title: 'A QUIET NIGHT',
     subtitle:
-      'Beside the courtyard fire, the sellswords finally set down blade and shield—believing their long march has ended.',
+      'Beside the courtyard fire, the sellswords finally set down blade and shield, believing their long march has ended.',
     imageUrl: 'assets/story/epilogue_05.webp',
     audioUrl: 'assets/audio/story/vo_epi_05.mp3',
     kenBurns: 'zoom-out',
@@ -240,7 +242,7 @@ export const EPILOGUE_SLIDES: readonly StorySlide[] = [
     index: 8,
     title: 'NO REST ON THE FRONTIER',
     subtitle:
-      'Atop the battlements, the four sellswords turn east in grim silence—cleaver, bow, and lantern steady against the dusk. There is no rest on a dying frontier. When the dark rises again... can you survive it once more?',
+      'Atop the battlements, the four sellswords turn east in grim silence, cleaver, bow, and lantern steady against the dusk. There is no rest on a dying frontier. When the dark rises again... can you survive it once more?',
     imageUrl: 'assets/story/epilogue_08.webp',
     audioUrl: 'assets/audio/story/vo_epi_08.mp3',
     kenBurns: 'zoom-out',
@@ -255,7 +257,7 @@ export const FALLEN_SLIDE: StorySlide = {
   index: 1,
   title: 'ASHENFORD HAS FALLEN',
   subtitle:
-    "The mist swallowed the stone walls before dawn. Ashenford's torches went out one by one—until only the Blight remained.",
+    "The mist swallowed the stone walls before dawn. Ashenford's torches went out one by one, until only the Blight remained.",
   imageUrl: 'assets/story/epilogue_fallen.webp',
   audioUrl: 'assets/audio/story/vo_epi_fallen.mp3',
   kenBurns: 'zoom-in',

@@ -9,9 +9,20 @@ import type { SpecialistId } from '../data/specialists.ts';
 
 export const AMBIENT_COOLDOWN_MIN_MS = 22_000;
 export const AMBIENT_COOLDOWN_MAX_MS = 30_000;
+export const PER_BARK_COOLDOWN_MS = 210_000;
 export const MIN_POST_BARK_GAP_MS = 3_000;
 export const DEFAULT_BARK_DURATION_MS = 4_000;
 export const BARK_AUDIO_TAIL_MS = 700;
+
+export function shouldTriggerLowSupplyBark(
+  day: number,
+  phase: string,
+  provisions: number,
+  minStaminaRatio: number
+): boolean {
+  if (day <= 1 && phase === 'morning') return false;
+  return provisions <= 2 || minStaminaRatio < 0.3;
+}
 
 export interface ActiveBarkState {
   bark: BarkDefinition;
@@ -28,6 +39,7 @@ export class BarkSystem {
   private lastBarkEndedAtMs = -Infinity;
   private nextAmbientAllowedAtMs = 0;
   private lastAmbientBarkId: string | null = null;
+  private lastPlayedByBarkId = new Map<string, number>();
 
   constructor(seenBarkIds: Set<string> = new Set(), rng: () => number = Math.random) {
     this.seenBarkIds = seenBarkIds;
@@ -121,19 +133,24 @@ export class BarkSystem {
     if (nowMs < this.nextAmbientAllowedAtMs) return null;
     if (nowMs - this.lastBarkEndedAtMs < MIN_POST_BARK_GAP_MS) return null;
 
-    const candidates = BARKS_53.filter(
-      (b) => !b.oneTime && b.trigger === trigger && activeRoles.has(b.role)
+    const eligible = BARKS_53.filter(
+      (b) =>
+        !b.oneTime &&
+        b.trigger === trigger &&
+        activeRoles.has(b.role) &&
+        nowMs - (this.lastPlayedByBarkId.get(b.id) ?? -Infinity) >= PER_BARK_COOLDOWN_MS
     );
-    if (candidates.length === 0) return null;
+    if (eligible.length === 0) return null;
 
     const nonRepeat =
-      candidates.length > 1
-        ? candidates.filter((c) => c.id !== this.lastAmbientBarkId)
-        : candidates;
-    const pool = nonRepeat.length > 0 ? nonRepeat : candidates;
+      eligible.length > 1
+        ? eligible.filter((c) => c.id !== this.lastAmbientBarkId)
+        : eligible;
+    const pool = nonRepeat.length > 0 ? nonRepeat : eligible;
     const picked = pool[Math.floor(Math.max(0, Math.min(0.999999, this.rng())) * pool.length)];
 
     this.lastAmbientBarkId = picked.id;
+    this.lastPlayedByBarkId.set(picked.id, nowMs);
     const cooldownMs =
       AMBIENT_COOLDOWN_MIN_MS +
       Math.round(Math.max(0, Math.min(1, this.rng())) * (AMBIENT_COOLDOWN_MAX_MS - AMBIENT_COOLDOWN_MIN_MS));
@@ -177,11 +194,16 @@ export class BarkSystem {
     return fallbacks[0];
   }
 
+  public resetPerBarkCooldowns(): void {
+    this.lastPlayedByBarkId.clear();
+  }
+
   public reset(): void {
     this.activeBark = null;
     this.seenBarkIds.clear();
     this.lastBarkEndedAtMs = -Infinity;
     this.nextAmbientAllowedAtMs = 0;
     this.lastAmbientBarkId = null;
+    this.lastPlayedByBarkId.clear();
   }
 }
