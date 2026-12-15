@@ -132,6 +132,7 @@ interface LightAnchor {
   intensity: number;
   distance: number;
   requireExplored?: boolean;
+  nightOnly?: boolean;
 }
 
 interface ChunkBox {
@@ -165,10 +166,10 @@ const TERRAIN_CHUNK_SIZE = 100;
 const MACRO_CHUNK_SIZE = 100;
 const BASE_FOG_DENSITY = 0.00175;
 
-const DEFAULT_ZOOM_DIST = 44;
+const DEFAULT_ZOOM_DIST = 42;
 const MIN_ZOOM_DIST = 25;
 const MAX_ZOOM_DIST = 85;
-const CAMERA_PITCH_DEG = 46;
+const CAMERA_PITCH_DEG = 41;
 
 const DECAL_POOL_SIZE = 30;
 const PARTICLE_COUNT = 120;
@@ -370,7 +371,8 @@ export class DioramaScene {
   private pooledLights: THREE.PointLight[] = [];
   private lightAnchors: LightAnchor[] = [];
   private firePositions: THREE.Vector3[] = [];
-  private horizonPlaneMat!: THREE.MeshBasicMaterial;
+  private skyDomeMesh?: THREE.Mesh;
+  private skyDomeMat?: THREE.ShaderMaterial;
   private waterObj!: RiverWaterObject;
   private swampWaterObj?: SwampWaterObject;
 
@@ -596,7 +598,7 @@ export class DioramaScene {
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -619,14 +621,14 @@ export class DioramaScene {
     this.scene.environment = this.pmremRenderTarget.texture;
     this.scene.environmentIntensity = 0.65;
 
-    this.camera = new THREE.PerspectiveCamera(35, w / h, 0.5, 520);
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 650);
     this.fogCtrl = new FogOfWarController(initialFogHex);
     this.audio = new AudioManager(state);
     this.barkSystem = new BarkSystem(state.seenBarkIds);
 
     this.setupLighting();
     this.applyGfxQuality(this.state.gfxQuality, true);
-    this.buildInfiniteHorizonPlane(0x0e1218);
+    this.buildSkyDome(initialFogHex);
 
     this.routeLine = new THREE.Line(
       new THREE.BufferGeometry(),
@@ -717,13 +719,13 @@ export class DioramaScene {
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 2;
     this.sunLight.shadow.camera.far = 210;
-    const halfFrustum = 58.0; // 116x116m ortho frustum snapped to texel grid
+    const halfFrustum = 28.0; // ±28m tight texel-snapped frustum for crisp building/actor shadows
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
     this.sunLight.shadow.camera.bottom = -halfFrustum;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.shadow.normalBias = 0.05;
+    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
@@ -739,8 +741,8 @@ export class DioramaScene {
   }
 
   private applyGfxQuality(gfx: 'high' | 'low', initial = false): void {
-    const shadowSize = gfx === 'high' ? 2048 : 512;
-    const halfFrustum = gfx === 'high' ? 58.0 : 36.0;
+    const shadowSize = gfx === 'high' ? 2048 : 1024;
+    const halfFrustum = 28.0;
 
     this.renderer.setPixelRatio(computeViewportPixelRatio(gfx));
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -776,12 +778,47 @@ export class DioramaScene {
     }
   }
 
-  private buildInfiniteHorizonPlane(fogColorHex: number): void {
-    this.horizonPlaneMat = new THREE.MeshBasicMaterial({ color: fogColorHex, fog: false });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(3600, 3600), this.horizonPlaneMat);
-    plane.rotation.x = -Math.PI / 2;
-    plane.position.set(WORLD_WIDTH * 0.5, -4.5, WORLD_DEPTH * 0.5);
-    this.scene.add(plane);
+  private buildSkyDome(fogColorHex: number): void {
+    const horizon = new THREE.Color(fogColorHex);
+    const zenith = new THREE.Color(0x4b5e73);
+    const ground = horizon.clone().multiplyScalar(0.55);
+    this.skyDomeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uZenithColor: { value: zenith },
+        uHorizonColor: { value: horizon },
+        uGroundColor: { value: ground },
+      },
+      vertexShader: `
+        varying vec3 vLocalDir;
+        void main() {
+          vLocalDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenithColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uGroundColor;
+        varying vec3 vLocalDir;
+        void main() {
+          float y = vLocalDir.y;
+          vec3 skyCol = mix(uHorizonColor, uZenithColor, pow(clamp(y, 0.0, 1.0), 0.58));
+          vec3 col = mix(uGroundColor, skyCol, smoothstep(-0.08, 0.04, y));
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 24, 14), this.skyDomeMat);
+    skyDome.position.set(WORLD_WIDTH * 0.5, 0, WORLD_DEPTH * 0.5);
+    skyDome.renderOrder = -10;
+    skyDome.frustumCulled = false;
+    this.skyDomeMesh = skyDome;
+    this.scene.add(skyDome);
   }
 
   private async buildTerrainChunksAsync(): Promise<void> {
@@ -797,17 +834,18 @@ export class DioramaScene {
       return t;
     };
 
-    // 6 1K WebP Albedos + 3 1K WebP Normal Maps (THREE.NoColorSpace) + uFogTex + shadowMap = 11 units (<= 12)
+    // WebGL2 <= 14 Texture Unit Cap: 6 Albedos + 3 Normals + 1 Packed RGBA Roughness + uFogTex + shadowMap + envMap = 13 units
     const uAlbGrass = loadTex('assets/world/textures/mossy_ground_albedo.webp', true);
     const uAlbSoil = loadTex('assets/world/textures/dusty_road_albedo.webp', true);
-    const uAlbMud = loadTex('assets/world/textures/mire_mud_albedo.webp', true);
+    const uAlbMud = loadTex('assets/world/pbr_55/mud_diff.webp', true);
     const uAlbAsh = loadTex('assets/world/textures/burned_ash_albedo.webp', true);
-    const uAlbCobble = loadTex('assets/world/textures/cobblestone_floor_001_albedo.webp', true);
+    const uAlbCobble = loadTex('assets/world/pbr_55/cobble_diff.webp', true);
     const uAlbCliff = loadTex('assets/world/textures/craggy_cliff_albedo.webp', true);
 
-    const uNorCobble = loadTex('assets/world/textures/cobblestone_floor_001_nor.webp', false);
+    const uNorCobble = loadTex('assets/world/pbr_55/cobble_nor.webp', false);
     const uNorCliff = loadTex('assets/world/textures/craggy_cliff_nor.webp', false);
-    const uNorSoil = loadTex('assets/world/textures/mossy_ground_nor.webp', false);
+    const uNorSoil = loadTex('assets/world/pbr_55/mud_nor.webp', false);
+    const uTerrainRough = loadTex('assets/world/pbr_55/terrain_rough_rgba.webp', false);
     const uAshenStone = loadTex('assets/world/textures/ashenford_stone_albedo.webp', true);
     const uAshenStoneNor = loadTex('assets/world/textures/ashenford_stone_nor.webp', false);
     this.combatGroundTextures = {
@@ -831,7 +869,7 @@ export class DioramaScene {
       metalness: 0.03,
       envMapIntensity: 0.32,
     });
-    terrainMat.customProgramCacheKey = () => 'blight_terrain_unified_fow_v8';
+    terrainMat.customProgramCacheKey = () => 'blight_terrain_unified_55a_fow_v8';
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uAlbGrass = { value: uAlbGrass };
       shader.uniforms.uAlbSoil = { value: uAlbSoil };
@@ -842,6 +880,7 @@ export class DioramaScene {
       shader.uniforms.uNorCobble = { value: uNorCobble };
       shader.uniforms.uNorCliff = { value: uNorCliff };
       shader.uniforms.uNorSoil = { value: uNorSoil };
+      shader.uniforms.uTerrainRough = { value: uTerrainRough };
       shader.uniforms.uUseNormalMap = { value: this.state.gfxQuality === 'high' ? 1.0 : 0.0 };
       shader.uniforms.uFogTex = this.fogCtrl.uniforms.uFogTex;
       shader.uniforms.uPartyPos = this.fogCtrl.uniforms.uPartyPos;
@@ -868,7 +907,7 @@ export class DioramaScene {
       shader.fragmentShader =
         `uniform sampler2D uAlbGrass;\nuniform sampler2D uAlbSoil;\nuniform sampler2D uAlbMud;\nuniform sampler2D uAlbAsh;\n` +
         `uniform sampler2D uAlbCobble;\nuniform sampler2D uAlbCliff;\n` +
-        `uniform sampler2D uNorCobble;\nuniform sampler2D uNorCliff;\nuniform sampler2D uNorSoil;\nuniform float uUseNormalMap;\n` +
+        `uniform sampler2D uNorCobble;\nuniform sampler2D uNorCliff;\nuniform sampler2D uNorSoil;\nuniform sampler2D uTerrainRough;\nuniform float uUseNormalMap;\n` +
         `uniform sampler2D uFogTex;\nuniform vec2 uPartyPos;\nuniform float uVisionRadius;\nuniform vec3 uFogColor;\nuniform float uDayFactor;\n` +
         `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
         shader.fragmentShader;
@@ -966,9 +1005,15 @@ export class DioramaScene {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         vec4 rtw = vTerrainWeights / max(0.0001, vTerrainWeights.x + vTerrainWeights.y + vTerrainWeights.z + vTerrainWeights.w);
-        float roughN = sin(vTerrainWorldPos.x * 0.071 + vTerrainWorldPos.z * 0.053) * 0.04;
-        float analRgh = clamp(dot(rtw, vec4(0.89, 0.91, 0.84, 0.94)) + roughN, 0.80, 0.95);
-        roughnessFactor = max(roughnessFactor, analRgh);`
+        vec2 rUv = vTerrainWorldPos.xz / 15.0;
+        vec4 roughRgba = texture2D(uTerrainRough, rUv);
+        float pbrRgh = roughRgba.b * rtw.x + mix(0.86, roughRgba.g, 0.45) * rtw.y + roughRgba.g * rtw.z + roughRgba.a * rtw.w;
+        float rCobW = clamp(vCobbleWeight, 0.0, 1.0);
+        if (rCobW > 0.01) {
+          float cobRgh = texture2D(uTerrainRough, vTerrainWorldPos.xz / 4.5).r;
+          pbrRgh = mix(pbrRgh, cobRgh, rCobW);
+        }
+        roughnessFactor = clamp(mix(0.76, pbrRgh, 0.85), 0.68, 0.96);`
       );
 
       // Strictly execute fow_v8 slate-mist mix() LAST so FoW is never overwritten by terrain tinting
@@ -1106,9 +1151,9 @@ export class DioramaScene {
           colors[i * 3 + 2] = scratch.b;
 
           const slopeFactor = Math.max(0, Math.min(1, (1 - n.y) * 4.5));
-          const wGrass = Math.max(0.05, w.z1 * 0.92 + w.z2 * 0.15 - effRoad * 0.7 - wsDirt * 0.75 - townDirt * 0.65 - w.mud * 0.5) * (1 - slopeFactor * 0.5);
-          const wSoil = Math.max(0.02, effRoad * 0.98 + wsDirt * 0.88 + townDirt * 0.90 + w.z1 * 0.12);
-          const wMud = Math.max(0.02, w.mud * 0.95 + w.z2 * 0.65);
+          const wGrass = Math.max(0.05, w.z1 * 0.92 + w.z2 * 0.15 - effRoad * 0.7 - wsDirt * 0.75 - townDirt * 0.82 - w.mud * 0.5) * (1 - slopeFactor * 0.5);
+          const wSoil = Math.max(0.02, effRoad * 0.98 + wsDirt * 0.88 + (inFort ? 0.0 : townDirt * 0.90) + w.z1 * 0.12);
+          const wMud = Math.max(0.02, w.mud * 0.95 + w.z2 * 0.65 + (inFort ? townDirt * 0.92 : 0.0));
           const wAsh = Math.max(0.0, w.z3 * 0.96);
 
           const sumW = Math.max(0.0001, wGrass + wSoil + wMud + wAsh);
@@ -1634,6 +1679,17 @@ export class DioramaScene {
       'assets/world/biome/debris_oak_leaf_litter.glb',
       'assets/world/biome/tree_english_oak.glb',
       'assets/world/biome/tree_english_oak_dead.glb',
+      'assets/world/gate55/house_var_1.glb',
+      'assets/world/gate55/house_var_2.glb',
+      'assets/world/gate55/house_var_3.glb',
+      'assets/world/gate55/house_var_4.glb',
+      'assets/world/gate55/fence_split_rail.glb',
+      'assets/world/gate55/cart_wood.glb',
+      'assets/world/gate55/barrel_cluster.glb',
+      'assets/world/gate55/crate_cluster.glb',
+      'assets/world/gate55/sack_prop.glb',
+      'assets/world/gate55/banner_gate.glb',
+      'assets/world/gate55/weapon_rack.glb',
     ];
 
     let loadedCount = 0;
@@ -1751,6 +1807,17 @@ export class DioramaScene {
       bioDebrisLeafGltf,
       bioOakGltf,
       bioOakDeadGltf,
+      houseVar1Gltf,
+      houseVar2Gltf,
+      houseVar3Gltf,
+      houseVar4Gltf,
+      fenceSplitRailGltf,
+      cartWoodGltf,
+      barrelClusterGltf,
+      crateClusterGltf,
+      sackPropGltf,
+      bannerGateGltf,
+      weaponRack55Gltf,
     ] = await Promise.all(assetPaths.map(loadG));
     if (this.destroyed) return;
     await yieldToFrame();
@@ -1808,6 +1875,9 @@ export class DioramaScene {
     const plasterNor = loadTownTex('assets/world/textures/ashenford_plaster_nor.webp', false);
     const roofAlbedo = loadTownTex('assets/world/textures/ashenford_roof_albedo.webp', true);
     const roofNor = loadTownTex('assets/world/textures/ashenford_roof_nor.webp', false);
+    const woodAlbedo = loadTownTex('assets/world/pbr_55/wood_diff.webp', true);
+    const woodNor = loadTownTex('assets/world/pbr_55/wood_nor.webp', false);
+    const woodRough = loadTownTex('assets/world/pbr_55/wood_rough.webp', false);
     const loadSpriteTex = (rel: string): THREE.Texture => {
       const t = townTexLoader.load(`./${rel}`);
       t.wrapS = THREE.ClampToEdgeWrapping;
@@ -1867,6 +1937,17 @@ export class DioramaScene {
         stoneNor: this.villageStoneTextures?.stoneNor,
         cobbleAlbedo: this.villageStoneTextures?.cobbleAlbedo,
         cobbleNor: this.villageStoneTextures?.cobbleNor,
+        woodAlbedo,
+        woodNor,
+        woodRough,
+        houseVars: [houseVar1Gltf.scene, houseVar2Gltf.scene, houseVar3Gltf.scene, houseVar4Gltf.scene],
+        fenceSplitRail: fenceSplitRailGltf.scene,
+        cartWood: cartWoodGltf.scene,
+        barrelCluster: barrelClusterGltf.scene,
+        crateCluster: crateClusterGltf.scene,
+        sackProp: sackPropGltf.scene,
+        bannerGate: bannerGateGltf.scene,
+        weaponRack55: weaponRack55Gltf.scene,
         door1Tex,
         door2Tex,
         windowDayTex,
@@ -1887,8 +1968,17 @@ export class DioramaScene {
       this.townUnitRoots.add(lu.root);
       this.cullableUnits.push({ root: lu.root, shadowIdx: -1, shadowScale: 1.0, mixer: lu.mixer, visRadius: 34, animRadius: 24 });
     }
-    for (const p of villageRes.lightAnchors) {
-      const anc: LightAnchor = { pos: p, color: 0xff9b3b, intensity: 4.2, distance: 20 };
+    for (const anchorDef of villageRes.lightAnchors) {
+      const anc: LightAnchor =
+        anchorDef instanceof THREE.Vector3
+          ? { pos: anchorDef, color: 0xff9b3b, intensity: 4.2, distance: 20 }
+          : {
+              pos: anchorDef.pos,
+              color: anchorDef.color ?? 0xff9b3b,
+              intensity: anchorDef.intensity ?? 4.2,
+              distance: anchorDef.distance ?? 20,
+              nightOnly: anchorDef.nightOnly,
+            };
       this.lightAnchors.push(anc);
       this.facilityLightAnchors.push(anc);
     }
@@ -3026,7 +3116,7 @@ export class DioramaScene {
       targetHeightM?: number
     ): AnimatedUnit => {
       const root = SkeletonUtils.clone(baseScene);
-      prepareMatteMaterials(root, this.fogCtrl.uniforms, { envMapIntensity: 0.76, castShadow: false, receiveShadow: false });
+      prepareMatteMaterials(root, this.fogCtrl.uniforms, { envMapIntensity: 1.85, castShadow: false, receiveShadow: false });
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.SkinnedMesh).isSkinnedMesh) {
           obj.frustumCulled = false;
@@ -3141,7 +3231,7 @@ export class DioramaScene {
       prepareMatteMaterials(root, this.fogCtrl.uniforms, {
         tintHex,
         tintStrength: tintHex !== undefined ? 0.48 : 0,
-        envMapIntensity: 0.75,
+        envMapIntensity: 1.85,
         castShadow: false,
         receiveShadow: false,
         skipMaterialNames: skipSkinTint ? ['Skin', 'Regular'] : [],
@@ -3307,7 +3397,7 @@ export class DioramaScene {
     // Donkey + Composite Cart
     const dPt = this.sampleBreadcrumbByDist(this.getMuleDist());
     const dRoot = SkeletonUtils.clone(donkeyGltf.scene);
-    prepareMatteMaterials(dRoot, this.fogCtrl.uniforms, { envMapIntensity: 0.72, castShadow: false, receiveShadow: false });
+    prepareMatteMaterials(dRoot, this.fogCtrl.uniforms, { envMapIntensity: 1.85, castShadow: false, receiveShadow: false });
     dRoot.scale.setScalar(0.40);
     const dy0 = this.state.map.getWalkableHeight(dPt.x, dPt.z);
     dRoot.position.set(dPt.x, dy0, dPt.z);
@@ -4452,10 +4542,13 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    // Decoupled culling: wide Terrain & Landmark bounds (+25m margin eliminates diagonal corner seams) vs tight Foliage bounds
-    const terrFwd = isHigh ? 90 : 80;
-    const terrBack = isHigh ? 52 : 46;
-    const terrRight = isHigh ? 84 : 76;
+    // Expanded North Chunk Visibility for 41° Oblique Camera (prevent north void corners) vs tight Landmark/Foliage bounds
+    const terrFwd = isHigh ? 92 : 85;
+    const terrBack = isHigh ? 42 : 36;
+    const terrRight = isHigh ? 74 : 68;
+    const lmFwd = isHigh ? 90 : 76;
+    const lmBack = isHigh ? 44 : 38;
+    const lmRight = isHigh ? 78 : 68;
 
     const folFwd = isHigh ? 56 : 46;
     const folBack = isHigh ? 24 : 18;
@@ -4487,19 +4580,25 @@ export class DioramaScene {
       const localRight = dx * this._camRight.x + dz * this._camRight.z;
       const exploredOk = !lm.requireExplored || this.fogCtrl.getExplored(lm.x, lm.z) >= 0.35;
       const inBounds =
-        localForward <= terrFwd + 12 &&
-        localForward >= -(terrBack + 12) &&
-        Math.abs(localRight) <= terrRight + 12;
+        localForward <= lmFwd + 12 &&
+        localForward >= -(lmBack + 12) &&
+        Math.abs(localRight) <= lmRight + 12;
       const vis = exploredOk && inBounds && (!lm.extraCheck || lm.extraCheck());
       if (lm.obj.visible !== vis) lm.obj.visible = vis;
     }
 
     if (this.villageGroup) {
-      this.villageGroup.visible = focusZ >= 932;
+      this.villageGroup.visible = focusZ >= 905;
+    }
+    if (this.waterObj) {
+      this.waterObj.mesh.visible = focusZ < 972;
+    }
+    if (this.swampWaterObj) {
+      this.swampWaterObj.mesh.visible = focusZ >= 380 && focusZ <= 720;
     }
     const inTown = this.state.isInsideAshenford(focusX, focusZ);
     if (this.biomeGroups) {
-      this.biomeGroups.z1Town.visible = focusZ >= 912;
+      this.biomeGroups.z1Town.visible = focusZ >= 895;
       this.biomeGroups.z1Wild.visible = focusZ >= 660 && !inTown && focusZ < 960;
       this.biomeGroups.z2.visible = focusZ >= 300 && focusZ <= 780;
       this.biomeGroups.z3.visible = focusZ <= 420;
@@ -5562,7 +5661,7 @@ export class DioramaScene {
         this.activeCombatScene = null;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        this.renderer.toneMappingExposure = 1.04;
+        this.renderer.toneMappingExposure = 0.94;
         this.audio.playBattleMusic(false);
 
         this.state.applyCombatResult(result);
@@ -5967,7 +6066,7 @@ export class DioramaScene {
     this._vB.set(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
     this.camera.lookAt(this._vB);
 
-    const shadowHalf = this.state.gfxQuality === 'high' ? 58.0 : 36.0;
+    const shadowHalf = 28.0;
     const shadowSize = Math.max(256, this.sunLight.shadow.mapSize.x || 2048);
     const texelM = (shadowHalf * 2) / shadowSize;
     const snapX = Math.round(this._vB.x / texelM) * texelM;
@@ -6000,6 +6099,13 @@ export class DioramaScene {
 
     this.sceneFog.color.copy(this._cA);
     this.fogCtrl.uniforms.uFogColor.value.copy(this._cA);
+    if (this.skyDomeMesh && this.skyDomeMat) {
+      this.skyDomeMesh.position.set(focusX, 0, focusZ);
+      this.skyDomeMat.uniforms.uHorizonColor.value.copy(this._cA);
+      this.skyDomeMat.uniforms.uGroundColor.value.copy(this._cA).multiplyScalar(0.45);
+      this._cB.setHex(skyHex).lerp(this._cC.setHex(0x090d16), nightFactor * 0.85);
+      this.skyDomeMat.uniforms.uZenithColor.value.copy(this._cB);
+    }
 
     const baseFogDens = BASE_FOG_DENSITY * lp.fogDensityMult * (1 + bw.z2 * 0.22 + bw.z3 * 0.32);
     const dynFog = baseFogDens * (DEFAULT_ZOOM_DIST / Math.max(DEFAULT_ZOOM_DIST, this.zoomDist));
@@ -6080,6 +6186,7 @@ export class DioramaScene {
       let d2 = Infinity;
       for (let i = 0; i < this.lightAnchors.length; i++) {
         const a = this.lightAnchors[i];
+        if (a.nightOnly && nightFactor < 0.08 && lp.phase !== 'dusk') continue;
         if (a.requireExplored && this.fogCtrl.getExplored(a.pos.x, a.pos.z) < 0.35) continue;
         const dx = a.pos.x - px;
         const dz = a.pos.z - pz;
@@ -6587,6 +6694,12 @@ export class DioramaScene {
     }
     this.biomeParticlesMat?.dispose();
     this.biomeParticlesMat = null;
+    if (this.skyDomeMesh) {
+      this.skyDomeMesh.geometry.dispose();
+      this.skyDomeMesh = undefined;
+    }
+    this.skyDomeMat?.dispose();
+    this.skyDomeMat = undefined;
     this.pmremRenderTarget?.dispose();
     this.pmremRenderTarget = null;
     for (const tex of this.ownedTextures) {

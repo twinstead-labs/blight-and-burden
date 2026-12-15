@@ -702,9 +702,17 @@ export class WorldMap {
     }
 
     for (const f of ASHENFORD_FACILITIES) {
-      const df = Math.hypot(x - f.cx, z - f.cz) + warp * 0.25;
-      dirt = Math.max(dirt, (1 - smoothstep(2.4, 5.2, df)) * 0.85);
+      const df = Math.hypot(x - f.cx, z - f.cz) + warp * 0.28;
+      dirt = Math.max(dirt, (1 - smoothstep(3.2, 7.6, df)) * 0.94);
     }
+
+    // Packed damp courtyard earth around Ashenford yards/houses (grass reserved strictly along wall footings & shade-tree plots)
+    const wallMarginX = Math.min(x - ASHENFORD_BOUNDS.minX, ASHENFORD_BOUNDS.maxX - x);
+    const wallMarginZ = Math.min(z - ASHENFORD_BOUNDS.minZ, ASHENFORD_BOUNDS.maxZ - z);
+    const wallClear = Math.min(wallMarginX, wallMarginZ) + warp * 0.6;
+    const courtyardMask = smoothstep(2.6, 7.2, wallClear);
+    const organicPatch = clamp(0.68 + this.noiseC(x * 0.085, z * 0.085) * 0.24, 0.45, 0.92);
+    dirt = Math.max(dirt, courtyardMask * organicPatch);
 
     return clamp(dirt, 0, 1);
   }

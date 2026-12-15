@@ -211,7 +211,14 @@ describe('Gate 5.1D-1 — Hard-Reset, Anti-False-Victory Guard, Lighting Cycle, 
     expect(morning.sunAzimX).toBeGreaterThan(20); // East
     expect(dusk.sunAzimX).toBeLessThan(-20); // West
     expect(day.sunElevY).toBeGreaterThan(dusk.sunElevY);
-    expect(day.sunElevY - morning.sunElevY).toBeGreaterThanOrEqual(20);
+    expect(day.sunElevY).toBeGreaterThan(morning.sunElevY);
+    const dayElevDeg = (Math.atan2(day.sunElevY, Math.hypot(day.sunAzimX, day.sunAzimZ)) * 180) / Math.PI;
+    const morningElevDeg = (Math.atan2(morning.sunElevY, Math.hypot(morning.sunAzimX, morning.sunAzimZ)) * 180) / Math.PI;
+    expect(dayElevDeg).toBeGreaterThanOrEqual(34);
+    expect(dayElevDeg).toBeLessThanOrEqual(38);
+    expect(morningElevDeg).toBeGreaterThanOrEqual(21);
+    expect(morningElevDeg).toBeLessThanOrEqual(27);
+    expect(day.environmentIntensity).toBeLessThanOrEqual(0.35);
     expect(night.environmentIntensity).toBeLessThanOrEqual(0.2);
     expect(morning.torchOn).toBe(false);
     expect(day.torchOn).toBe(false);

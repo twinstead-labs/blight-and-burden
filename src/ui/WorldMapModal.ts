@@ -292,11 +292,11 @@ export class WorldMapModal {
           sb = sb * (1 - rFade) + 182 * rFade;
         }
 
-        // Translucent warm sepia/parchment wash (~0.36 opacity over aged parchment)
-        const washAlpha = Math.max(0.29, Math.min(0.43, 0.36 + (nCloud - 0.5) * 0.08 + rad * 0.03));
-        sr = sr * (1 - washAlpha) + 92 * washAlpha;
-        sg = sg * (1 - washAlpha) + 74 * washAlpha;
-        sb = sb * (1 - washAlpha) + 52 * washAlpha;
+        // Translucent warm sepia wash (~0.30 opacity) so full geography sketch reads beneath FoW
+        const washAlpha = Math.max(0.24, Math.min(0.35, 0.30 + (nCloud - 0.5) * 0.06 + rad * 0.025));
+        sr = sr * (1 - washAlpha) + 84 * washAlpha;
+        sg = sg * (1 - washAlpha) + 66 * washAlpha;
+        sb = sb * (1 - washAlpha) + 46 * washAlpha;
 
         const idx = (py * MAP_W + px) * 4;
         sData[idx] = Math.max(0, Math.min(255, Math.round(sr)));
@@ -533,31 +533,42 @@ export class WorldMapModal {
       drawMountainCluster(cx, cz, seed, count, sc);
     }
 
-    // Painterly ink-and-watercolor miniature forest tufts synced to live map.trees
-    cCtx.save();
-    for (let i = 0; i < map.trees.length; i += 7) {
-      const t = map.trees[i];
-      if (map.riverInfoAt(t.x, t.z).bankDist < 3) continue;
-      const mx = t.x / 2;
-      const my = t.z / 2;
-      cCtx.fillStyle =
-        t.zone === 1
-          ? 'rgba(116, 134, 86, 0.68)'
-          : t.zone === 2
-            ? 'rgba(98, 114, 88, 0.65)'
-            : 'rgba(112, 100, 86, 0.56)';
-      cCtx.strokeStyle = 'rgba(43, 30, 20, 0.68)';
-      cCtx.lineWidth = 0.75;
-      cCtx.beginPath();
-      cCtx.arc(mx, my - 1.2, 2.2, 0, Math.PI * 2);
-      cCtx.fill();
-      cCtx.stroke();
-      cCtx.beginPath();
-      cCtx.moveTo(mx, my + 1.0);
-      cCtx.lineTo(mx, my + 2.3);
-      cCtx.stroke();
+    // Painterly ink-and-watercolor miniature forest tufts synced to live map.trees (crisp on explored, soft ink on FoW sketch)
+    for (const [ctx, isFoW] of [
+      [cCtx, false],
+      [sCtx, true],
+    ] as const) {
+      ctx.save();
+      for (let i = 0; i < map.trees.length; i += 7) {
+        const t = map.trees[i];
+        if (map.riverInfoAt(t.x, t.z).bankDist < 3) continue;
+        const mx = t.x / 2;
+        const my = t.z / 2;
+        if (isFoW) {
+          ctx.fillStyle = 'rgba(104, 118, 82, 0.28)';
+          ctx.strokeStyle = 'rgba(54, 38, 24, 0.32)';
+          ctx.lineWidth = 0.6;
+        } else {
+          ctx.fillStyle =
+            t.zone === 1
+              ? 'rgba(116, 134, 86, 0.68)'
+              : t.zone === 2
+                ? 'rgba(98, 114, 88, 0.65)'
+                : 'rgba(112, 100, 86, 0.56)';
+          ctx.strokeStyle = 'rgba(43, 30, 20, 0.68)';
+          ctx.lineWidth = 0.75;
+        }
+        ctx.beginPath();
+        ctx.arc(mx, my - 1.2, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(mx, my + 1.0);
+        ctx.lineTo(mx, my + 2.3);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    cCtx.restore();
 
     // Warm cream dashed cartographic trails synced 100% from getMainRoadPolylines() (bright on revealed, faint on FoW shroud)
     const roads = getMainRoadPolylines();
@@ -821,7 +832,7 @@ export class WorldMapModal {
       ctx.restore();
     };
     drawCrispLabel('← Valenhold', 14, CAPITAL_BARRICADE_POS.z / 2 + 14, 'italic 700 10.5px Georgia, serif');
-    drawCrispLabel('ASH SCAR', 14, 24, '700 11px Georgia, serif');
+    drawCrispLabel('ASH SCAR', 14, 54, '700 11px Georgia, serif');
     drawCrispLabel('SPORE MIRE', 14, ZONE_2_MIN_Z / 2 + 24, '700 11px Georgia, serif');
     drawCrispLabel('MOSSY FRINGE', 14, ZONE_1_MIN_Z / 2 + 24, '700 11px Georgia, serif');
     drawCrispLabel('Ashenford', 362 / 2, 1066 / 2, 'italic 700 10px Georgia, serif');

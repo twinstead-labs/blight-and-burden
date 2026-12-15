@@ -1,0 +1,381 @@
+{
+  "version": "5.5A",
+  "generatedAt": "2026-12-15T16:28:00.935Z",
+  "formatScan": {
+    "AgentOnAir_Grass": {},
+    "AgentOnAir_Props": {
+      ".glb": 50
+    },
+    "AssetQuest_Mushrooms": {
+      ".fbx": 25,
+      ".png": 1
+    },
+    "Mixamo": {
+      ".fbx": 46
+    },
+    "MurkyDev_SiegeCamp": {
+      ".fbx": 52,
+      ".png": 39,
+      ".glb": 52
+    },
+    "Quaternius_Animals": {
+      ".glb": 12
+    },
+    "Quaternius_Anim_Lib": {
+      ".png": 3,
+      ".fbx": 2,
+      ".glb": 2
+    },
+    "Quaternius_Modular_NPC": {
+      ".fbx": 24,
+      ".gltf": 24,
+      ".png": 46,
+      ".jpg": 1
+    },
+    "Quaternius_Nature": {
+      ".fbx": 136,
+      ".png": 40,
+      ".gltf": 68,
+      ".obj": 68,
+      ".jpg": 4
+    },
+    "Quaternius_Village": {
+      ".fbx": 176,
+      ".gltf": 176,
+      ".png": 54,
+      ".obj": 176,
+      ".jpg": 1
+    },
+    "Stuffin3D_Foliage": {
+      ".glb": 40
+    },
+    "Stuffin3D_Ruins": {
+      ".glb": 18
+    },
+    "Stuffin3D_Village": {
+      ".glb": 74
+    },
+    "Vking_Palisades": {
+      ".fbx": 12,
+      ".glb": 12,
+      ".png": 1
+    }
+  },
+  "pbr55": {
+    "cobble_diff": {
+      "path": "pbr_55/cobble_diff.webp",
+      "colorSpace": "srgb",
+      "bytes": 182268
+    },
+    "cobble_nor": {
+      "path": "pbr_55/cobble_nor.webp",
+      "colorSpace": "linear",
+      "bytes": 117552
+    },
+    "cobble_rough": {
+      "path": "pbr_55/cobble_rough.webp",
+      "colorSpace": "linear",
+      "bytes": 140894
+    },
+    "mud_diff": {
+      "path": "pbr_55/mud_diff.webp",
+      "colorSpace": "srgb",
+      "bytes": 210106
+    },
+    "mud_nor": {
+      "path": "pbr_55/mud_nor.webp",
+      "colorSpace": "linear",
+      "bytes": 542864
+    },
+    "mud_rough": {
+      "path": "pbr_55/mud_rough.webp",
+      "colorSpace": "linear",
+      "bytes": 7094
+    },
+    "grass_diff": {
+      "path": "pbr_55/grass_diff.webp",
+      "colorSpace": "srgb",
+      "bytes": 188226
+    },
+    "grass_nor": {
+      "path": "pbr_55/grass_nor.webp",
+      "colorSpace": "linear",
+      "bytes": 453996
+    },
+    "grass_rough": {
+      "path": "pbr_55/grass_rough.webp",
+      "colorSpace": "linear",
+      "bytes": 4922
+    },
+    "ash_diff": {
+      "path": "pbr_55/ash_diff.webp",
+      "colorSpace": "srgb",
+      "bytes": 42128
+    },
+    "ash_nor": {
+      "path": "pbr_55/ash_nor.webp",
+      "colorSpace": "linear",
+      "bytes": 252804
+    },
+    "ash_rough": {
+      "path": "pbr_55/ash_rough.webp",
+      "colorSpace": "linear",
+      "bytes": 125190
+    },
+    "wood_diff": {
+      "path": "pbr_55/wood_diff.webp",
+      "colorSpace": "srgb",
+      "bytes": 61784
+    },
+    "wood_nor": {
+      "path": "pbr_55/wood_nor.webp",
+      "colorSpace": "linear",
+      "bytes": 70868
+    },
+    "wood_rough": {
+      "path": "pbr_55/wood_rough.webp",
+      "colorSpace": "linear",
+      "bytes": 5942
+    },
+    "terrain_rough_rgba": {
+      "path": "pbr_55/terrain_rough_rgba.webp",
+      "colorSpace": "linear",
+      "channels": {
+        "r": "cobble",
+        "g": "mud",
+        "b": "grass",
+        "a": "ash"
+      },
+      "bytes": 417188
+    }
+  },
+  "houses": {
+    "house_var_1": {
+      "file": "gate55/house_var_1.glb",
+      "tris": 3296,
+      "bbox": {
+        "min": [
+          -2.6462767124176025,
+          0,
+          -2.836271047592163
+        ],
+        "max": [
+          2.6462767124176025,
+          9.201308250427246,
+          2.836271047592163
+        ]
+      },
+      "bytes": 383612
+    },
+    "house_var_2": {
+      "file": "gate55/house_var_2.glb",
+      "tris": 2729,
+      "bbox": {
+        "min": [
+          -2.6462767124176025,
+          0,
+          -2.836271047592163
+        ],
+        "max": [
+          2.6462767124176025,
+          9.201308250427246,
+          2.836271047592163
+        ]
+      },
+      "bytes": 345420
+    },
+    "house_var_3": {
+      "file": "gate55/house_var_3.glb",
+      "tris": 3296,
+      "bbox": {
+        "min": [
+          -2.6462767124176025,
+          0,
+          -2.836271047592163
+        ],
+        "max": [
+          2.6462767124176025,
+          9.201308250427246,
+          2.836271047592163
+        ]
+      },
+      "bytes": 383388
+    },
+    "house_var_4": {
+      "file": "gate55/house_var_4.glb",
+      "tris": 2729,
+      "bbox": {
+        "min": [
+          -2.6462767124176025,
+          0,
+          -2.836271047592163
+        ],
+        "max": [
+          2.6462767124176025,
+          9.201308250427246,
+          2.836271047592163
+        ]
+      },
+      "bytes": 345548
+    }
+  },
+  "props": {
+    "fence_split_rail": {
+      "file": "gate55/fence_split_rail.glb",
+      "tris": 32,
+      "bbox": {
+        "min": [
+          -1.1590334177017212,
+          0,
+          -0.06254520267248154
+        ],
+        "max": [
+          1.1590334177017212,
+          0.949999988079071,
+          0.06254520267248154
+        ]
+      },
+      "bytes": 72132
+    },
+    "barrel_cluster": {
+      "file": "gate55/barrel_cluster.glb",
+      "tris": 5718,
+      "bbox": {
+        "min": [
+          -2.204653739929199,
+          0.0011809553252533078,
+          -1.6579805612564087
+        ],
+        "max": [
+          2.203544855117798,
+          0.9268774390220642,
+          1.6552953720092773
+        ]
+      },
+      "bytes": 585052
+    },
+    "crate_cluster": {
+      "file": "gate55/crate_cluster.glb",
+      "tris": 672,
+      "bbox": {
+        "min": [
+          -0.7593229413032532,
+          0.0032264520414173603,
+          -0.37381240725517273
+        ],
+        "max": [
+          0.7543931007385254,
+          0.6481000185012817,
+          0.377819299697876
+        ]
+      },
+      "bytes": 111844
+    },
+    "cart_wood": {
+      "file": "gate55/cart_wood.glb",
+      "tris": 1246,
+      "bbox": {
+        "min": [
+          -1.1140788793563843,
+          0.00026713215629570186,
+          -1.5307775735855103
+        ],
+        "max": [
+          1.1145169734954834,
+          1.25,
+          1.528249979019165
+        ]
+      },
+      "bytes": 206236
+    },
+    "banner_gate": {
+      "file": "gate55/banner_gate.glb",
+      "source": "murkydev_glb_lite",
+      "tris": 491,
+      "bbox": {
+        "min": [
+          -0.4236603081226349,
+          0,
+          -0.380952388048172
+        ],
+        "max": [
+          0.4236603081226349,
+          3.200000047683716,
+          0.380952388048172
+        ]
+      },
+      "bytes": 24972
+    },
+    "weapon_rack": {
+      "file": "gate55/weapon_rack.glb",
+      "source": "murkydev_glb_lite",
+      "tris": 372,
+      "bbox": {
+        "min": [
+          -0.5173609852790833,
+          0,
+          -0.25789692997932434
+        ],
+        "max": [
+          0.5173609852790833,
+          1.5499999523162842,
+          0.25789692997932434
+        ]
+      },
+      "bytes": 25084
+    },
+    "sack_prop": {
+      "file": "gate55/sack_prop.glb",
+      "source": "murkydev_glb_lite",
+      "tris": 336,
+      "bbox": {
+        "min": [
+          -0.2420612871646881,
+          0,
+          -0.20214144885540009
+        ],
+        "max": [
+          0.2420612871646881,
+          0.6200000047683716,
+          0.20214144885540009
+        ]
+      },
+      "bytes": 13624
+    },
+    "siege_tent": {
+      "file": "gate55/siege_tent.glb",
+      "source": "murkydev_glb_lite",
+      "tris": 462,
+      "bbox": {
+        "min": [
+          -1.9671555757522583,
+          0.0004842421622015536,
+          -1.3251343965530396
+        ],
+        "max": [
+          1.9671555757522583,
+          2.0999999046325684,
+          1.3251343965530396
+        ]
+      },
+      "bytes": 24488
+    },
+    "palisade_log": {
+      "file": "gate55/palisade_log.glb",
+      "tris": 5368,
+      "bbox": {
+        "min": [
+          -1.9247627258300781,
+          0,
+          -0.1831517517566681
+        ],
+        "max": [
+          1.9247627258300781,
+          2.5,
+          0.1831517517566681
+        ]
+      },
+      "bytes": 283700
+    }
+  }
+}
