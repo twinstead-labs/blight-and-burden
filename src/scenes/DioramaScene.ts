@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { AudioManager } from '../core/AudioManager.ts';
 import { getAshenfordHoverLabel, isInsideAshenfordFootprint, ASHENFORD_FACILITIES } from '../core/ashenfordLayout.ts';
+import { BarkSystem } from '../core/BarkSystem.ts';
 import { applyCampRecoveryAndDawn } from '../core/CampSystem.ts';
 import { CombatEngine, type CombatArenaType, type CombatBiomeContext } from '../core/CombatEngine.ts';
 import { isQaHotkeyAllowed } from '../core/EpilogueSystem.ts';
@@ -32,6 +33,7 @@ import {
   WAYSTATION_2_POS,
   WORLD_DEPTH,
   WORLD_WIDTH,
+  ZONE_1_MIN_Z,
   ZONE_2_MIN_Z,
   type BlightLairDef,
   type MonsterArchetype,
@@ -43,7 +45,8 @@ import type { SavePayloadV1 } from '../core/SaveManager.ts';
 import { computeTimeLightingParams } from '../core/TimeSystem.ts';
 import type { WorldProofState } from '../core/WorldProofState.ts';
 import { buildEnemySquadForEncounter, HOMEWARD_PURSUIT_SQUADS, MONSTER_PROFILES, type HomewardPursuitDef } from '../data/combatData.ts';
-import type { SpecialistId } from '../data/specialists.ts';
+import { type BarkTrigger } from '../data/barks53Data.ts';
+import { SPECIALISTS, type SpecialistId } from '../data/specialists.ts';
 import { BASE_MOVE_SPEED_MPS, computeTerrainRates, SPRINT_SPEED_MULT, TERRAIN_CATALOG, type TerrainType } from '../data/terrain.ts';
 import { CombatScene, disposeCombatCache, prewarmCombatCache, type CombatAssetPool } from './CombatScene.ts';
 import { applyFogOfWar, FogOfWarController } from './FogOfWar.ts';
@@ -380,6 +383,17 @@ export class DioramaScene {
   >();
   private pendingRecruitClick: RecruitId | null = null;
   private donkeyUnit!: AnimatedUnit;
+
+  private readonly barkSystem: BarkSystem;
+  private readonly _barkProj = new THREE.Vector3();
+  private lastBarkProjKey = '';
+  private barkEvalAccumS = 0;
+  private barkWasInAshenford = true;
+  private barkLastZone: 1 | 2 | 3 = 1;
+  private barkLastPhase: 'morning' | 'day' | 'dusk' | 'night' = 'morning';
+  private pendingGatekeeperBark = false;
+  private pendingHomewardBark = false;
+  private lastCarryCoreForBark = false;
   private cartRoot!: THREE.Group;
   private cartWheelsInst!: THREE.InstancedMesh;
   private cartWheelAngle = 0;
@@ -563,6 +577,7 @@ export class DioramaScene {
     this.camera = new THREE.PerspectiveCamera(35, w / h, 0.5, 520);
     this.fogCtrl = new FogOfWarController(initialFogHex);
     this.audio = new AudioManager(state);
+    this.barkSystem = new BarkSystem(state.seenBarkIds);
 
     this.setupLighting();
     this.applyGfxQuality(this.state.gfxQuality, true);
@@ -4029,6 +4044,25 @@ export class DioramaScene {
           gatekeeperId: gk.def.isGatekeeper,
           enemies: squad.members,
         });
+      }),
+      EventBus.on('bark:clear', () => {
+        this.audio.stopCharacterBark();
+        this.barkSystem.clearActive(performance.now());
+        this.lastBarkProjKey = '';
+      }),
+      EventBus.on('game:paused', (paused) => {
+        if (!paused) return;
+        this.barkSystem.setSuppressed(true, performance.now());
+        this.audio.stopCharacterBark();
+        this.lastBarkProjKey = '';
+        EventBus.emit('bark:clear', undefined);
+      }),
+      EventBus.on('story:cutscene-state', (active) => {
+        if (!active) return;
+        this.barkSystem.setSuppressed(true, performance.now());
+        this.audio.stopCharacterBark();
+        this.lastBarkProjKey = '';
+        EventBus.emit('bark:clear', undefined);
       })
     );
   }
@@ -4365,6 +4399,11 @@ export class DioramaScene {
 
     this.trackFps(rawDeltaMs);
     if (this.state.isModalOpen) {
+      if (this.barkSystem.setSuppressed(true, nowMs)) {
+        this.audio.stopCharacterBark();
+        this.lastBarkProjKey = '';
+        EventBus.emit('bark:clear', undefined);
+      }
       if (!this.state.isAudioSuspended) {
         this.audio.update(dt, 0, this.state.map.terrainAt(this.state.partyX, this.state.partyZ), {
           isNight: this.state.time.isNight(),
@@ -4569,8 +4608,208 @@ export class DioramaScene {
     });
 
     this.updateRoutePreview();
+    this.updateCharacterBarks(dt, nowMs);
     this.renderer.render(this.scene, this.camera);
   };
+
+  private isBarkSuppressed(): boolean {
+    return Boolean(
+      this.activeCombatScene ||
+        this.state.isCutsceneActive ||
+        this.state.isModalOpen ||
+        this.state.isInventoryOpen ||
+        this.state.campaignFailed ||
+        !this.worldReady
+    );
+  }
+
+  private resolveSpeakerWorldPosition(role: SpecialistId): THREE.Vector3 | null {
+    if (role === 'vanguard') {
+      return this.heroUnit?.root.position ?? null;
+    }
+    const follower = this.followers.find((f) => f.specialistId === role && f.unit.root.visible);
+    if (follower) {
+      return follower.unit.root.position;
+    }
+    return this.heroUnit?.root.position ?? null;
+  }
+
+  private updateBarkProjection(force = false): void {
+    const active = this.barkSystem.getActiveBark();
+    if (!active) return;
+    const pos = this.resolveSpeakerWorldPosition(active.bark.role);
+    if (!pos) {
+      if (force || this.lastBarkProjKey !== 'off') {
+        this.lastBarkProjKey = 'off';
+        EventBus.emit('bark:position', { visible: false, screenX: -200, screenY: -200 });
+      }
+      return;
+    }
+
+    const w = this.parentEl.clientWidth || window.innerWidth || 1280;
+    const h = this.parentEl.clientHeight || window.innerHeight || 720;
+    this._barkProj.set(pos.x, pos.y + 2.35, pos.z).project(this.camera);
+    const visible = this._barkProj.z >= -1 && this._barkProj.z <= 1;
+    const sx = Math.round((this._barkProj.x * 0.5 + 0.5) * w);
+    const sy = Math.round((-this._barkProj.y * 0.5 + 0.5) * h);
+    const key = `${visible ? 1 : 0}:${sx},${sy}`;
+    if (!force && key === this.lastBarkProjKey) return;
+    this.lastBarkProjKey = key;
+    EventBus.emit('bark:position', { visible, screenX: sx, screenY: sy });
+  }
+
+  private tryFireBark(trigger: BarkTrigger, nowMs: number): boolean {
+    if (this.isBarkSuppressed()) return false;
+    const roles = new Set<SpecialistId>(this.state.party.map((m) => m.id));
+    const chosen = this.barkSystem.tryTrigger(trigger, roles, nowMs);
+    if (!chosen) return false;
+
+    const spec = SPECIALISTS[chosen.role];
+    EventBus.emit('bark:show', {
+      id: chosen.id,
+      role: chosen.role,
+      speakerName: chosen.speakerName,
+      portraitPath: spec.portraitPath,
+      text: chosen.text,
+      durationMs: 4000,
+    });
+    this.updateBarkProjection(true);
+    this.audio.playCharacterBark(chosen.audioUrl, (durMs) => {
+      this.barkSystem.extendActiveDuration(durMs, performance.now());
+    });
+    return true;
+  }
+
+  private updateCharacterBarks(dt: number, nowMs: number): void {
+    const suppressed = this.isBarkSuppressed();
+    if (this.barkSystem.setSuppressed(suppressed, nowMs)) {
+      this.audio.stopCharacterBark();
+      this.lastBarkProjKey = '';
+      EventBus.emit('bark:clear', undefined);
+    }
+    if (suppressed) return;
+
+    if (this.barkSystem.tick(nowMs)) {
+      this.lastBarkProjKey = '';
+      EventBus.emit('bark:clear', undefined);
+    }
+
+    if (this.barkSystem.getActiveBark()) {
+      this.updateBarkProjection(false);
+    }
+
+    this.barkEvalAccumS += dt;
+    if (this.barkEvalAccumS < 0.25) return;
+    this.barkEvalAccumS = 0;
+
+    const px = this.state.partyX;
+    const pz = this.state.partyZ;
+    const inAshenford = this.state.isInsideAshenford(px, pz);
+    const curZone: 1 | 2 | 3 = pz >= ZONE_1_MIN_Z ? 1 : pz >= ZONE_2_MIN_Z ? 2 : 3;
+    const curPhase = computeTimeLightingParams(this.state.time.timeHours).phase;
+
+    const prevInTown = this.barkWasInAshenford;
+    const prevZone = this.barkLastZone;
+    const prevPhase = this.barkLastPhase;
+    const prevCarry = this.lastCarryCoreForBark;
+
+    this.barkWasInAshenford = inAshenford;
+    this.barkLastZone = curZone;
+    this.barkLastPhase = curPhase;
+    this.lastCarryCoreForBark = this.state.carryingBlightCore;
+
+    if (this.pendingHomewardBark || (!prevCarry && this.state.carryingBlightCore && !this.state.campaignCompleted)) {
+      this.pendingHomewardBark = false;
+      const trig: BarkTrigger = this.state.leadLinedPartitionInstalled ? 'homeward_shielded' : 'homeward_unshielded';
+      if (this.tryFireBark(trig, nowMs)) return;
+    }
+
+    if (this.pendingGatekeeperBark) {
+      this.pendingGatekeeperBark = false;
+      if (this.tryFireBark('gatekeeper_defeated', nowMs)) return;
+    }
+
+    // 1. Exiting Ashenford Gate into the Frontier
+    if (prevInTown && !inAshenford && pz < 976) {
+      if (this.tryFireBark('gate_exit', nowMs)) return;
+    }
+
+    if (inAshenford) return;
+
+    // 2. Zone transitions
+    if (prevZone !== 2 && curZone === 2) {
+      if (this.tryFireBark('enter_zone2', nowMs)) return;
+    } else if (prevZone !== 3 && curZone === 3) {
+      if (this.tryFireBark('enter_zone3', nowMs)) return;
+    }
+
+    // 3. Landmark / POI milestones
+    if (Math.hypot(px - BOSS_CRATER_POS.x, pz - BOSS_CRATER_POS.z) <= 58) {
+      if (this.tryFireBark('see_crater', nowMs)) return;
+    }
+    if (
+      Math.hypot(px - WAYSTATION_1_POS.x, pz - WAYSTATION_1_POS.z) <= 28 ||
+      Math.hypot(px - WAYSTATION_2_POS.x, pz - WAYSTATION_2_POS.z) <= 28
+    ) {
+      if (this.tryFireBark('see_waystation', nowMs)) return;
+    }
+    if (Math.hypot(px - BROKEN_BRIDGE_POS.x, pz - BROKEN_BRIDGE_POS.z) <= 24) {
+      if (this.tryFireBark('see_broken_bridge', nowMs)) return;
+    }
+    for (const poi of this.state.map.pois) {
+      if (Math.hypot(px - poi.x, pz - poi.z) <= 26) {
+        if (this.tryFireBark('see_ruins', nowMs)) return;
+      }
+    }
+
+    // 4. Ambient & situational cues (22-30s cooldown enforced in BarkSystem)
+    if (this.barkSystem.getActiveBark()) return;
+
+    let enemyNear = false;
+    for (const p of this.patrols) {
+      if (p.unit.root.userData.defeated || !p.unit.root.visible) continue;
+      if (Math.hypot(px - p.unit.root.position.x, pz - p.unit.root.position.z) <= 28) {
+        enemyNear = true;
+        break;
+      }
+    }
+    if (!enemyNear) {
+      for (const dp of this.dynamicPatrols.values()) {
+        if (!dp.unit.root.visible) continue;
+        if (Math.hypot(px - dp.unit.root.position.x, pz - dp.unit.root.position.z) <= 28) {
+          enemyNear = true;
+          break;
+        }
+      }
+    }
+    if (!enemyNear) {
+      for (const hp of this.homewardPursuits) {
+        if (!hp.unit.root.visible) continue;
+        if (Math.hypot(px - hp.unit.root.position.x, pz - hp.unit.root.position.z) <= 28) {
+          enemyNear = true;
+          break;
+        }
+      }
+    }
+    if (enemyNear && this.tryFireBark('enemy_spotted', nowMs)) return;
+
+    const nearLoot = this.state.map.salvageCaches.some(
+      (c) => !c.looted && Math.hypot(px - c.x, pz - c.z) <= 20
+    );
+    if (nearLoot && this.tryFireBark('near_loot_cache', nowMs)) return;
+
+    if (curPhase === 'morning' && prevPhase === 'night' && this.tryFireBark('time_dawn', nowMs)) return;
+    if (curPhase === 'dusk' && this.tryFireBark('time_dusk', nowMs)) return;
+    if (curPhase === 'night' && this.tryFireBark('time_night', nowMs)) return;
+
+    const wounded = this.state.party.some(
+      (m) => m.hp > 0 && m.hp / Math.max(1, this.state.getEffectiveCrewMaxHp(m)) <= 0.48
+    );
+    if (wounded && this.tryFireBark('low_crew_hp', nowMs)) return;
+
+    const lowStam = this.state.party.some((m) => m.stamina <= 28);
+    if ((this.state.provisions <= 1 || lowStam) && this.tryFireBark('low_provisions_or_stamina', nowMs)) return;
+  }
 
   private syncVillageVisuals(): void {
     if (!this.villageSlots) return;
@@ -5022,6 +5261,10 @@ export class DioramaScene {
     this.isPointerDown = false;
     this.isRightDragging = false;
     this.keysDown.clear();
+    this.barkSystem.setSuppressed(true, performance.now());
+    this.audio.stopCharacterBark();
+    this.lastBarkProjKey = '';
+    EventBus.emit('bark:clear', undefined);
     this.audio.playBattleMusic(true);
 
     const roadDist = this.state.map.getDistanceToRoadM(this.state.partyX, this.state.partyZ);
@@ -5158,10 +5401,14 @@ export class DioramaScene {
             tone: 'amber',
           });
         } else if (result.gatekeeperId) {
+          this.pendingGatekeeperBark = true;
           EventBus.emit('toast:show', {
             text: `Gatekeeper Defeated! Northern canyon opened & Blight Creep reduced by 12%!`,
             tone: 'amber',
           });
+        }
+        if (result.isFinalBoss) {
+          this.pendingHomewardBark = true;
         }
         EventBus.emit('save:request', `Victory: ${opts.encounterTitle}`);
         const prevPerf = ((window as unknown as Record<string, unknown>).__BB_COMBAT_PERF__ as Record<string, number> | undefined) ?? {};
@@ -5796,7 +6043,18 @@ export class DioramaScene {
 
   public restoreFromSave(save: SavePayloadV1): void {
     this.activeWaypoints = [];
+    this.audio.stopCharacterBark();
+    this.barkSystem.clearActive(performance.now());
+    this.lastBarkProjKey = '';
+    EventBus.emit('bark:clear', undefined);
     this.state.applySavedState(save);
+    this.barkSystem.bindSeenSet(this.state.seenBarkIds);
+    this.barkWasInAshenford = this.state.isInsideAshenford();
+    this.barkLastZone = this.state.partyZ >= ZONE_1_MIN_Z ? 1 : this.state.partyZ >= ZONE_2_MIN_Z ? 2 : 3;
+    this.barkLastPhase = computeTimeLightingParams(this.state.time.timeHours).phase;
+    this.lastCarryCoreForBark = this.state.carryingBlightCore;
+    this.pendingGatekeeperBark = false;
+    this.pendingHomewardBark = false;
     this.fogCtrl.importRevealedState(save.fogRevealed);
     this.cameraYaw = save.cameraYaw ?? 0;
     this.targetCameraYaw = this.cameraYaw;
@@ -5811,7 +6069,18 @@ export class DioramaScene {
     this.pendingGatekeeperPatrol = null;
     this.pendingRecruitClick = null;
     this.encounterCooldownMs = 0;
+    this.audio.stopCharacterBark();
+    this.barkSystem.reset();
+    this.lastBarkProjKey = '';
+    EventBus.emit('bark:clear', undefined);
     this.state.resetToNewExpedition();
+    this.barkSystem.bindSeenSet(this.state.seenBarkIds);
+    this.barkWasInAshenford = true;
+    this.barkLastZone = 1;
+    this.barkLastPhase = computeTimeLightingParams(this.state.time.timeHours).phase;
+    this.lastCarryCoreForBark = false;
+    this.pendingGatekeeperBark = false;
+    this.pendingHomewardBark = false;
     this.audio.resetForNewExpedition();
     this.fogCtrl.resetToInitial();
     this.cameraYaw = 0;

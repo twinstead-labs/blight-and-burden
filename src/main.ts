@@ -9,6 +9,7 @@ import { clearStorage, hasSavedGame, loadFromStorage, saveToStorage } from './co
 import { WorldProofState } from './core/WorldProofState.ts';
 import { createDioramaGame } from './game.ts';
 import { CampModal } from './ui/CampModal.ts';
+import { BarkBubbleOverlay } from './ui/BarkBubbleOverlay.ts';
 import { CombatHud } from './ui/CombatHud.ts';
 import { EpilogueModal } from './ui/EpilogueModal.ts';
 import { HudOverlay } from './ui/HudOverlay.ts';
@@ -38,6 +39,7 @@ new WorldMapModal(hudRoot, state, scene);
 new RecruitmentModal(hudRoot, state);
 new EpilogueModal(hudRoot, state, audio);
 new CombatHud(hudRoot, state);
+new BarkBubbleOverlay(hudRoot);
 const storyPlayer = new StoryCutscenePlayer(hudRoot, state, audio);
 
 (window as unknown as Record<string, unknown>).__blightStory = {

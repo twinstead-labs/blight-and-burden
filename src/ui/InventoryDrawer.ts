@@ -80,6 +80,7 @@ export class InventoryDrawer {
     if (this.inCombat && next) return;
     if (next === this.isOpen) return;
     this.isOpen = next;
+    this.state.isInventoryOpen = next;
     this.drawerEl.classList.toggle('hidden', !next);
 
     if (!next) {
@@ -89,6 +90,7 @@ export class InventoryDrawer {
         EventBus.emit('save:request', 'Inventory Adjusted');
       }
     } else {
+      EventBus.emit('bark:clear', undefined);
       EventBus.emit('camp:close', undefined);
       EventBus.emit('village:close', undefined);
       EventBus.emit('map:close', undefined);

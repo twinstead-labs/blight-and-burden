@@ -71,6 +71,7 @@ export interface SavePayloadV1 {
   pursuitClearedIds?: string[];
   campaignCompleted?: boolean;
   endingTier?: EndingTierId | null;
+  seenBarkIds?: string[];
 }
 
 export interface StorageLike {

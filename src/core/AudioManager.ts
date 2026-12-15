@@ -172,6 +172,11 @@ export class AudioManager {
   private activeVoGain: GainNode | null = null;
   private activeVoToken = 0;
   private voBufferCache = new Map<string, AudioBuffer>();
+  private activeBarkSource: AudioBufferSourceNode | null = null;
+  private activeBarkGain: GainNode | null = null;
+  private activeBarkToken = 0;
+  private barkDuckingActive = false;
+  private barkBufferCache = new Map<string, AudioBuffer>();
 
   // Single-Bind HTMLAudioElement Tracking
   private activeBgmKey: BgmKey | null = null;
@@ -357,6 +362,7 @@ export class AudioManager {
     if (this.destroyed || this.paused === paused) return;
     this.paused = paused;
     if (paused) {
+      this.stopCharacterBark();
       if (this.ctx && this.ctx.state === 'running') {
         this.ctx.suspend().catch(() => {});
       }
@@ -487,6 +493,7 @@ export class AudioManager {
     this.homewardPreviewUntilGate = false;
     this.homewardReliefPlayed = false;
     this.pendingCombatStartSfx = false;
+    this.stopCharacterBark();
     this.targetDread = 0;
     this.currentDread = 0;
     this.lastFilterHz = 20000;
@@ -993,6 +1000,7 @@ export class AudioManager {
       this.setCombatAmbienceActive(false);
     }
     if (enabled) {
+      this.stopCharacterBark();
       this.homewardTensionActive = false;
       this.switchBgm('bgm_battle', true, 0.21);
     } else {
@@ -1196,8 +1204,9 @@ export class AudioManager {
     const rawHz = this.currentDread <= 0.001 ? 20000 : 20000 * Math.pow(650 / 20000, this.currentDread);
     this.lastFilterHz = Number.isFinite(rawHz) ? Math.max(650, Math.min(20000, rawHz)) : 20000;
     const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
-    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck;
-    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL * cutDuck;
+    const barkDuck = this.barkDuckingActive ? 0.75 : 1.0;
+    const rawAmbScalar = AMBIENCE_BUS_NOMINAL * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * barkDuck;
+    this.lastAmbienceBusScalar = Number.isFinite(rawAmbScalar) ? rawAmbScalar : AMBIENCE_BUS_NOMINAL * cutDuck * barkDuck;
 
     if (this.dreadFilter) {
       this.dreadFilter.frequency.value = this.lastFilterHz;
@@ -1407,10 +1416,14 @@ export class AudioManager {
 
   public setCutsceneActive(active: boolean): void {
     this.cutsceneActive = active;
+    if (active) {
+      this.stopCharacterBark();
+    }
     if (this.ambienceBus) {
       const cutDuck = active ? 0.22 : 1.0;
+      const barkDuck = this.barkDuckingActive ? 0.75 : 1.0;
       const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
-      this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+      this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * barkDuck);
       this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.25);
     }
     if (active) {
@@ -1553,11 +1566,140 @@ export class AudioManager {
     }
   }
 
+  public isBarkDuckingActive(): boolean {
+    return this.barkDuckingActive;
+  }
+
+  public stopCharacterBark(): void {
+    this.activeBarkToken++;
+    if (this.activeBarkSource) {
+      try {
+        this.activeBarkSource.onended = null;
+        this.activeBarkSource.stop();
+        this.activeBarkSource.disconnect();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      this.activeBarkSource = null;
+    }
+    if (this.activeBarkGain) {
+      try {
+        this.activeBarkGain.disconnect();
+      } catch {
+        // Ignore
+      }
+      this.activeBarkGain = null;
+    }
+    if (this.barkDuckingActive) {
+      this.barkDuckingActive = false;
+      if (this.ambienceBus && !this.destroyed && !this.paused) {
+        const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
+        const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
+        this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+        this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.30);
+      }
+    }
+  }
+
+  public playCharacterBark(
+    audioUrl: string,
+    onDurationMs?: (ms: number) => void,
+    onEnded?: () => void
+  ): void {
+    this.stopCharacterBark();
+    const token = this.activeBarkToken;
+    if (this.destroyed || this.paused || this.cutsceneActive || this.inBattleMode || this.state.muted) {
+      return;
+    }
+
+    this.ensureAudioContext();
+    if (!this.ctx || typeof this.ctx.createBufferSource !== 'function') {
+      return;
+    }
+    if (this.ctx.state === 'suspended') {
+      // If browser hasn't unlocked Web Audio yet, stay silently in text-only bubble mode cleanly
+      return;
+    }
+
+    const startFromBuffer = (buf: AudioBuffer) => {
+      if (
+        this.destroyed ||
+        this.paused ||
+        this.cutsceneActive ||
+        this.inBattleMode ||
+        this.state.muted ||
+        token !== this.activeBarkToken ||
+        !this.ctx ||
+        this.ctx.state !== 'running'
+      ) {
+        return;
+      }
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.90;
+        src.connect(g);
+        g.connect(this.voBus ?? this.masterBus ?? this.ctx.destination);
+
+        this.barkDuckingActive = true;
+        if (this.ambienceBus) {
+          const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
+          const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
+          this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck * 0.75);
+          this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.18);
+        }
+
+        src.onended = () => {
+          if (token === this.activeBarkToken) {
+            this.activeBarkSource = null;
+            this.activeBarkGain = null;
+            this.barkDuckingActive = false;
+            if (this.ambienceBus && !this.destroyed && !this.paused) {
+              const cutDuck = this.cutsceneActive ? 0.22 : 1.0;
+              const base = Number.isFinite(AMBIENCE_BUS_NOMINAL) ? AMBIENCE_BUS_NOMINAL : 0.68;
+              this.lastAmbienceBusScalar = Math.max(0.04, base * Math.max(0.06, 1 - this.currentDread * 0.92) * cutDuck);
+              this.rampGainSafe(this.ambienceBus.gain, this.lastAmbienceBusScalar, 0.35);
+            }
+            onEnded?.();
+          }
+        };
+
+        this.activeBarkSource = src;
+        this.activeBarkGain = g;
+        if (Number.isFinite(buf.duration) && buf.duration > 0) {
+          onDurationMs?.(buf.duration * 1000);
+        }
+        src.start(0);
+      } catch {
+        if (token === this.activeBarkToken) {
+          this.stopCharacterBark();
+        }
+      }
+    };
+
+    const cached = this.barkBufferCache.get(audioUrl);
+    if (cached) {
+      startFromBuffer(cached);
+      return;
+    }
+
+    void this.decodeAudioSafe(audioUrl)
+      .then((decoded) => {
+        if (!decoded || token !== this.activeBarkToken || this.destroyed) return;
+        this.barkBufferCache.set(audioUrl, decoded);
+        startFromBuffer(decoded);
+      })
+      .catch(() => {});
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.battleAmbActive = false;
     this.stopStoryVoiceover();
+    this.stopCharacterBark();
     this.voBufferCache.clear();
+    this.barkBufferCache.clear();
     this.stopBattleAmbience();
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];

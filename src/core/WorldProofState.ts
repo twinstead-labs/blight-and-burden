@@ -158,6 +158,7 @@ export class WorldProofState {
   public gfxQuality: 'high' | 'low' = readPersistedGfxQuality();
   public isModalOpen = false;
   public isCutsceneActive = false;
+  public isInventoryOpen = false;
   public isAudioSuspended = false;
   public cameraYaw = 0;
   public villageLevels: VillageLevels = DEFAULT_VILLAGE_LEVELS();
@@ -183,6 +184,7 @@ export class WorldProofState {
   public readonly clearedLairIds = new Set<string>();
   public readonly pursuitClearedIds = new Set<string>();
   public readonly recruitedIds = new Set<string>(['torin', 'rowan', 'bramwell', 'oona']);
+  public readonly seenBarkIds = new Set<string>();
   public telemetry: CampaignTelemetry = {
     monstersSlain: 0,
     expeditionsFound: 0,
@@ -857,6 +859,7 @@ export class WorldProofState {
       pursuitClearedIds: [...this.pursuitClearedIds],
       campaignCompleted: this.campaignCompleted,
       endingTier: this.endingTier,
+      seenBarkIds: [...this.seenBarkIds],
     };
   }
 
@@ -952,6 +955,8 @@ export class WorldProofState {
     }
     this.clearedLairIds.clear();
     (save.clearedLairIds ?? []).forEach((id) => this.clearedLairIds.add(id));
+    this.seenBarkIds.clear();
+    (save.seenBarkIds ?? []).forEach((id) => this.seenBarkIds.add(id));
 
     for (const poi of this.map.pois) {
       poi.discovered = this.discoveredPois.has(poi.id);
@@ -1076,6 +1081,8 @@ export class WorldProofState {
     this.visitedWaystations.clear();
     this.discoveredHavens.clear();
     this.discoveredHavens.add('ashenford');
+    this.seenBarkIds.clear();
+    this.isInventoryOpen = false;
     this.inventory.removeAllByItemId('blight_core');
 
     const fresh = new WorldProofState();

@@ -76,6 +76,21 @@ export type CombatSfxKind =
   | 'defeat'
   | 'vp_hold';
 
+export interface BarkShowPayload {
+  id: string;
+  role: SpecialistId;
+  speakerName: string;
+  portraitPath: string;
+  text: string;
+  durationMs: number;
+}
+
+export interface BarkPosPayload {
+  visible: boolean;
+  screenX: number;
+  screenY: number;
+}
+
 export interface EventMap {
   'state:changed': undefined;
   'world:hover': WorldHoverPayload;
@@ -132,6 +147,9 @@ export interface EventMap {
   'story:play-prologue': undefined;
   'story:play-epilogue': EpilogueReport;
   'story:cutscene-state': boolean;
+  'bark:show': BarkShowPayload;
+  'bark:position': BarkPosPayload;
+  'bark:clear': undefined;
 }
 
 type Listener<T> = (payload: T) => void;
