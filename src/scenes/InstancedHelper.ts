@@ -653,16 +653,38 @@ export function mergeStaticByMaterial(
     const isOpaqueUntextured = Boolean(std && !hasMap && !std.transparent && (std.alphaTest ?? 0) === 0);
 
     const srcUv = nonIdx.getAttribute('uv');
-    if (hasMap && srcUv) {
+    sliceGeo.applyMatrix4(worldMat);
+
+    if (hasMap) {
       const outUv = new Float32Array(sliceLen * 2);
-      for (let i = 0; i < sliceLen; i++) {
-        outUv[i * 2] = srcUv.getX(start + i);
-        outUv[i * 2 + 1] = srcUv.getY(start + i);
+      if (srcUv) {
+        for (let i = 0; i < sliceLen; i++) {
+          outUv[i * 2] = srcUv.getX(start + i);
+          outUv[i * 2 + 1] = srcUv.getY(start + i);
+        }
+      } else {
+        const wPos = sliceGeo.getAttribute('position');
+        const wNorm = sliceGeo.getAttribute('normal');
+        for (let i = 0; i < sliceLen; i++) {
+          const nx = Math.abs(wNorm.getX(i));
+          const ny = Math.abs(wNorm.getY(i));
+          const x = wPos.getX(i);
+          const y = wPos.getY(i);
+          const z = wPos.getZ(i);
+          if (nx > 0.5) {
+            outUv[i * 2] = z * 0.25;
+            outUv[i * 2 + 1] = y * 0.25;
+          } else if (ny > 0.5) {
+            outUv[i * 2] = x * 0.25;
+            outUv[i * 2 + 1] = z * 0.25;
+          } else {
+            outUv[i * 2] = x * 0.25;
+            outUv[i * 2 + 1] = y * 0.25;
+          }
+        }
       }
       sliceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
     }
-
-    sliceGeo.applyMatrix4(worldMat);
 
     if (isOpaqueUntextured && std) {
       const col = std.color.clone();
@@ -684,9 +706,10 @@ export function mergeStaticByMaterial(
     }
 
     const texKey = hasMap && std?.map ? std.map.uuid : 'nomap';
+    const sideSuffix = srcMat.side === THREE.DoubleSide ? '_2s' : '';
     const key = isOpaqueUntextured
-      ? 'nomap_vcol'
-      : `${texKey}_${std ? std.color.getHexString() : 'ffffff'}_${std?.alphaTest ?? 0}_${std?.transparent ? 1 : 0}`;
+      ? `nomap_vcol${sideSuffix}`
+      : `${texKey}_${std ? std.color.getHexString() : 'ffffff'}_${std?.alphaTest ?? 0}_${std?.transparent ? 1 : 0}${sideSuffix}`;
     let bucket = buckets.get(key);
     if (!bucket) {
       const mat = isOpaqueUntextured
@@ -696,6 +719,7 @@ export function mergeStaticByMaterial(
             roughness: 0.88,
             metalness: 0.1,
             envMapIntensity,
+            side: srcMat.side,
           })
         : srcMat.clone();
       if (!isOpaqueUntextured && mat instanceof THREE.MeshStandardMaterial) {

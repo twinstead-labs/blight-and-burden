@@ -34,8 +34,8 @@ describe('Gate 5.5B — Wilderness PBR, Dense 8-Tris Ground Cover, Domain-Warped
     expect(samplerMatches.length).toBeLessThanOrEqual(12);
     expect(terrainFn).toContain('uAlbGrass');
     expect(terrainFn).toContain('uAlbAsh');
-    expect(terrainFn).toContain('aWetMask');
-    expect(terrainFn).toContain('blight_terrain_unified_55b_fow_v8');
+    expect(terrainFn).toContain('aWetRut');
+    expect(terrainFn).toContain('blight_terrain_unified_56a_fow_v8');
   });
 
   it('replaces striped water sin/cos bands with domain-warped noise and retains FOW_SLATE_MIST_GLSL', () => {

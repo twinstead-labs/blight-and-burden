@@ -623,23 +623,26 @@ export class WorldMap {
     if (
       x < ASHENFORD_BOUNDS.minX + 1.5 ||
       x > ASHENFORD_BOUNDS.maxX - 1.5 ||
-      z < ASHENFORD_BOUNDS.minZ - 2.0 ||
+      z < ASHENFORD_BOUNDS.minZ - 14.0 ||
       z > ASHENFORD_BOUNDS.maxZ - 1.5
     ) {
       return 0;
     }
 
-    // Stop cobblestone cleanly at North Gate threshold (z = 980) onto natural forked dirt road
-    const gateThresholdFade = smoothstep(978.5, 981.0, z);
+    // Extend cobble road smoothly through North Gate threshold (z = 968..982) + organic edge warp
+    const gateApproachFade = smoothstep(967.0, 974.5, z);
     const warp = this.noiseC(x * 0.11, z * 0.11) * 1.45;
     const plazaD = Math.hypot(x - WELL_POS.x, (z - WELL_POS.z) * 1.08) + warp;
-    let cob = 1 - smoothstep(6.0, 9.8, plazaD);
+    let cob = 1 - smoothstep(6.0, 10.2, plazaD);
 
-    // Gently curving North Gate -> Market Well lane (4.5-5.6m wide)
-    if (z >= 978 && z <= 1016) {
-      const cx = 400 + Math.sin((z - 980) * 0.10) * 2.4;
-      const dGate = Math.abs(x - cx) + warp * 0.32;
-      cob = Math.max(cob, 1 - smoothstep(2.2, 3.6, dGate));
+    // Forecourt & North Gate -> Market Well cobbled avenue (~6-7.5m wide inside forecourt, tapering to 5.4m north of gate)
+    if (z >= 967 && z <= 1016) {
+      const cx = z < 980 ? 400 : 400 + Math.sin((z - 980) * 0.10) * 2.2;
+      const inForecourt = smoothstep(979.0, 983.0, z) * (1 - smoothstep(997.0, 1004.0, z));
+      const dGate = Math.abs(x - cx) + warp * 0.34;
+      const innerHalf = 2.6 + inForecourt * 1.6;
+      const outerHalf = 4.1 + inForecourt * 2.1;
+      cob = Math.max(cob, 1 - smoothstep(innerHalf, outerHalf, dGate));
     }
 
     // Winding West & East minor cobble feeders
@@ -654,7 +657,7 @@ export class WorldMap {
       cob = Math.max(cob, (1 - smoothstep(1.6, 2.8, dE)) * 0.85);
     }
 
-    return clamp(cob * gateThresholdFade, 0, 1);
+    return clamp(cob * gateApproachFade, 0, 1);
   }
 
   /**

@@ -134,7 +134,7 @@ export const ASHENFORD_FACILITIES: readonly AshenfordFacilityDef[] = [
     hoverLabel: 'North Gate & Watch (Capt. Serra)',
     cx: 400.0,
     cz: 981.5,
-    badgeYOffset: 5.2,
+    badgeYOffset: 10.8,
     rotY: 0,
     halfW: 6.2,
     halfD: 3.0,

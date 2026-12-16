@@ -1129,7 +1129,7 @@ export class WorldProofState {
     writePersistedGfxQuality(this.gfxQuality);
     EventBus.emit('gfx:changed', this.gfxQuality);
     EventBus.emit('toast:show', {
-      text: this.gfxQuality === 'high' ? 'Graphics: High (1024px Shadows · Full Detail)' : 'Graphics: Low (512px Shadows · Laptop Saver)',
+      text: this.gfxQuality === 'high' ? 'Graphics: High (2048px Shadows · Full Detail)' : 'Graphics: Low (1024px Shadows · Laptop Saver)',
       tone: 'info',
     });
     EventBus.emit('state:changed', undefined);

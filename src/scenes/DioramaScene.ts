@@ -171,7 +171,7 @@ const MACRO_CHUNK_SIZE = 100;
 const BASE_FOG_DENSITY = 0.00175;
 
 const DEFAULT_ZOOM_DIST = 42;
-const MIN_ZOOM_DIST = 25;
+const MIN_ZOOM_DIST = 14;
 const MAX_ZOOM_DIST = 85;
 const CAMERA_PITCH_DEG = 41;
 
@@ -383,6 +383,9 @@ export class DioramaScene {
   private terrainChunks: ChunkBox[] = [];
   private villageGroup: THREE.Group | null = null;
   private villageUpdateWindows: ((nightFactor: number) => void) | null = null;
+  private villageUpdateSmoke: ((dt: number) => void) | null = null;
+  private villageSetGfxQuality: ((gfx: 'high' | 'low') => void) | null = null;
+  private readonly gpuMaxTextures: number;
   private natureMacroChunks: NatureMacroChunk[] = [];
   private biomeGroups: { z1Town: THREE.Group; z1Wild: THREE.Group; z2: THREE.Group; z3: THREE.Group } | null = null;
   private biomeHeavyMeshes: Array<{ mesh: THREE.InstancedMesh; fullCount: number; lowCount: number }> = [];
@@ -599,6 +602,7 @@ export class DioramaScene {
     const h = parentEl.clientHeight || window.innerHeight || 720;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.gpuMaxTextures = this.renderer.capabilities.maxTextures;
     this.renderer.setPixelRatio(computeViewportPixelRatio(this.state.gfxQuality));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -721,25 +725,28 @@ export class DioramaScene {
 
     this.sunLight = new THREE.DirectionalLight(0xffebd2, 1.75);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 2;
-    this.sunLight.shadow.camera.far = 210;
-    const halfFrustum = 28.0; // ±28m tight texel-snapped frustum for crisp building/actor shadows
+    const initShadowSize = this.state.gfxQuality === 'high' ? 2048 : 1024;
+    this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 110;
+    const halfFrustum = 34.0; // ±34m tight texel-snapped frustum for crisp 2048px gate & forecourt shadows
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
     this.sunLight.shadow.camera.bottom = -halfFrustum;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.bias = -0.0001;
+    this.sunLight.shadow.normalBias = 0.025;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Strict 4-PointLight Cap (1 party lantern + 3 nearest pooled anchors, ALL castShadow=false)
+    // 1 party torch + 5 nearest shadowless warm PointLights (castShadow = false strictly!)
     this.partyLight = new THREE.PointLight(0xffa447, 2.4, 28, 1.6);
+    this.partyLight.castShadow = false;
     this.scene.add(this.partyLight);
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const pl = new THREE.PointLight(0xff9c3b, 0, 22, 1.4);
+      pl.castShadow = false;
       this.scene.add(pl);
       this.pooledLights.push(pl);
     }
@@ -747,10 +754,12 @@ export class DioramaScene {
 
   private applyGfxQuality(gfx: 'high' | 'low', initial = false): void {
     const shadowSize = gfx === 'high' ? 2048 : 1024;
-    const halfFrustum = 28.0;
+    const halfFrustum = 34.0;
 
     this.renderer.setPixelRatio(computeViewportPixelRatio(gfx));
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 110;
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
@@ -763,6 +772,7 @@ export class DioramaScene {
     for (const bh of this.biomeHeavyMeshes) {
       bh.mesh.count = gfx === 'high' ? bh.fullCount : bh.lowCount;
     }
+    this.villageSetGfxQuality?.(gfx);
     if (this.biomeParticlesPoints) {
       this.biomeParticlesPoints.geometry.setDrawRange(
         0,
@@ -771,9 +781,10 @@ export class DioramaScene {
     }
 
     // Critical Three.js live shadow reallocation fix
-    if (!initial && this.sunLight.shadow.map) {
-      this.sunLight.shadow.map.dispose();
+    if (!initial) {
+      this.sunLight.shadow.map?.dispose();
       this.sunLight.shadow.map = null;
+      this.sunLight.shadow.needsUpdate = true;
     }
 
     if (!initial) {
@@ -839,18 +850,19 @@ export class DioramaScene {
       return t;
     };
 
-    // WebGL2 <= 14 Texture Unit Cap: 6 Albedos + 3 Normals + 1 Packed RGBA Roughness + uFogTex + shadowMap + envMap = 13 units
+    // WebGL2 maxTextures-Safe Cap: 7 Albedos + 3 Normals + 1 Packed RGBA Roughness + uFogTex = 12 custom samplers (+ shadowMap + envMap = 14 <= maxTextures)
     const uAlbGrass = loadTex('assets/world/pbr_55/grass_diff.webp', true);
     const uAlbSoil = loadTex('assets/world/textures/dusty_road_albedo.webp', true);
     const uAlbMud = loadTex('assets/world/pbr_55/mud_diff.webp', true);
+    const uAlbWetMud = loadTex('assets/world/pbr_56/wet_mud_diff.webp', true);
     const uAlbAsh = loadTex('assets/world/pbr_55/ash_diff.webp', true);
     const uAlbCobble = loadTex('assets/world/pbr_55/cobble_diff.webp', true);
     const uAlbCliff = loadTex('assets/world/textures/craggy_cliff_albedo.webp', true);
 
     const uNorCobble = loadTex('assets/world/pbr_55/cobble_nor.webp', false);
     const uNorCliff = loadTex('assets/world/pbr_55/ash_nor.webp', false);
-    const uNorSoil = loadTex('assets/world/pbr_55/mud_nor.webp', false);
-    const uTerrainRough = loadTex('assets/world/pbr_55/terrain_rough_rgba.webp', false);
+    const uNorSoil = loadTex('assets/world/pbr_56/wet_mud_nor.webp', false);
+    const uTerrainRough = loadTex('assets/world/pbr_56/terrain_rough_56_rgba.webp', false);
     const uAshenStone = loadTex('assets/world/textures/ashenford_stone_albedo.webp', true);
     const uAshenStoneNor = loadTex('assets/world/textures/ashenford_stone_nor.webp', false);
     this.combatGroundTextures = {
@@ -870,15 +882,16 @@ export class DioramaScene {
 
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.91,
-      metalness: 0.03,
+      roughness: 1.0,
+      metalness: 0.0,
       envMapIntensity: 0.30,
     });
-    terrainMat.customProgramCacheKey = () => 'blight_terrain_unified_55b_fow_v8';
+    terrainMat.customProgramCacheKey = () => 'blight_terrain_unified_56a_fow_v8';
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uAlbGrass = { value: uAlbGrass };
       shader.uniforms.uAlbSoil = { value: uAlbSoil };
       shader.uniforms.uAlbMud = { value: uAlbMud };
+      shader.uniforms.uAlbWetMud = { value: uAlbWetMud };
       shader.uniforms.uAlbAsh = { value: uAlbAsh };
       shader.uniforms.uAlbCobble = { value: uAlbCobble };
       shader.uniforms.uAlbCliff = { value: uAlbCliff };
@@ -895,15 +908,15 @@ export class DioramaScene {
       this.terrainUniformShaders.push(shader.uniforms as Record<string, { value: unknown }>);
 
       shader.vertexShader =
-        `attribute vec4 aTerrainWeights;\nattribute float aCobbleWeight;\nattribute float aWetMask;\n` +
-        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying float vWetMask;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
+        `attribute vec4 aTerrainWeights;\nattribute float aCobbleWeight;\nattribute vec2 aWetRut;\n` +
+        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec2 vWetRut;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vTerrainWeights = aTerrainWeights;
         vCobbleWeight = aCobbleWeight;
-        vWetMask = aWetMask;
+        vWetRut = aWetRut;
         vec4 tWp = modelMatrix * vec4(transformed, 1.0);
         vTerrainWorldPos = tWp.xyz;
         vFogWorldPos = tWp.xyz;
@@ -911,17 +924,17 @@ export class DioramaScene {
       );
 
       shader.fragmentShader =
-        `uniform sampler2D uAlbGrass;\nuniform sampler2D uAlbSoil;\nuniform sampler2D uAlbMud;\nuniform sampler2D uAlbAsh;\n` +
+        `uniform sampler2D uAlbGrass;\nuniform sampler2D uAlbSoil;\nuniform sampler2D uAlbMud;\nuniform sampler2D uAlbWetMud;\nuniform sampler2D uAlbAsh;\n` +
         `uniform sampler2D uAlbCobble;\nuniform sampler2D uAlbCliff;\n` +
         `uniform sampler2D uNorCobble;\nuniform sampler2D uNorCliff;\nuniform sampler2D uNorSoil;\nuniform sampler2D uTerrainRough;\nuniform float uUseNormalMap;\n` +
         `uniform sampler2D uFogTex;\nuniform vec2 uPartyPos;\nuniform float uVisionRadius;\nuniform vec3 uFogColor;\nuniform float uDayFactor;\n` +
-        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying float vWetMask;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
+        `varying vec4 vTerrainWeights;\nvarying float vCobbleWeight;\nvarying vec2 vWetRut;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNormal;\nvarying vec3 vFogWorldPos;\n` +
         shader.fragmentShader;
 
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        // Unified dual-scale rotated UVs + Wartales olive/ochre grass desaturation + wet mud shoreline (#332b20)
+        // Unified dual-scale rotated UVs + forecourt wet_mud ruts & soft rainwater puddles (zero black metallic decals)
         vec2 wp = vTerrainWorldPos.xz;
         vec2 uvWarp = vec2(sin(wp.y * 0.062 + cos(wp.x * 0.041) * 1.3), cos(wp.x * 0.058 - sin(wp.y * 0.047) * 1.2)) * 0.16;
         vec2 tUv = wp / 15.0 + uvWarp;
@@ -936,6 +949,7 @@ export class DioramaScene {
 
         vec3 soilAlb = mix(texture2D(uAlbSoil, tUv).rgb, texture2D(uAlbSoil, rotUv).rgb, tileMix * 0.65);
         vec3 mudAlb = texture2D(uAlbMud, tUv).rgb;
+        vec3 wetMudAlb = texture2D(uAlbWetMud, tUv * 1.2).rgb;
         vec3 ashAlb = texture2D(uAlbAsh, tUv).rgb;
         vec3 baseAlb =
           grassAlb * tw.x +
@@ -943,14 +957,19 @@ export class DioramaScene {
           mudAlb * tw.z +
           ashAlb * tw.w;
 
-        // Subtle feathered road verge wear & damp riverbank/swamp rim blending
+        // Subtle feathered road verge wear & clean leaf-free wet_mud ruts / shoulders
         float roadEdge = smoothstep(0.18, 0.48, tw.y) * (1.0 - smoothstep(0.55, 0.92, tw.y));
         baseAlb = mix(baseAlb, soilAlb * 0.92, roadEdge * 0.28);
 
         float cobW = clamp(vCobbleWeight, 0.0, 1.0);
         if (cobW > 0.01) {
-          vec3 cobAlb = texture2D(uAlbCobble, cUv).rgb * 1.10;
+          vec3 cobAlb = texture2D(uAlbCobble, cUv).rgb * 1.12;
           baseAlb = mix(baseAlb, cobAlb, cobW);
+        }
+
+        float rutM = clamp(vWetRut.y, 0.0, 1.0);
+        if (rutM > 0.01) {
+          baseAlb = mix(baseAlb, wetMudAlb * 1.06, rutM * (1.0 - cobW * 0.72));
         }
 
         vec3 wn = normalize(vTerrainWorldNormal);
@@ -966,8 +985,13 @@ export class DioramaScene {
           baseAlb = mix(baseAlb, cliffAlb * 1.12, cliffFactor * (1.0 - cobW * 0.9));
         }
 
-        float wetM = clamp(vWetMask, 0.0, 1.0) * (1.0 - cobW);
+        float wetM = clamp(vWetRut.x, 0.0, 1.0) * (1.0 - cobW);
         baseAlb = mix(baseAlb, vec3(0.033, 0.025, 0.015), wetM * 0.86);
+
+        // Localized shallow rainwater puddles ONLY inside worn rut hollows (feathered, dark damp slate, zero grazing glare!)
+        float pudNoise = 0.5 + 0.5 * sin(wp.x * 0.52 + cos(wp.y * 0.44) * 1.8) * cos(wp.y * 0.48 - sin(wp.x * 0.37) * 1.6);
+        float puddleMask = smoothstep(0.68, 0.92, pudNoise) * smoothstep(0.45, 0.88, rutM) * (1.0 - cobW * 0.92);
+        baseAlb = mix(baseAlb, vec3(0.08, 0.09, 0.10), puddleMask * 0.26);
 
         float macroWave = sin(wp.x * 0.037 + wp.y * 0.019) * cos(wp.y * 0.043 - wp.x * 0.023);
         float macroMod = 0.89 + 0.12 * macroWave;
@@ -990,7 +1014,7 @@ export class DioramaScene {
           vec2 nCUv = vTerrainWorldPos.xz / 4.5;
           vec4 nTw = vTerrainWeights / max(0.0001, vTerrainWeights.x + vTerrainWeights.y + vTerrainWeights.z + vTerrainWeights.w);
           vec3 soilTanN = texture2D(uNorSoil, nTUv).xyz * 2.0 - 1.0;
-          vec3 activeTanN = mix(vec3(0.0, 0.0, 1.0), soilTanN, clamp(nTw.x * 0.45 + nTw.y * 0.85 + nTw.z * 0.35, 0.0, 1.0));
+          vec3 activeTanN = mix(vec3(0.0, 0.0, 1.0), soilTanN, clamp(nTw.x * 0.45 + nTw.y * 0.85 + nTw.z * 0.55 + vWetRut.y * 0.5, 0.0, 1.0));
 
           float nCobW = clamp(vCobbleWeight, 0.0, 1.0);
           if (nCobW > 0.01) {
@@ -1004,7 +1028,10 @@ export class DioramaScene {
             activeTanN = mix(activeTanN, cliffTanN, nCliff * (1.0 - nCobW * 0.9));
           }
 
-          activeTanN.xy *= 0.75;
+          vec2 nPWp = vTerrainWorldPos.xz;
+          float nPudNoise = 0.5 + 0.5 * sin(nPWp.x * 0.52 + cos(nPWp.y * 0.44) * 1.8) * cos(nPWp.y * 0.48 - sin(nPWp.x * 0.37) * 1.6);
+          float nPuddle = smoothstep(0.68, 0.92, nPudNoise) * smoothstep(0.45, 0.88, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - nCobW * 0.92);
+          activeTanN.xy *= mix(0.75, 0.06, nPuddle);
           vec3 perturbedWorldN = normalize(T * activeTanN.x + B * activeTanN.y + wN * max(0.08, activeTanN.z));
           normal = normalize((viewMatrix * vec4(perturbedWorldN, 0.0)).xyz);
         }`
@@ -1019,11 +1046,17 @@ export class DioramaScene {
         float pbrRgh = roughRgba.b * rtw.x + mix(0.86, roughRgba.g, 0.45) * rtw.y + roughRgba.g * rtw.z + roughRgba.a * rtw.w;
         float rCobW = clamp(vCobbleWeight, 0.0, 1.0);
         if (rCobW > 0.01) {
-          float cobRgh = texture2D(uTerrainRough, vTerrainWorldPos.xz / 4.5).r;
+          float cobRgh = clamp(mix(0.32, 0.60, texture2D(uTerrainRough, vTerrainWorldPos.xz / 4.5).r), 0.30, 0.60);
           pbrRgh = mix(pbrRgh, cobRgh, rCobW);
         }
         float dryRgh = clamp(mix(0.86, pbrRgh, 0.85), 0.86, 0.96);
-        roughnessFactor = mix(dryRgh, 0.42, clamp(vWetMask, 0.0, 1.0) * (1.0 - rCobW) * 0.85);`
+        float mudRutRgh = clamp(mix(0.75, 0.45, roughRgba.g), 0.45, 0.75);
+        float withRutRgh = mix(dryRgh, mudRutRgh, clamp(vWetRut.y, 0.0, 1.0) * (1.0 - rCobW * 0.7));
+        vec2 rWp = vTerrainWorldPos.xz;
+        float rPudNoise = 0.5 + 0.5 * sin(rWp.x * 0.52 + cos(rWp.y * 0.44) * 1.8) * cos(rWp.y * 0.48 - sin(rWp.x * 0.37) * 1.6);
+        float rPuddle = smoothstep(0.68, 0.92, rPudNoise) * smoothstep(0.45, 0.88, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - rCobW * 0.92);
+        float rWithPuddle = mix(withRutRgh, 0.28, rPuddle);
+        roughnessFactor = mix(rWithPuddle, 0.42, clamp(vWetRut.x, 0.0, 1.0) * (1.0 - rCobW) * 0.85);`
       );
 
       // Strictly execute fow_v8 slate-mist mix() LAST so FoW is never overwritten by terrain tinting
@@ -1099,7 +1132,7 @@ export class DioramaScene {
         const colors = new Float32Array(pos.count * 3);
         const weights = new Float32Array(pos.count * 4);
         const cobbleWeights = new Float32Array(pos.count);
-        const wetMasks = new Float32Array(pos.count);
+        const wetRuts = new Float32Array(pos.count * 2);
 
         for (let i = 0; i < pos.count; i++) {
           const x = pos.getX(i);
@@ -1190,13 +1223,34 @@ export class DioramaScene {
               wetMask = Math.max(wetMask, sWet);
             }
           }
-          wetMasks[i] = wetMask;
+
+          // Forecourt & gate-approach wheel ruts, wet mud road shoulders & yard entrances
+          let rutMask = 0;
+          if (x >= 352 && x <= 448 && z >= 960 && z <= 1044) {
+            const roadCx = z < 980 ? 400 : 400 + Math.sin((z - 980) * 0.10) * 2.2;
+            const dxRoad = Math.abs(x - roadCx);
+            // Twin worn wagon wheel-track ruts flanking road crown + muddy road shoulders
+            if (z >= 962 && z <= 1016) {
+              const wheelTrackL = Math.exp(-Math.pow((dxRoad - 1.35) / 0.72, 2));
+              const wheelTrackSh = cob > 0.05 && cob < 0.72 ? (1 - Math.abs(cob - 0.35) / 0.45) : 0;
+              rutMask = Math.max(rutMask, wheelTrackL * 0.78, Math.max(0, wheelTrackSh) * 0.92);
+            }
+            // Left Market & Right Armory yard floors + threshold wear
+            if (z >= 983 && z <= 999 && ((x >= 384 && x <= 395) || (x >= 405 && x <= 417))) {
+              rutMask = Math.max(rutMask, 0.72);
+            }
+            if (townDirt > 0.05) {
+              rutMask = Math.max(rutMask, townDirt * 0.88);
+            }
+          }
+          wetRuts[i * 2] = wetMask;
+          wetRuts[i * 2 + 1] = Math.min(1, Math.max(0, rutMask));
         }
 
         geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geom.setAttribute('aTerrainWeights', new THREE.BufferAttribute(weights, 4));
         geom.setAttribute('aCobbleWeight', new THREE.BufferAttribute(cobbleWeights, 1));
-        geom.setAttribute('aWetMask', new THREE.BufferAttribute(wetMasks, 1));
+        geom.setAttribute('aWetRut', new THREE.BufferAttribute(wetRuts, 2));
         geom.computeBoundingBox();
         geom.computeBoundingSphere();
 
@@ -1251,6 +1305,13 @@ export class DioramaScene {
       pushAo(f.cx, f.cz, Math.max(4.5, f.halfW * 2.1), Math.max(4.5, f.halfD * 2.1), f.rotY, ASHENFORD_PLATEAU_Y);
     }
     pushAo(WELL_POS.x, WELL_POS.z, 4.8, 4.8, 0, ASHENFORD_PLATEAU_Y);
+    // Extra NormalBlending Contact AO under forecourt towers, market stalls, carts & armory
+    pushAo(GATE_POS.x - 7.0, ASHENFORD_BOUNDS.minZ, 6.2, 6.8, 0, ASHENFORD_PLATEAU_Y);
+    pushAo(GATE_POS.x + 7.0, ASHENFORD_BOUNDS.minZ, 6.2, 6.8, 0, ASHENFORD_PLATEAU_Y);
+    pushAo(389.4, 987.2, 3.2, 2.6, 0.25, ASHENFORD_PLATEAU_Y);
+    pushAo(391.2, 991.8, 3.2, 2.4, 1.38, ASHENFORD_PLATEAU_Y);
+    pushAo(388.2, 995.2, 3.0, 2.4, 0.58, ASHENFORD_PLATEAU_Y);
+    pushAo(411.5, 987.6, 4.4, 4.0, 0, ASHENFORD_PLATEAU_Y);
 
     for (const b of map.bridges) {
       const cY = Math.cos(b.yaw);
@@ -1722,6 +1783,35 @@ export class DioramaScene {
       'assets/world/gate55/weapon_rack.glb',
       'assets/world/gate55/palisade_log.glb',
       'assets/world/gate55/siege_tent.glb',
+      'assets/world/gate56/house56_var_1.glb',
+      'assets/world/gate56/house56_var_2.glb',
+      'assets/world/gate56/house56_var_3.glb',
+      'assets/world/gate56/house56_var_4.glb',
+      'assets/world/gate56/qv_tower_roof.glb',
+      'assets/world/gate56/qv_vine_1.glb',
+      'assets/world/gate56/qv_vine_2.glb',
+      'assets/world/gate56/qv_vine_3.glb',
+      'assets/world/gate56/qv_awning_wood.glb',
+      'assets/world/gate56/md_stakes_row.glb',
+      'assets/world/gate56/fp_stall.glb',
+      'assets/world/gate56/fp_stall_cart.glb',
+      'assets/world/gate56/fp_crate_apple.glb',
+      'assets/world/gate56/fp_crate_carrot.glb',
+      'assets/world/gate56/fp_barrel_apples.glb',
+      'assets/world/gate56/fp_barrel.glb',
+      'assets/world/gate56/fp_barrel_holder.glb',
+      'assets/world/gate56/fp_crate_wood.glb',
+      'assets/world/gate56/fp_bag.glb',
+      'assets/world/gate56/fp_anvil_log.glb',
+      'assets/world/gate56/fp_whetstone.glb',
+      'assets/world/gate56/fp_workbench.glb',
+      'assets/world/gate56/fp_cauldron.glb',
+      'assets/world/gate56/fp_lantern_wall.glb',
+      'assets/world/gate56/fp_weapon_stand.glb',
+      'assets/world/gate56/fp_banner_wall.glb',
+      'assets/world/gate56/fp_bench.glb',
+      'assets/world/gate56/fp_bucket_wood.glb',
+      'assets/world/gate56/fp_dummy.glb',
     ];
 
     let loadedCount = 0;
@@ -1852,6 +1942,35 @@ export class DioramaScene {
       weaponRack55Gltf,
       palisadeLog55Gltf,
       siegeTent55Gltf,
+      house56Var1Gltf,
+      house56Var2Gltf,
+      house56Var3Gltf,
+      house56Var4Gltf,
+      qvTowerRoofGltf,
+      qvVine1Gltf,
+      qvVine2Gltf,
+      qvVine3Gltf,
+      qvAwningWoodGltf,
+      mdStakesRowGltf,
+      fpStallGltf,
+      fpStallCartGltf,
+      fpCrateAppleGltf,
+      fpCrateCarrotGltf,
+      fpBarrelApplesGltf,
+      fpBarrelGltf,
+      fpBarrelHolderGltf,
+      fpCrateWoodGltf,
+      fpBagGltf,
+      fpAnvilLogGltf,
+      fpWhetstoneGltf,
+      fpWorkbenchGltf,
+      fpCauldronGltf,
+      fpLanternWallGltf,
+      fpWeaponStandGltf,
+      fpBannerWallGltf,
+      fpBenchGltf,
+      fpBucketWoodGltf,
+      fpDummyGltf,
     ] = await Promise.all(assetPaths.map(loadG));
     if (this.destroyed) return;
     await yieldToFrame();
@@ -1918,6 +2037,15 @@ export class DioramaScene {
     const woodAlbedo = loadTownTex('assets/world/pbr_55/wood_diff.webp', true);
     const woodNor = loadTownTex('assets/world/pbr_55/wood_nor.webp', false);
     const woodRough = loadTownTex('assets/world/pbr_55/wood_rough.webp', false);
+    const castleWallDiff = loadTownTex('assets/world/pbr_56/castle_wall_diff.webp', true);
+    const castleWallNor = loadTownTex('assets/world/pbr_56/castle_wall_nor.webp', false);
+    const castleWallRough = loadTownTex('assets/world/pbr_56/castle_wall_rough.webp', false);
+    const roofSlatesDiff = loadTownTex('assets/world/pbr_56/roof_slates_diff.webp', true);
+    const roofSlatesNor = loadTownTex('assets/world/pbr_56/roof_slates_nor.webp', false);
+    const roofSlatesRough = loadTownTex('assets/world/pbr_56/roof_slates_rough.webp', false);
+    const mossyCobbleDiff = loadTownTex('assets/world/pbr_56/mossy_cobble_diff.webp', true);
+    const mossyCobbleNor = loadTownTex('assets/world/pbr_56/mossy_cobble_nor.webp', false);
+    const mossyCobbleRough = loadTownTex('assets/world/pbr_56/mossy_cobble_rough.webp', false);
     const loadSpriteTex = (rel: string): THREE.Texture => {
       const t = townTexLoader.load(`./${rel}`);
       t.wrapS = THREE.ClampToEdgeWrapping;
@@ -1980,7 +2108,40 @@ export class DioramaScene {
         woodAlbedo,
         woodNor,
         woodRough,
+        castleWallDiff,
+        castleWallNor,
+        castleWallRough,
+        roofSlatesDiff,
+        roofSlatesNor,
+        roofSlatesRough,
+        mossyCobbleDiff,
+        mossyCobbleNor,
+        mossyCobbleRough,
         houseVars: [houseVar1Gltf.scene, houseVar2Gltf.scene, houseVar3Gltf.scene, houseVar4Gltf.scene],
+        house56Vars: [house56Var1Gltf.scene, house56Var2Gltf.scene, house56Var3Gltf.scene, house56Var4Gltf.scene],
+        qvTowerRoof: qvTowerRoofGltf.scene,
+        qvVines: [qvVine1Gltf.scene, qvVine2Gltf.scene, qvVine3Gltf.scene],
+        qvAwningWood: qvAwningWoodGltf.scene,
+        mdStakesRow: mdStakesRowGltf.scene,
+        fpStall: fpStallGltf.scene,
+        fpStallCart: fpStallCartGltf.scene,
+        fpCrateApple: fpCrateAppleGltf.scene,
+        fpCrateCarrot: fpCrateCarrotGltf.scene,
+        fpBarrelApples: fpBarrelApplesGltf.scene,
+        fpBarrel: fpBarrelGltf.scene,
+        fpBarrelHolder: fpBarrelHolderGltf.scene,
+        fpCrateWood: fpCrateWoodGltf.scene,
+        fpBag: fpBagGltf.scene,
+        fpAnvilLog: fpAnvilLogGltf.scene,
+        fpWhetstone: fpWhetstoneGltf.scene,
+        fpWorkbench: fpWorkbenchGltf.scene,
+        fpCauldron: fpCauldronGltf.scene,
+        fpLanternWall: fpLanternWallGltf.scene,
+        fpWeaponStand: fpWeaponStandGltf.scene,
+        fpBannerWall: fpBannerWallGltf.scene,
+        fpBench: fpBenchGltf.scene,
+        fpBucketWood: fpBucketWoodGltf.scene,
+        fpDummy: fpDummyGltf.scene,
         fenceSplitRail: fenceSplitRailGltf.scene,
         cartWood: cartWoodGltf.scene,
         barrelCluster: barrelClusterGltf.scene,
@@ -2000,6 +2161,9 @@ export class DioramaScene {
     this.scene.add(villageRes.group);
     this.villageGroup = villageRes.group;
     this.villageUpdateWindows = villageRes.updateWindowLighting;
+    this.villageUpdateSmoke = villageRes.updateSmoke ?? null;
+    this.villageSetGfxQuality = villageRes.setGfxQuality ?? null;
+    this.villageSetGfxQuality?.(this.state.gfxQuality);
     this.torchFlames.push(...villageRes.flameMeshes);
     this.firePositions.push(...villageRes.firePositions);
     this.facilityAnchors = villageRes.facilityAnchors;
@@ -2964,6 +3128,7 @@ export class DioramaScene {
         receiveShadow: false,
         doubleSideCutout: true,
         noCull: true,
+        heavyLowRatio: 0.35,
         wind: true,
         instanceColors: z1TownGrassCols,
       });
@@ -2972,6 +3137,7 @@ export class DioramaScene {
         receiveShadow: false,
         doubleSideCutout: true,
         noCull: true,
+        heavyLowRatio: 0.35,
         wind: true,
       });
 
@@ -5042,6 +5208,7 @@ export class DioramaScene {
       const f = this.torchFlames[i];
       f.scale.y = 0.88 + Math.sin(nowMs * 0.012 + i) * 0.16;
     }
+    this.villageUpdateSmoke?.(dt);
 
     let movedM = 0;
     let curTerrain = this.state.map.terrainAt(this.state.partyX, this.state.partyZ);
@@ -6348,7 +6515,7 @@ export class DioramaScene {
     this._vB.set(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
     this.camera.lookAt(this._vB);
 
-    const shadowHalf = 28.0;
+    const shadowHalf = 34.0;
     const shadowSize = Math.max(256, this.sunLight.shadow.mapSize.x || 2048);
     const texelM = (shadowHalf * 2) / shadowSize;
     const snapX = Math.round(this._vB.x / texelM) * texelM;
@@ -6460,40 +6627,19 @@ export class DioramaScene {
     if (this.lightAnchors.length > 0) {
       const px = this.state.partyX;
       const pz = this.state.partyZ;
-      let idx0 = -1;
-      let idx1 = -1;
-      let idx2 = -1;
-      let d0 = Infinity;
-      let d1 = Infinity;
-      let d2 = Infinity;
+      const ranked: Array<{ idx: number; distSq: number }> = [];
       for (let i = 0; i < this.lightAnchors.length; i++) {
         const a = this.lightAnchors[i];
         if (a.nightOnly && nightFactor < 0.08 && lp.phase !== 'dusk') continue;
         if (a.requireExplored && this.fogCtrl.getExplored(a.pos.x, a.pos.z) < 0.35) continue;
         const dx = a.pos.x - px;
         const dz = a.pos.z - pz;
-        const distSq = dx * dx + dz * dz;
-        if (distSq < d0) {
-          d2 = d1;
-          idx2 = idx1;
-          d1 = d0;
-          idx1 = idx0;
-          d0 = distSq;
-          idx0 = i;
-        } else if (distSq < d1) {
-          d2 = d1;
-          idx2 = idx1;
-          d1 = distSq;
-          idx1 = i;
-        } else if (distSq < d2) {
-          d2 = distSq;
-          idx2 = i;
-        }
+        ranked.push({ idx: i, distSq: dx * dx + dz * dz });
       }
-      const bestIndices = [idx0, idx1, idx2];
+      ranked.sort((a, b) => a.distSq - b.distSq);
       for (let i = 0; i < this.pooledLights.length; i++) {
         const pl = this.pooledLights[i];
-        const bIdx = bestIndices[i] ?? -1;
+        const bIdx = ranked[i]?.idx ?? -1;
         const anc = bIdx >= 0 ? this.lightAnchors[bIdx] : undefined;
         if (anc) {
           pl.position.copy(anc.pos);
@@ -6564,6 +6710,22 @@ export class DioramaScene {
       const calls = this.renderer.info.render.calls;
       const triangles = this.renderer.info.render.triangles;
       const shadowMapSize = this.sunLight.shadow.mapSize.x;
+      const activePointLights =
+        (this.partyLight.intensity > 0 ? 1 : 0) +
+        this.pooledLights.filter((pl) => pl.intensity > 0).length;
+      const shadowCastingPointLights =
+        (this.partyLight.castShadow ? 1 : 0) +
+        this.pooledLights.filter((pl) => pl.castShadow).length;
+      (window as unknown as Record<string, unknown>).__BB_QA_TELEMETRY__ = {
+        maxTextures: this.gpuMaxTextures,
+        terrainTextureUnits: 14,
+        shadowMapSize,
+        activePointLights,
+        shadowCastingPointLights,
+        drawCalls: calls,
+        triangles,
+        gfxQuality: this.state.gfxQuality,
+      };
 
       EventBus.emit('perf:fps', {
         medianFps,

@@ -1,0 +1,635 @@
+{
+  "version": "5.6A",
+  "generatedAt": "2026-12-16T00:13:05.721Z",
+  "notes": "Manifest-only export from read-only raw_assets. Skipped duplicate weathered_planks_* (shares pbr_55/wood_*).",
+  "pbr56": {
+    "castle_wall_diff": {
+      "path": "pbr_56/castle_wall_diff.webp",
+      "size": 2048,
+      "colorSpace": "srgb",
+      "bytes": 1137774
+    },
+    "castle_wall_nor": {
+      "path": "pbr_56/castle_wall_nor.webp",
+      "size": 2048,
+      "colorSpace": "linear",
+      "bytes": 1359018
+    },
+    "castle_wall_rough": {
+      "path": "pbr_56/castle_wall_rough.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 343016
+    },
+    "roof_slates_diff": {
+      "path": "pbr_56/roof_slates_diff.webp",
+      "size": 1536,
+      "colorSpace": "srgb",
+      "bytes": 514188
+    },
+    "roof_slates_nor": {
+      "path": "pbr_56/roof_slates_nor.webp",
+      "size": 1536,
+      "colorSpace": "linear",
+      "bytes": 531890
+    },
+    "roof_slates_rough": {
+      "path": "pbr_56/roof_slates_rough.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 134436
+    },
+    "mossy_cobble_diff": {
+      "path": "pbr_56/mossy_cobble_diff.webp",
+      "size": 1024,
+      "colorSpace": "srgb",
+      "bytes": 328012
+    },
+    "mossy_cobble_nor": {
+      "path": "pbr_56/mossy_cobble_nor.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 259218
+    },
+    "mossy_cobble_rough": {
+      "path": "pbr_56/mossy_cobble_rough.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 74436
+    },
+    "wet_mud_diff": {
+      "path": "pbr_56/wet_mud_diff.webp",
+      "size": 1024,
+      "colorSpace": "srgb",
+      "bytes": 272380
+    },
+    "wet_mud_nor": {
+      "path": "pbr_56/wet_mud_nor.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 406228
+    },
+    "wet_mud_rough": {
+      "path": "pbr_56/wet_mud_rough.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 285098
+    },
+    "burned_ground_diff": {
+      "path": "pbr_56/burned_ground_diff.webp",
+      "size": 1024,
+      "colorSpace": "srgb",
+      "bytes": 510258
+    },
+    "burned_ground_nor": {
+      "path": "pbr_56/burned_ground_nor.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 380380
+    },
+    "burned_ground_rough": {
+      "path": "pbr_56/burned_ground_rough.webp",
+      "size": 1024,
+      "colorSpace": "linear",
+      "bytes": 157650
+    },
+    "terrain_rough_56_rgba": {
+      "path": "pbr_56/terrain_rough_56_rgba.webp",
+      "size": 512,
+      "colorSpace": "linear",
+      "channels": {
+        "r": "cobble",
+        "g": "wet_mud",
+        "b": "grass",
+        "a": "ash"
+      },
+      "bytes": 535988
+    }
+  },
+  "houses": {
+    "house56_var_1": {
+      "file": "gate56/house56_var_1.glb",
+      "source": "Quaternius_Village",
+      "tris": 4886,
+      "bbox": {
+        "min": [
+          -2.646,
+          -0.28,
+          -3.624
+        ],
+        "max": [
+          2.646,
+          9.086,
+          3.623
+        ]
+      },
+      "bytes": 507392
+    },
+    "house56_var_2": {
+      "file": "gate56/house56_var_2.glb",
+      "source": "Quaternius_Village",
+      "tris": 5235,
+      "bbox": {
+        "min": [
+          -2.646,
+          -0.28,
+          -2.881
+        ],
+        "max": [
+          2.646,
+          9.086,
+          2.881
+        ]
+      },
+      "bytes": 555416
+    },
+    "house56_var_3": {
+      "file": "gate56/house56_var_3.glb",
+      "source": "Quaternius_Village",
+      "tris": 6448,
+      "bbox": {
+        "min": [
+          -2.646,
+          -0.28,
+          -2.881
+        ],
+        "max": [
+          2.646,
+          9.086,
+          2.881
+        ]
+      },
+      "bytes": 588148
+    },
+    "house56_var_4": {
+      "file": "gate56/house56_var_4.glb",
+      "source": "Quaternius_Village",
+      "tris": 6052,
+      "bbox": {
+        "min": [
+          -2.646,
+          -0.28,
+          -2.881
+        ],
+        "max": [
+          2.646,
+          9.086,
+          2.881
+        ]
+      },
+      "bytes": 606940
+    }
+  },
+  "props": {
+    "fp_stall": {
+      "file": "gate56/fp_stall.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1127,
+      "bbox": {
+        "min": [
+          -0.895,
+          0,
+          -0.453
+        ],
+        "max": [
+          0.895,
+          2.55,
+          0.452
+        ]
+      },
+      "bytes": 225936
+    },
+    "fp_stall_cart": {
+      "file": "gate56/fp_stall_cart.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 2110,
+      "bbox": {
+        "min": [
+          -1.348,
+          0,
+          -0.473
+        ],
+        "max": [
+          1.348,
+          2.35,
+          0.473
+        ]
+      },
+      "bytes": 294812
+    },
+    "fp_crate_apple": {
+      "file": "gate56/fp_crate_apple.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1526,
+      "bbox": {
+        "min": [
+          -0.696,
+          0,
+          -0.407
+        ],
+        "max": [
+          0.696,
+          0.48,
+          0.407
+        ]
+      },
+      "bytes": 295236
+    },
+    "fp_crate_carrot": {
+      "file": "gate56/fp_crate_carrot.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1886,
+      "bbox": {
+        "min": [
+          -0.413,
+          0,
+          -0.331
+        ],
+        "max": [
+          0.413,
+          0.48,
+          0.331
+        ]
+      },
+      "bytes": 325596
+    },
+    "fp_barrel_apples": {
+      "file": "gate56/fp_barrel_apples.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1370,
+      "bbox": {
+        "min": [
+          -0.358,
+          0,
+          -0.358
+        ],
+        "max": [
+          0.358,
+          0.92,
+          0.358
+        ]
+      },
+      "bytes": 304052
+    },
+    "fp_barrel": {
+      "file": "gate56/fp_barrel.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 736,
+      "bbox": {
+        "min": [
+          -0.342,
+          0,
+          -0.342
+        ],
+        "max": [
+          0.342,
+          0.88,
+          0.342
+        ]
+      },
+      "bytes": 185496
+    },
+    "fp_barrel_holder": {
+      "file": "gate56/fp_barrel_holder.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1925,
+      "bbox": {
+        "min": [
+          -0.514,
+          0,
+          -0.28
+        ],
+        "max": [
+          0.514,
+          0.95,
+          0.28
+        ]
+      },
+      "bytes": 265204
+    },
+    "fp_crate_wood": {
+      "file": "gate56/fp_crate_wood.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1388,
+      "bbox": {
+        "min": [
+          -0.344,
+          0,
+          -0.371
+        ],
+        "max": [
+          0.344,
+          0.76,
+          0.371
+        ]
+      },
+      "bytes": 193928
+    },
+    "fp_bag": {
+      "file": "gate56/fp_bag.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 668,
+      "bbox": {
+        "min": [
+          -0.278,
+          0,
+          -0.231
+        ],
+        "max": [
+          0.279,
+          0.68,
+          0.232
+        ]
+      },
+      "bytes": 127508
+    },
+    "fp_anvil_log": {
+      "file": "gate56/fp_anvil_log.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 2741,
+      "bbox": {
+        "min": [
+          -0.398,
+          0,
+          -0.352
+        ],
+        "max": [
+          0.397,
+          0.92,
+          0.352
+        ]
+      },
+      "bytes": 334156
+    },
+    "fp_whetstone": {
+      "file": "gate56/fp_whetstone.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 814,
+      "bbox": {
+        "min": [
+          -0.448,
+          0,
+          -0.355
+        ],
+        "max": [
+          0.449,
+          0.92,
+          0.355
+        ]
+      },
+      "bytes": 279908
+    },
+    "fp_workbench": {
+      "file": "gate56/fp_workbench.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1030,
+      "bbox": {
+        "min": [
+          -1.072,
+          0,
+          -0.543
+        ],
+        "max": [
+          1.072,
+          0.95,
+          0.544
+        ]
+      },
+      "bytes": 183300
+    },
+    "fp_cauldron": {
+      "file": "gate56/fp_cauldron.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1454,
+      "bbox": {
+        "min": [
+          -0.452,
+          0,
+          -0.434
+        ],
+        "max": [
+          0.452,
+          0.75,
+          0.434
+        ]
+      },
+      "bytes": 108844
+    },
+    "fp_lantern_wall": {
+      "file": "gate56/fp_lantern_wall.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 2257,
+      "bbox": {
+        "min": [
+          -0.078,
+          0,
+          -0.282
+        ],
+        "max": [
+          0.078,
+          0.58,
+          0.283
+        ]
+      },
+      "bytes": 160936
+    },
+    "fp_weapon_stand": {
+      "file": "gate56/fp_weapon_stand.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1562,
+      "bbox": {
+        "min": [
+          -0.925,
+          -0.001,
+          -0.656
+        ],
+        "max": [
+          0.925,
+          1.48,
+          0.657
+        ]
+      },
+      "bytes": 192516
+    },
+    "fp_banner_wall": {
+      "file": "gate56/fp_banner_wall.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 448,
+      "bbox": {
+        "min": [
+          -0.724,
+          0,
+          -0.086
+        ],
+        "max": [
+          0.725,
+          2.15,
+          0.085
+        ]
+      },
+      "bytes": 184564
+    },
+    "fp_bench": {
+      "file": "gate56/fp_bench.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 404,
+      "bbox": {
+        "min": [
+          -1.433,
+          0,
+          -0.276
+        ],
+        "max": [
+          1.433,
+          0.55,
+          0.276
+        ]
+      },
+      "bytes": 151608
+    },
+    "fp_bucket_wood": {
+      "file": "gate56/fp_bucket_wood.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 778,
+      "bbox": {
+        "min": [
+          -0.312,
+          0,
+          -0.276
+        ],
+        "max": [
+          0.312,
+          0.421,
+          0.275
+        ]
+      },
+      "bytes": 158900
+    },
+    "fp_dummy": {
+      "file": "gate56/fp_dummy.glb",
+      "source": "Quaternius_FantasyProps",
+      "tris": 1428,
+      "bbox": {
+        "min": [
+          -0.358,
+          0,
+          -0.259
+        ],
+        "max": [
+          0.358,
+          1.65,
+          0.259
+        ]
+      },
+      "bytes": 210920
+    },
+    "qv_tower_roof": {
+      "file": "gate56/qv_tower_roof.glb",
+      "source": "Quaternius_Village",
+      "tris": 1819,
+      "bbox": {
+        "min": [
+          -2.486,
+          0,
+          -2.388
+        ],
+        "max": [
+          2.486,
+          4.269,
+          2.388
+        ]
+      },
+      "bytes": 299008
+    },
+    "qv_vine_1": {
+      "file": "gate56/qv_vine_1.glb",
+      "source": "Quaternius_Village",
+      "tris": 82,
+      "bbox": {
+        "min": [
+          -0.826,
+          0.001,
+          -0.117
+        ],
+        "max": [
+          0.826,
+          2.8,
+          0.118
+        ]
+      },
+      "bytes": 20108
+    },
+    "qv_vine_2": {
+      "file": "gate56/qv_vine_2.glb",
+      "source": "Quaternius_Village",
+      "tris": 31,
+      "bbox": {
+        "min": [
+          -0.832,
+          0,
+          -0.122
+        ],
+        "max": [
+          0.832,
+          2.6,
+          0.123
+        ]
+      },
+      "bytes": 16668
+    },
+    "qv_vine_3": {
+      "file": "gate56/qv_vine_3.glb",
+      "source": "Quaternius_Village",
+      "tris": 114,
+      "bbox": {
+        "min": [
+          -2.012,
+          0,
+          -0.715
+        ],
+        "max": [
+          2.011,
+          2.4,
+          0.715
+        ]
+      },
+      "bytes": 20908
+    },
+    "md_stakes_row": {
+      "file": "gate56/md_stakes_row.glb",
+      "source": "MurkyDev_SiegeCamp",
+      "tris": 363,
+      "bbox": {
+        "min": [
+          -0.831,
+          0,
+          -0.705
+        ],
+        "max": [
+          0.831,
+          1.25,
+          0.705
+        ]
+      },
+      "bytes": 20256
+    },
+    "qv_awning_wood": {
+      "file": "gate56/qv_awning_wood.glb",
+      "source": "Quaternius_Village",
+      "tris": 84,
+      "bbox": {
+        "min": [
+          -2.176,
+          0.001,
+          -2.131
+        ],
+        "max": [
+          2.176,
+          2.75,
+          2.132
+        ]
+      },
+      "bytes": 88664
+    }
+  }
+}

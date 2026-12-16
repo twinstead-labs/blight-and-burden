@@ -64,6 +64,7 @@ export class HudOverlay {
   private pauseVolumeInput!: HTMLInputElement;
   private pauseVolumeValEl!: HTMLElement;
   private pauseGfxBtn!: HTMLButtonElement;
+  private hudHiddenForQa = false;
   private scoutBackdropEl!: HTMLElement;
   private scoutTitleEl!: HTMLElement;
   private scoutBodyEl!: HTMLElement;
@@ -511,6 +512,18 @@ export class HudOverlay {
       if (typing) return;
       if (campOverlayActive) return;
 
+      if (e.altKey && k === 'h') {
+        e.preventDefault();
+        this.hudHiddenForQa = !this.hudHiddenForQa;
+        this.topBandEl.classList.toggle('hidden', this.hudHiddenForQa);
+        this.bottomBandEl.classList.toggle('hidden', this.hudHiddenForQa);
+        this.facilityLayerEl.classList.toggle('hidden', this.hudHiddenForQa);
+        this.fpsEl.classList.toggle('hidden', this.hudHiddenForQa);
+        this.toastEl.classList.toggle('hidden', this.hudHiddenForQa);
+        if (this.hudHiddenForQa) this.hideHoverBadge();
+        return;
+      }
+
       if (k === 'p') {
         if (!this.pauseBackdropEl.classList.contains('hidden')) {
           this.setPauseModalOpen(false);
@@ -917,7 +930,8 @@ export class HudOverlay {
   private updateFps(fps: FpsPayload): void {
     const dc = fps.calls !== undefined ? ` · ${fps.calls}dc` : '';
     const tris = fps.triangles !== undefined ? ` · ${Math.round(fps.triangles / 1000)}k` : '';
-    const label = `${fps.medianFps} FPS${dc}${tris}`;
+    const sh = fps.shadowMapSize !== undefined ? ` · ${fps.shadowMapSize}px` : '';
+    const label = `${fps.medianFps} FPS${dc}${tris}${sh}`;
     if (this.lastFpsLabel !== label) {
       this.lastFpsLabel = label;
       this.fpsEl.textContent = label;

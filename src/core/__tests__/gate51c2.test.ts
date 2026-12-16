@@ -90,8 +90,9 @@ describe('Gate 5.1C-2 — ACES/sRGB Water Shader, Anti-Z-Fight Swamp, 2x Crater 
     expect(map.getWalkableHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z)).toBeCloseTo(centerH, 4);
     expect(map.getWalkableHeight(BOSS_CRATER_POS.x, BOSS_CRATER_POS.z - 34.5)).toBeCloseTo(northRimH, 4);
 
-    // North Gate cobblestone stops cleanly at z = 980; interior courtyard dirt lanes link Blacksmith & Apothecary
-    expect(map.getCobbleWeight(400, 976)).toBe(0);
+    // North Gate extended cobblestone forecourt (Gate 5.6A) reaches z = 967..1016 and fades north of 966
+    expect(map.getCobbleWeight(400, 976)).toBeGreaterThan(0.5);
+    expect(map.getCobbleWeight(400, 965)).toBe(0);
     expect(map.getCobbleWeight(400, 995)).toBeGreaterThan(0.5);
     expect(map.getCourtyardDirtWeight(436, 1003)).toBeGreaterThan(0.5);
     expect(map.getCourtyardDirtWeight(367, 1025)).toBeGreaterThan(0.5);
