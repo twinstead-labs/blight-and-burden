@@ -446,6 +446,25 @@ async function buildOutpostAndCampAssets(io) {
     { key: 'fp_stool', src: path.join(QUAT_FANTASY_DIR, 'Stool.gltf'), source: 'Quaternius_FantasyProps', h: 0.52, ratio: 0.85, mode: 'wood_prop' },
     { key: 'fp_chest_wood', src: path.join(QUAT_FANTASY_DIR, 'Chest_Wood.gltf'), source: 'Quaternius_FantasyProps', h: 0.68, ratio: 0.80, mode: 'wood_prop' },
     { key: 'fp_pot_1', src: path.join(QUAT_FANTASY_DIR, 'Pot_1.gltf'), source: 'Quaternius_FantasyProps', h: 0.44, ratio: 0.85, mode: 'metal_dark' },
+    // Gate 5.6B-2 Siege Battery kit (MurkyDev_SiegeCamp GLB_Lite)
+    {
+      key: 'md_ballista',
+      src: path.join(MURKY_GLB_DIR, 'Siege', 'SM_Ballista_01_Lite.glb'),
+      source: 'MurkyDev_SiegeCamp',
+      h: 2.35,
+      targetTris: 1400,
+      texSize: 512,
+      mode: 'palisade',
+    },
+    {
+      key: 'md_ammo_pile',
+      src: path.join(MURKY_GLB_DIR, 'Siege', 'SM_Stone_Ammo_Pile_01_Lite.glb'),
+      source: 'MurkyDev_SiegeCamp',
+      maxXz: 1.95,
+      targetTris: 800,
+      texSize: 512,
+      mode: 'ruin',
+    },
   ];
 
   const out = {};
@@ -528,9 +547,9 @@ async function run() {
   const outpostAndCamp = await buildOutpostAndCampAssets(io);
 
   const manifest = {
-    version: '5.6B-1',
+    version: '5.6B-2',
     generatedAt: new Date().toISOString(),
-    notes: 'Gate 5.6B-1 manifest-only export from read-only raw_assets/.',
+    notes: 'Gate 5.6B-2 manifest-only export from read-only raw_assets/.',
     assets: {
       ...rocks,
       ...heroRoot,

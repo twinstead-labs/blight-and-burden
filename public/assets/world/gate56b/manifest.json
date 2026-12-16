@@ -1,7 +1,7 @@
 {
-  "version": "5.6B-1",
-  "generatedAt": "2026-12-16T04:32:27.012Z",
-  "notes": "Gate 5.6B-1 manifest-only export from read-only raw_assets/.",
+  "version": "5.6B-2",
+  "generatedAt": "2026-12-16T06:13:48.093Z",
+  "notes": "Gate 5.6B-2 manifest-only export from read-only raw_assets/.",
   "assets": {
     "rock_moss_01": {
       "file": "gate56b/rock_moss_01.glb",
@@ -512,6 +512,42 @@
         ]
       },
       "bytes": 89160
+    },
+    "md_ballista": {
+      "file": "gate56b/md_ballista.glb",
+      "source": "MurkyDev_SiegeCamp",
+      "tris": 1400,
+      "bbox": {
+        "min": [
+          -1.392,
+          0,
+          -1.856
+        ],
+        "max": [
+          1.392,
+          2.351,
+          1.855
+        ]
+      },
+      "bytes": 86748
+    },
+    "md_ammo_pile": {
+      "file": "gate56b/md_ammo_pile.glb",
+      "source": "MurkyDev_SiegeCamp",
+      "tris": 799,
+      "bbox": {
+        "min": [
+          -0.975,
+          0,
+          -0.72
+        ],
+        "max": [
+          0.975,
+          0.709,
+          0.72
+        ]
+      },
+      "bytes": 26560
     }
   }
 }

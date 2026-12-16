@@ -103,8 +103,8 @@ export function createBeerLambertWater(
 ): RiverWaterObject {
   const xMin = -76;
   const xMax = WORLD_WIDTH + 76;
-  const xStep = 3.5;
-  const zStep = 2.6;
+  const xStep = 2.4;
+  const zStep = 1.9;
   const ribbonHalfZ = 14.0;
   const xCount = Math.floor((xMax - xMin) / xStep) + 1;
   const zCount = Math.floor((ribbonHalfZ * 2) / zStep) + 1;
@@ -140,9 +140,9 @@ export function createBeerLambertWater(
         let obsFactor = 0;
         for (const b of map.bridges) {
           const loc = map.toBridgeLocal(x, z, b);
-          const dPier = Math.hypot(loc.across / 2.8, loc.along / 2.4);
-          if (dPier < 1.55) {
-            obsFactor = Math.max(obsFactor, 1 - Math.min(1, dPier / 1.55));
+          const dPier = Math.hypot(loc.across / 2.6, loc.along / 2.2);
+          if (dPier < 1.25) {
+            obsFactor = Math.max(obsFactor, Math.pow(1 - Math.min(1, dPier / 1.25), 1.6));
           }
           if (b.broken) {
             // Broken 2-arch cutwater pier + span arch shade
@@ -160,9 +160,9 @@ export function createBeerLambertWater(
         }
         for (const ob of obstaclePoints) {
           const od = Math.hypot(x - ob.x, z - ob.z);
-          if (od < ob.radius + 2.4) {
-            const wake = 1 - Math.max(0, Math.min(1, (od - ob.radius * 0.4) / 2.2));
-            obsFactor = Math.max(obsFactor, wake);
+          if (od < ob.radius + 1.15) {
+            const wake = Math.max(0, 1 - Math.max(0, od - ob.radius * 0.35) / (ob.radius * 0.65 + 1.15));
+            obsFactor = Math.max(obsFactor, wake * wake);
           }
         }
 
@@ -275,10 +275,10 @@ export function createBeerLambertWater(
         float tb = clamp(uTimeBrightness, 0.16, 1.0);
 
         // Shallow olive-brown riverbed shoreline -> deep dark northern slate-teal mid-channel
-        float absorb = exp(-vDepth * 2.85);
+        float absorb = exp(-vDepth * 3.15);
         float mireMask = 1.0 - smoothstep(560.0, 690.0, vWorldPos.z);
-        vec3 shallowCol = mix(vec3(0.058, 0.048, 0.028), vec3(0.045, 0.044, 0.024), mireMask) * tb;
-        vec3 deepCol = mix(vec3(0.011, 0.032, 0.038), vec3(0.018, 0.034, 0.026), mireMask) * tb;
+        vec3 shallowCol = mix(vec3(0.058, 0.048, 0.025), vec3(0.042, 0.042, 0.022), mireMask) * tb;
+        vec3 deepCol = mix(vec3(0.008, 0.024, 0.032), vec3(0.015, 0.028, 0.022), mireMask) * tb;
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
         vec2 fDir = normalize(length(vFlowDir) > 0.1 ? vFlowDir : mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
@@ -287,27 +287,26 @@ export function createBeerLambertWater(
         float rX = sampleWorldWaterHeight(wxz + vec2(0.24, 0.0), fDir, uTime);
         float rZ = sampleWorldWaterHeight(wxz + vec2(0.0, 0.24), fDir, uTime);
 
-        float normalGain = 1.05 + vObstacle * 0.55;
+        float normalGain = 1.12 + vObstacle * 0.50;
         vec3 n = normalize(vec3((rC - rX) * normalGain, 1.0, (rC - rZ) * normalGain));
         vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
-        vec3 skyRefl = mix(uSkyColor * 0.13, uSkyColor * 0.34, clamp(uDayFactor, 0.0, 1.0)) * tb;
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.6);
+        vec3 skyRefl = mix(uSkyColor * 0.11, uSkyColor * 0.26, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 42.0) * mix(0.18, 0.36, clamp(uDayFactor, 0.0, 1.0)) * tb;
+        float spec = pow(max(dot(n, halfVec), 0.0), 68.0) * mix(0.09, 0.20, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.46, 0.0, 0.38));
-        waterCol += vec3(0.38, 0.42, 0.39) * spec;
-        waterCol += vec3(0.018, 0.032, 0.035) * smoothstep(0.58, 0.88, rC) * tb;
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.38, 0.0, 0.30));
+        waterCol += vec3(0.32, 0.36, 0.34) * spec;
 
-        // Irregular organic foam ONLY (bank pockets + pier/boulder wakes; ZERO uniform outline)
-        float foamBreakup = wNoise(wxz * 0.52 - fDir * (uTime * 0.24)) * 0.65 + wNoise(wxz * 1.38 + vec2(uTime * 0.14, -uTime * 0.12)) * 0.35;
-        float shoreEdge = (1.0 - smoothstep(0.02, 0.36, vDepth)) * smoothstep(0.46, 0.78, foamBreakup);
-        float wakeRipple = wWarpedRipple(wxz * 0.78 - fDir * (uTime * 0.42), uTime);
-        float pierRockFoam = smoothstep(0.12, 0.78, vObstacle) * smoothstep(0.34, 0.74, foamBreakup * 0.55 + wakeRipple * 0.45);
-        float foamAmt = clamp(shoreEdge * 0.62 + pierRockFoam * 0.72, 0.0, 0.54);
-        waterCol = mix(waterCol, vec3(0.46, 0.50, 0.47) * tb, foamAmt);
+        // Irregular localized foam ONLY (tight shoreline pockets + pier/boulder wakes; ZERO broad white streaks)
+        float foamBreakup = wNoise(wxz * 0.68 - fDir * (uTime * 0.24)) * 0.62 + wNoise(wxz * 1.55 + vec2(uTime * 0.14, -uTime * 0.12)) * 0.38;
+        float shoreEdge = (1.0 - smoothstep(0.01, 0.22, vDepth)) * smoothstep(0.52, 0.82, foamBreakup);
+        float wakeRipple = wWarpedRipple(wxz * 0.88 - fDir * (uTime * 0.42), uTime);
+        float pierRockFoam = smoothstep(0.42, 0.88, vObstacle) * smoothstep(0.54, 0.84, foamBreakup * 0.55 + wakeRipple * 0.45);
+        float foamAmt = clamp(shoreEdge * 0.40 + pierRockFoam * 0.42, 0.0, 0.42);
+        waterCol = mix(waterCol, vec3(0.42, 0.46, 0.43) * tb, foamAmt);
         waterCol *= mix(1.0, 0.48, clamp(vBridgeShade, 0.0, 1.0));
 
         float fogDist = length(vViewPos);
