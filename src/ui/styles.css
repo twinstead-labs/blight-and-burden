@@ -4867,3 +4867,16 @@ button.ctr-token.ally:disabled {
   border-bottom: 1px solid #9e7e4b;
   transform: translateX(-50%) rotate(45deg);
 }
+
+/* Complete 100% UI + floating facility label suppression during Alt+H QA screenshots */
+body.qa-no-hud .facility-layer,
+body.qa-no-hud .facility-badge,
+body.qa-no-hud .hud-top-band,
+body.qa-no-hud .hud-bottom-band,
+body.qa-no-hud .perf-pill,
+body.qa-no-hud .hud-toast,
+body.qa-no-hud .tile-hover-badge,
+body.qa-no-hud .save-chip,
+body.qa-no-hud .bark-bubble {
+  display: none !important;
+}

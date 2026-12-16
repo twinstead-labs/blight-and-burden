@@ -27,6 +27,7 @@ const RAW_3D = path.join(ROOT, 'raw_assets', '3D');
 const QUAT_VILLAGE_DIR = path.join(RAW_3D, 'Quaternius_Village', 'Medieval Village MegaKit[Standard]', 'glTF');
 const QUAT_FANTASY_DIR = path.join(RAW_GATE56, 'Quaternius_FantasyProps', 'Exports', 'glTF');
 const MURKY_GLB_DIR = path.join(RAW_3D, 'MurkyDev_SiegeCamp', 'MedievalSiegeCamp_Free_v1.0', 'GLB_Lite');
+const RAW_RUINS = path.join(RAW_3D, 'Stuffin3D_Ruins');
 
 const OUT_PBR56 = path.join(ROOT, 'public', 'assets', 'world', 'pbr_56');
 const OUT_GATE56 = path.join(ROOT, 'public', 'assets', 'world', 'gate56');
@@ -206,7 +207,7 @@ function collapseToSingleSceneAndJoin(docs) {
   return combined;
 }
 
-async function optimizeAndWriteGlb(doc, outPath, { texSize = 512, targetRatio = null, quality = 82, error = 0.025 } = {}) {
+async function optimizeAndWriteGlb(doc, outPath, { texSize = 512, targetRatio = null, targetTris = null, quality = 82, error = 0.025, weldTol = 0.0005 } = {}) {
   const bufs = doc.getRoot().listBuffers();
   if (bufs.length > 1) {
     await doc.transform(unpartition());
@@ -215,10 +216,11 @@ async function optimizeAndWriteGlb(doc, outPath, { texSize = 512, targetRatio = 
   }
   await doc.transform(metalRough(), dedup(), prune());
   const curTris = countDocTris(doc);
-  if (targetRatio && curTris > 500 && targetRatio < 1) {
+  const effectiveRatio = targetTris ? Math.min(0.22, targetTris / Math.max(1, curTris)) : targetRatio;
+  if (effectiveRatio && curTris > 500 && effectiveRatio < 1) {
     await doc.transform(
-      weld({ tolerance: 0.0005 }),
-      simplify({ simplifier: MeshoptSimplifier, ratio: targetRatio, error })
+      weld({ tolerance: weldTol }),
+      simplify({ simplifier: MeshoptSimplifier, ratio: effectiveRatio, error })
     );
   }
   await doc.transform(
@@ -593,7 +595,7 @@ async function buildHouses56(io) {
     });
 
     const outPath = path.join(OUT_GATE56, `${v.id}.glb`);
-    const meta = await optimizeAndWriteGlb(combined, outPath, { texSize: 512, targetRatio: 0.30, quality: 82, error: 0.045 });
+    const meta = await optimizeAndWriteGlb(combined, outPath, { texSize: 512, targetRatio: 0.25, quality: 82, error: 0.05 });
     results[v.id] = { file: `gate56/${v.id}.glb`, source: 'Quaternius_Village', ...meta };
   }
   return results;
@@ -617,7 +619,7 @@ async function run() {
   console.log('2. Building 4 authored single-front-facade Quaternius houses...');
   const houses = await buildHouses56(io);
 
-  console.log('3. Manifest-only export of 19 Quaternius_FantasyProps + Quaternius_Village tower roof/vines/awning + MurkyDev stakes...');
+  console.log('3. Manifest-only export of 19 Quaternius_FantasyProps + Quaternius_Village tower roof/vines + MurkyDev stakes + 2 Stuffin3D_Ruins...');
   const propManifestSpecs = [
     // 19 manifested Quaternius_FantasyProps
     { key: 'fp_stall', src: path.join(QUAT_FANTASY_DIR, 'Stall_Empty.gltf'), pack: 'Quaternius_FantasyProps', h: 2.55, ratio: 0.72 },
@@ -648,6 +650,10 @@ async function run() {
 
     // MurkyDev garrison fortification
     { key: 'md_stakes_row', src: path.join(MURKY_GLB_DIR, 'Fortification', 'SM_Stakes_Row_01_Lite.glb'), pack: 'MurkyDev_SiegeCamp', h: 1.25, ratio: 0.78 },
+
+    // Stuffin3D_Ruins (CC0) facility ruin landmarks
+    { key: 'ruin_smithy_56', src: path.join(RAW_RUINS, 'forge-medieval.glb'), pack: 'Stuffin3D_Ruins', h: 3.15, targetTris: 2200, error: 0.35, weldTol: 0.03, ruin: true },
+    { key: 'ruin_apothecary_56', src: path.join(RAW_RUINS, 'medieval-stone-house-ruin.glb'), pack: 'Stuffin3D_Ruins', h: 3.35, targetTris: 2400, error: 0.35, weldTol: 0.03, ruin: true },
   ];
 
   const props = {};
@@ -670,8 +676,12 @@ async function run() {
         m.setRoughnessFactor(0.95);
         m.setMetallicFactor(0.0);
       } else if (spec.vine) {
-        m.setBaseColorFactor([0.48, 0.56, 0.36, 1.0]);
-        m.setRoughnessFactor(0.90);
+        m.setBaseColorFactor([0.34, 0.46, 0.24, 1.0]);
+        m.setRoughnessFactor(0.88);
+        m.setMetallicFactor(0.0);
+      } else if (spec.ruin) {
+        m.setBaseColorFactor([0.81, 0.79, 0.76, 1.0]);
+        m.setRoughnessFactor(0.92);
         m.setMetallicFactor(0.0);
       } else if (mn.includes('metal') || mn.includes('iron')) {
         m.setBaseColorFactor([0.84, 0.84, 0.86, 1.0]);
@@ -685,33 +695,20 @@ async function run() {
     }
 
     const outPath = path.join(OUT_GATE56, `${spec.key}.glb`);
-    const meta = await optimizeAndWriteGlb(doc, outPath, { texSize: 512, targetRatio: spec.ratio, quality: 82 });
+    const meta = await optimizeAndWriteGlb(doc, outPath, {
+      texSize: 512,
+      targetRatio: spec.ratio ?? null,
+      targetTris: spec.targetTris ?? null,
+      quality: spec.ruin ? 80 : 82,
+      error: spec.error ?? 0.025,
+      weldTol: spec.weldTol ?? 0.0005,
+    });
     props[spec.key] = { file: `gate56/${spec.key}.glb`, source: spec.pack, ...meta };
   }
 
-  // Combined qv_awning_wood.glb (timber lean-to canopy + corner posts)
-  {
-    const canopy = await io.read(path.join(QUAT_VILLAGE_DIR, 'Roof_Wooden_2x1_Center.gltf'));
-    const p1 = await io.read(path.join(QUAT_VILLAGE_DIR, 'Prop_Support.gltf'));
-    const p2 = await io.read(path.join(QUAT_VILLAGE_DIR, 'Prop_Support.gltf'));
-    bakeNodeTransformsToRoot(canopy);
-    bakeNodeTransformsToRoot(p1);
-    bakeNodeTransformsToRoot(p2);
-    transformDocVertices(canopy, { tx: 0, ty: 2.38, tz: 0, sx: 1.8, sy: 0.95, sz: 1.5 });
-    transformDocVertices(p1, { tx: -1.45, ty: 0, tz: 1.8, sx: 0.9, sy: 0.92, sz: 0.9 });
-    transformDocVertices(p2, { tx: 1.45, ty: 0, tz: 1.8, sx: 0.9, sy: 0.92, sz: 0.9 });
-    const awningDoc = collapseToSingleSceneAndJoin([canopy, p1, p2]);
-    await awningDoc.transform(flatten(), dedup(), prune(), join({ keepNamed: false }));
-    centerAndGroundDoc(awningDoc, 0, 2.75);
-    for (const m of awningDoc.getRoot().listMaterials()) {
-      m.setBaseColorFactor([0.82, 0.76, 0.70, 1.0]);
-      m.setRoughnessFactor(0.92);
-      m.setMetallicFactor(0.0);
-      m.setDoubleSided(true);
-    }
-    const meta = await optimizeAndWriteGlb(awningDoc, path.join(OUT_GATE56, 'qv_awning_wood.glb'), { texSize: 512, targetRatio: 0.8 });
-    props.qv_awning_wood = { file: 'gate56/qv_awning_wood.glb', source: 'Quaternius_Village', ...meta };
-  }
+  // Remove unused qv_awning_wood.glb so manifest stays strictly <= 30 manifested GLBs
+  const legacyAwningPath = path.join(OUT_GATE56, 'qv_awning_wood.glb');
+  if (fs.existsSync(legacyAwningPath)) fs.unlinkSync(legacyAwningPath);
 
   const manifest = {
     version: '5.6A',

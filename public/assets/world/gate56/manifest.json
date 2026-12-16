@@ -1,6 +1,6 @@
 {
   "version": "5.6A",
-  "generatedAt": "2026-12-16T00:13:05.721Z",
+  "generatedAt": "2026-12-16T02:13:07.438Z",
   "notes": "Manifest-only export from read-only raw_assets. Skipped duplicate weathered_planks_* (shares pbr_55/wood_*).",
   "pbr56": {
     "castle_wall_diff": {
@@ -110,7 +110,7 @@
     "house56_var_1": {
       "file": "gate56/house56_var_1.glb",
       "source": "Quaternius_Village",
-      "tris": 4886,
+      "tris": 4611,
       "bbox": {
         "min": [
           -2.646,
@@ -123,12 +123,12 @@
           3.623
         ]
       },
-      "bytes": 507392
+      "bytes": 498548
     },
     "house56_var_2": {
       "file": "gate56/house56_var_2.glb",
       "source": "Quaternius_Village",
-      "tris": 5235,
+      "tris": 4995,
       "bbox": {
         "min": [
           -2.646,
@@ -141,12 +141,12 @@
           2.881
         ]
       },
-      "bytes": 555416
+      "bytes": 548908
     },
     "house56_var_3": {
       "file": "gate56/house56_var_3.glb",
       "source": "Quaternius_Village",
-      "tris": 6448,
+      "tris": 5938,
       "bbox": {
         "min": [
           -2.646,
@@ -159,12 +159,12 @@
           2.881
         ]
       },
-      "bytes": 588148
+      "bytes": 575288
     },
     "house56_var_4": {
       "file": "gate56/house56_var_4.glb",
       "source": "Quaternius_Village",
-      "tris": 6052,
+      "tris": 5823,
       "bbox": {
         "min": [
           -2.646,
@@ -177,7 +177,7 @@
           2.881
         ]
       },
-      "bytes": 606940
+      "bytes": 600564
     }
   },
   "props": {
@@ -593,7 +593,7 @@
           0.715
         ]
       },
-      "bytes": 20908
+      "bytes": 20912
     },
     "md_stakes_row": {
       "file": "gate56/md_stakes_row.glb",
@@ -613,23 +613,41 @@
       },
       "bytes": 20256
     },
-    "qv_awning_wood": {
-      "file": "gate56/qv_awning_wood.glb",
-      "source": "Quaternius_Village",
-      "tris": 84,
+    "ruin_smithy_56": {
+      "file": "gate56/ruin_smithy_56.glb",
+      "source": "Stuffin3D_Ruins",
+      "tris": 7134,
       "bbox": {
         "min": [
-          -2.176,
+          -1.434,
           0.001,
-          -2.131
+          -0.999
         ],
         "max": [
-          2.176,
-          2.75,
-          2.132
+          1.429,
+          3.142,
+          0.984
         ]
       },
-      "bytes": 88664
+      "bytes": 488228
+    },
+    "ruin_apothecary_56": {
+      "file": "gate56/ruin_apothecary_56.glb",
+      "source": "Stuffin3D_Ruins",
+      "tris": 22025,
+      "bbox": {
+        "min": [
+          -2.232,
+          0.01,
+          -2.187
+        ],
+        "max": [
+          2.161,
+          3.329,
+          2.187
+        ]
+      },
+      "bytes": 1215328
     }
   }
 }

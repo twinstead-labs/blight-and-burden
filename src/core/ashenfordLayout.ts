@@ -40,30 +40,30 @@ const house = (
   laneTarget: [tx, tz],
 });
 
-// 15 irregularly clustered full-roofed houses with doors facing inward toward lanes/plaza
+// 15 irregularly clustered full-roofed houses with doors facing inward toward lanes/plaza & subtle perimeter stagger
 export const ASHENFORD_HOUSES: readonly AshenfordHouseDef[] = [
   // NW Barracks & Hall Cluster
-  house(362.0, 989.5, 3, 2, 372.0, 1004.0, 0xffffff),
-  house(373.5, 988.5, 2, 3, 379.0, 1008.0, 0xdfd4c6),
+  house(361.5, 989.0, 3, 2, 372.0, 1004.0, 0xffffff),
+  house(374.5, 991.5, 2, 3, 381.0, 1008.0, 0xdfd4c6),
   house(386.5, 991.5, 2, 2, 399.0, 998.0, 0xcdd6c9),
-  house(363.5, 1001.5, 2, 3, 378.0, 1012.0, 0xe5cec0),
+  house(362.0, 1004.5, 2, 3, 378.0, 1013.0, 0xe5cec0),
 
   // NE Market & Quartermaster Cluster
   house(414.5, 990.5, 2, 3, 402.0, 996.0, 0xd8c5b8),
-  house(426.5, 989.0, 3, 2, 422.0, 1007.0, 0xffffff),
-  house(440.0, 991.5, 2, 2, 428.0, 1009.0, 0xcdd6c9),
-  house(424.5, 1000.0, 2, 2, 406.0, 1012.0, 0xdfd4c6),
+  house(426.0, 989.0, 3, 2, 421.0, 1007.0, 0xffffff),
+  house(440.5, 991.0, 2, 2, 429.0, 1008.0, 0xcdd6c9),
+  house(424.5, 1001.5, 2, 2, 407.0, 1013.0, 0xdfd4c6),
 
   // SW Garrison Cottage Cluster
-  house(362.5, 1039.0, 3, 2, 373.0, 1026.0, 0xe5cec0),
-  house(376.0, 1038.5, 2, 2, 388.0, 1024.0, 0xffffff),
-  house(387.5, 1026.5, 2, 2, 398.0, 1016.0, 0xd8c5b8),
-  house(386.5, 1040.0, 2, 2, 397.0, 1027.0, 0xdfd4c6),
+  house(362.5, 1039.5, 3, 2, 374.0, 1026.0, 0xe5cec0),
+  house(377.0, 1037.0, 2, 2, 389.0, 1023.0, 0xffffff),
+  house(385.5, 1026.0, 2, 2, 397.0, 1016.0, 0xd8c5b8),
+  house(388.5, 1040.5, 2, 2, 398.0, 1026.0, 0xdfd4c6),
 
   // SE Wainwright & Granary Cluster
-  house(414.5, 1039.0, 2, 3, 403.0, 1026.0, 0xcdd6c9),
-  house(427.5, 1040.0, 3, 2, 422.0, 1025.0, 0xffffff),
-  house(440.5, 1037.5, 2, 2, 430.0, 1025.0, 0xe5cec0),
+  house(413.5, 1037.5, 2, 3, 403.0, 1024.0, 0xcdd6c9),
+  house(427.5, 1040.5, 3, 2, 422.0, 1026.0, 0xffffff),
+  house(441.0, 1036.5, 2, 2, 429.0, 1024.0, 0xe5cec0),
 ];
 
 export function getHouseDoorPos(h: AshenfordHouseDef): readonly [number, number] {
@@ -71,15 +71,18 @@ export function getHouseDoorPos(h: AshenfordHouseDef): readonly [number, number]
   return [h.cx + Math.sin(h.rotY) * step, h.cz + Math.cos(h.rotY) * step];
 }
 
-// 2.5m wide cobblestone footpaths connecting every house doorstep & facility to main plaza lanes
+// Connected primary & branching footpaths from central plaza to house doorways, Market District, ruins & stables
 export const ASHENFORD_FOOTPATHS: ReadonlyArray<readonly [number, number, number, number]> = [
   ...ASHENFORD_HOUSES.map((h) => {
     const [dx, dz] = getHouseDoorPos(h);
     return [dx, dz, h.laneTarget[0], h.laneTarget[1]] as const;
   }),
-  [434.5, 1003.5, 420.0, 1011.0], // Blacksmith doorstep -> East lane
-  [367.5, 1025.0, 380.0, 1017.0], // Apothecary doorstep -> West lane
-  [425.0, 1022.0, 412.0, 1015.0], // Stables pen -> East lane
+  [434.5, 1003.5, 419.0, 1012.0], // Blacksmith Ruin -> East plaza lane
+  [419.0, 1012.0, 404.0, 1014.0], // East plaza lane -> Central Well Plaza
+  [367.5, 1025.0, 381.0, 1016.0], // Apothecary Ruin -> West plaza lane
+  [381.0, 1016.0, 396.0, 1014.0], // West plaza lane -> Central Well Plaza
+  [424.5, 1024.0, 411.0, 1016.0], // Stables West entrance -> Plaza East spur
+  [392.0, 1012.0, 390.0, 1003.0], // Central plaza -> NW Market District flank
 ];
 
 export interface AshenfordFacilityDef {
@@ -134,7 +137,7 @@ export const ASHENFORD_FACILITIES: readonly AshenfordFacilityDef[] = [
     hoverLabel: 'North Gate & Watch (Capt. Serra)',
     cx: 400.0,
     cz: 981.5,
-    badgeYOffset: 10.8,
+    badgeYOffset: 11.4,
     rotY: 0,
     halfW: 6.2,
     halfD: 3.0,

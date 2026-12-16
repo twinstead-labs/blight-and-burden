@@ -739,12 +739,12 @@ export class DioramaScene {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // 1 party torch + 5 nearest shadowless warm PointLights (castShadow = false strictly!)
+    // 1 party torch + 6 nearest shadowless warm PointLights (castShadow = false strictly!)
     this.partyLight = new THREE.PointLight(0xffa447, 2.4, 28, 1.6);
     this.partyLight.castShadow = false;
     this.scene.add(this.partyLight);
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const pl = new THREE.PointLight(0xff9c3b, 0, 22, 1.4);
       pl.castShadow = false;
       this.scene.add(pl);
@@ -988,10 +988,11 @@ export class DioramaScene {
         float wetM = clamp(vWetRut.x, 0.0, 1.0) * (1.0 - cobW);
         baseAlb = mix(baseAlb, vec3(0.033, 0.025, 0.015), wetM * 0.86);
 
-        // Localized shallow rainwater puddles ONLY inside worn rut hollows (feathered, dark damp slate, zero grazing glare!)
+        // Localized shallow rainwater puddles ONLY inside Gate Forecourt wagon wheel-rut hollows (NEVER white smears in dry Town Square!)
+        float inGateRoad = (1.0 - smoothstep(4.5, 7.5, abs(wp.x - 400.0))) * smoothstep(963.0, 967.0, wp.y) * (1.0 - smoothstep(997.0, 1004.0, wp.y));
         float pudNoise = 0.5 + 0.5 * sin(wp.x * 0.52 + cos(wp.y * 0.44) * 1.8) * cos(wp.y * 0.48 - sin(wp.x * 0.37) * 1.6);
-        float puddleMask = smoothstep(0.68, 0.92, pudNoise) * smoothstep(0.45, 0.88, rutM) * (1.0 - cobW * 0.92);
-        baseAlb = mix(baseAlb, vec3(0.08, 0.09, 0.10), puddleMask * 0.26);
+        float puddleMask = inGateRoad * smoothstep(0.64, 0.90, pudNoise) * smoothstep(0.42, 0.85, rutM) * (1.0 - cobW * 0.85);
+        baseAlb = mix(baseAlb, vec3(0.09, 0.105, 0.12), puddleMask * 0.32);
 
         float macroWave = sin(wp.x * 0.037 + wp.y * 0.019) * cos(wp.y * 0.043 - wp.x * 0.023);
         float macroMod = 0.89 + 0.12 * macroWave;
@@ -1029,9 +1030,10 @@ export class DioramaScene {
           }
 
           vec2 nPWp = vTerrainWorldPos.xz;
+          float nGateRoad = (1.0 - smoothstep(4.5, 7.5, abs(nPWp.x - 400.0))) * smoothstep(963.0, 967.0, nPWp.y) * (1.0 - smoothstep(997.0, 1004.0, nPWp.y));
           float nPudNoise = 0.5 + 0.5 * sin(nPWp.x * 0.52 + cos(nPWp.y * 0.44) * 1.8) * cos(nPWp.y * 0.48 - sin(nPWp.x * 0.37) * 1.6);
-          float nPuddle = smoothstep(0.68, 0.92, nPudNoise) * smoothstep(0.45, 0.88, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - nCobW * 0.92);
-          activeTanN.xy *= mix(0.75, 0.06, nPuddle);
+          float nPuddle = nGateRoad * smoothstep(0.64, 0.90, nPudNoise) * smoothstep(0.42, 0.85, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - nCobW * 0.85);
+          activeTanN.xy *= mix(0.75, 0.04, nPuddle);
           vec3 perturbedWorldN = normalize(T * activeTanN.x + B * activeTanN.y + wN * max(0.08, activeTanN.z));
           normal = normalize((viewMatrix * vec4(perturbedWorldN, 0.0)).xyz);
         }`
@@ -1053,9 +1055,10 @@ export class DioramaScene {
         float mudRutRgh = clamp(mix(0.75, 0.45, roughRgba.g), 0.45, 0.75);
         float withRutRgh = mix(dryRgh, mudRutRgh, clamp(vWetRut.y, 0.0, 1.0) * (1.0 - rCobW * 0.7));
         vec2 rWp = vTerrainWorldPos.xz;
+        float rGateRoad = (1.0 - smoothstep(4.5, 7.5, abs(rWp.x - 400.0))) * smoothstep(963.0, 967.0, rWp.y) * (1.0 - smoothstep(997.0, 1004.0, rWp.y));
         float rPudNoise = 0.5 + 0.5 * sin(rWp.x * 0.52 + cos(rWp.y * 0.44) * 1.8) * cos(rWp.y * 0.48 - sin(rWp.x * 0.37) * 1.6);
-        float rPuddle = smoothstep(0.68, 0.92, rPudNoise) * smoothstep(0.45, 0.88, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - rCobW * 0.92);
-        float rWithPuddle = mix(withRutRgh, 0.28, rPuddle);
+        float rPuddle = rGateRoad * smoothstep(0.64, 0.90, rPudNoise) * smoothstep(0.42, 0.85, clamp(vWetRut.y, 0.0, 1.0)) * (1.0 - rCobW * 0.85);
+        float rWithPuddle = mix(withRutRgh, 0.16, rPuddle);
         roughnessFactor = mix(rWithPuddle, 0.42, clamp(vWetRut.x, 0.0, 1.0) * (1.0 - rCobW) * 0.85);`
       );
 
@@ -1224,23 +1227,27 @@ export class DioramaScene {
             }
           }
 
-          // Forecourt & gate-approach wheel ruts, wet mud road shoulders & yard entrances
+          // Forecourt & town-square wheel ruts, wet mud road shoulders & worn doorway aprons
           let rutMask = 0;
           if (x >= 352 && x <= 448 && z >= 960 && z <= 1044) {
             const roadCx = z < 980 ? 400 : 400 + Math.sin((z - 980) * 0.10) * 2.2;
             const dxRoad = Math.abs(x - roadCx);
-            // Twin worn wagon wheel-track ruts flanking road crown + muddy road shoulders
-            if (z >= 962 && z <= 1016) {
-              const wheelTrackL = Math.exp(-Math.pow((dxRoad - 1.35) / 0.72, 2));
-              const wheelTrackSh = cob > 0.05 && cob < 0.72 ? (1 - Math.abs(cob - 0.35) / 0.45) : 0;
-              rutMask = Math.max(rutMask, wheelTrackL * 0.78, Math.max(0, wheelTrackSh) * 0.92);
+            // Twin worn wagon wheel-track ruts flanking road crown + muddy cobble shoulders
+            if (z >= 962 && z <= 1020) {
+              const wheelTrackL = Math.exp(-Math.pow((dxRoad - 1.38) / 0.78, 2));
+              const wheelTrackSh = cob > 0.03 && cob < 0.86 ? (1 - Math.abs(cob - 0.36) / 0.50) : 0;
+              rutMask = Math.max(rutMask, wheelTrackL * 0.82, Math.max(0, wheelTrackSh) * 0.94);
+            }
+            // Mud shoulders flanking the central plaza & branching Market / Ruins / Stables feeders
+            if (cob > 0.04 && cob < 0.82) {
+              rutMask = Math.max(rutMask, 0.78 * (1 - Math.abs(cob - 0.38) / 0.44));
             }
             // Left Market & Right Armory yard floors + threshold wear
             if (z >= 983 && z <= 999 && ((x >= 384 && x <= 395) || (x >= 405 && x <= 417))) {
-              rutMask = Math.max(rutMask, 0.72);
+              rutMask = Math.max(rutMask, 0.78);
             }
             if (townDirt > 0.05) {
-              rutMask = Math.max(rutMask, townDirt * 0.88);
+              rutMask = Math.max(rutMask, townDirt * 0.90);
             }
           }
           wetRuts[i * 2] = wetMask;
@@ -1304,14 +1311,17 @@ export class DioramaScene {
     for (const f of ASHENFORD_FACILITIES) {
       pushAo(f.cx, f.cz, Math.max(4.5, f.halfW * 2.1), Math.max(4.5, f.halfD * 2.1), f.rotY, ASHENFORD_PLATEAU_Y);
     }
-    pushAo(WELL_POS.x, WELL_POS.z, 4.8, 4.8, 0, ASHENFORD_PLATEAU_Y);
-    // Extra NormalBlending Contact AO under forecourt towers, market stalls, carts & armory
+    pushAo(WELL_POS.x, WELL_POS.z, 6.2, 6.2, 0, ASHENFORD_PLATEAU_Y);
+    // Extra NormalBlending Contact AO under forecourt towers, market stalls, carts, armory shelter, ruins & stables
     pushAo(GATE_POS.x - 7.0, ASHENFORD_BOUNDS.minZ, 6.2, 6.8, 0, ASHENFORD_PLATEAU_Y);
     pushAo(GATE_POS.x + 7.0, ASHENFORD_BOUNDS.minZ, 6.2, 6.8, 0, ASHENFORD_PLATEAU_Y);
-    pushAo(389.4, 987.2, 3.2, 2.6, 0.25, ASHENFORD_PLATEAU_Y);
-    pushAo(391.2, 991.8, 3.2, 2.4, 1.38, ASHENFORD_PLATEAU_Y);
-    pushAo(388.2, 995.2, 3.0, 2.4, 0.58, ASHENFORD_PLATEAU_Y);
-    pushAo(411.5, 987.6, 4.4, 4.0, 0, ASHENFORD_PLATEAU_Y);
+    pushAo(390.8, 987.4, 3.2, 2.6, 0.18, ASHENFORD_PLATEAU_Y);
+    pushAo(391.4, 991.6, 3.2, 2.4, 1.42, ASHENFORD_PLATEAU_Y);
+    pushAo(388.4, 995.2, 3.0, 2.4, 0.56, ASHENFORD_PLATEAU_Y);
+    pushAo(409.6, 988.2, 4.4, 4.0, 0, ASHENFORD_PLATEAU_Y);
+    pushAo(439.0, 1020.75, 7.2, 4.0, 0, ASHENFORD_PLATEAU_Y);
+    pushAo(388.4, 1007.8, 3.2, 2.6, 0.42, ASHENFORD_PLATEAU_Y);
+    pushAo(391.8, 1013.6, 3.2, 2.4, 1.48, ASHENFORD_PLATEAU_Y);
 
     for (const b of map.bridges) {
       const cY = Math.cos(b.yaw);
@@ -1791,7 +1801,8 @@ export class DioramaScene {
       'assets/world/gate56/qv_vine_1.glb',
       'assets/world/gate56/qv_vine_2.glb',
       'assets/world/gate56/qv_vine_3.glb',
-      'assets/world/gate56/qv_awning_wood.glb',
+      'assets/world/gate56/ruin_smithy_56.glb',
+      'assets/world/gate56/ruin_apothecary_56.glb',
       'assets/world/gate56/md_stakes_row.glb',
       'assets/world/gate56/fp_stall.glb',
       'assets/world/gate56/fp_stall_cart.glb',
@@ -1950,7 +1961,8 @@ export class DioramaScene {
       qvVine1Gltf,
       qvVine2Gltf,
       qvVine3Gltf,
-      qvAwningWoodGltf,
+      ruinSmithy56Gltf,
+      ruinApothecary56Gltf,
       mdStakesRowGltf,
       fpStallGltf,
       fpStallCartGltf,
@@ -2121,7 +2133,8 @@ export class DioramaScene {
         house56Vars: [house56Var1Gltf.scene, house56Var2Gltf.scene, house56Var3Gltf.scene, house56Var4Gltf.scene],
         qvTowerRoof: qvTowerRoofGltf.scene,
         qvVines: [qvVine1Gltf.scene, qvVine2Gltf.scene, qvVine3Gltf.scene],
-        qvAwningWood: qvAwningWoodGltf.scene,
+        ruinSmithy56: ruinSmithy56Gltf.scene,
+        ruinApothecary56: ruinApothecary56Gltf.scene,
         mdStakesRow: mdStakesRowGltf.scene,
         fpStall: fpStallGltf.scene,
         fpStallCart: fpStallCartGltf.scene,

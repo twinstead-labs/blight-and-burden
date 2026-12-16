@@ -515,11 +515,13 @@ export class HudOverlay {
       if (e.altKey && k === 'h') {
         e.preventDefault();
         this.hudHiddenForQa = !this.hudHiddenForQa;
+        document.body.classList.toggle('qa-no-hud', this.hudHiddenForQa);
         this.topBandEl.classList.toggle('hidden', this.hudHiddenForQa);
         this.bottomBandEl.classList.toggle('hidden', this.hudHiddenForQa);
         this.facilityLayerEl.classList.toggle('hidden', this.hudHiddenForQa);
         this.fpsEl.classList.toggle('hidden', this.hudHiddenForQa);
         this.toastEl.classList.toggle('hidden', this.hudHiddenForQa);
+        this.savedChipEl.classList.toggle('hidden', this.hudHiddenForQa);
         if (this.hudHiddenForQa) this.hideHoverBadge();
         return;
       }
@@ -675,6 +677,15 @@ export class HudOverlay {
   }
 
   private updateFacilityBadges(badges: FacilityBadgeScreenItem[]): void {
+    if (this.hudHiddenForQa) {
+      if (!this.facilityLayerEl.classList.contains('hidden')) {
+        this.facilityLayerEl.classList.add('hidden');
+      }
+      for (const el of this.facilityBadgeEls.values()) {
+        if (el.style.display !== 'none') el.style.display = 'none';
+      }
+      return;
+    }
     for (const b of badges) {
       let el = this.facilityBadgeEls.get(b.id);
       if (!el) {
@@ -865,6 +876,7 @@ export class HudOverlay {
   }
 
   private showToast(payload: ToastPayload): void {
+    if (this.hudHiddenForQa) return;
     const el = this.toastEl;
     el.textContent = payload.text;
     el.className = `hud-toast bb-hud-strip visible ${payload.tone ?? 'info'}`;
@@ -877,6 +889,10 @@ export class HudOverlay {
   }
 
   private showHoverBadge(payload: WorldHoverPayload): void {
+    if (this.hudHiddenForQa) {
+      this.hideHoverBadge();
+      return;
+    }
     const now = performance.now();
     if (now - this.lastHoverPaintMs < 50) return;
     this.lastHoverPaintMs = now;

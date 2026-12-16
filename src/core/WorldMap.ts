@@ -629,32 +629,44 @@ export class WorldMap {
       return 0;
     }
 
-    // Extend cobble road smoothly through North Gate threshold (z = 968..982) + organic edge warp
+    // Extend cobble road smoothly through North Gate threshold (z = 968..982) + organic multi-lobed central plaza
     const gateApproachFade = smoothstep(967.0, 974.5, z);
-    const warp = this.noiseC(x * 0.11, z * 0.11) * 1.45;
-    const plazaD = Math.hypot(x - WELL_POS.x, (z - WELL_POS.z) * 1.08) + warp;
-    let cob = 1 - smoothstep(6.0, 10.2, plazaD);
+    const warp = this.noiseC(x * 0.11, z * 0.11) * 1.95;
+    const warpFine = this.noiseC(x * 0.24, z * 0.24) * 0.85;
+    // Irregular multi-lobed central plaza surrounding WELL_POS (400, 1014): wider W/NW Market flank + SE spur, NOT a stiff box
+    const dxPlaza = x - WELL_POS.x;
+    const dzPlaza = (z - WELL_POS.z) * 1.12;
+    const plazaD = Math.hypot(dxPlaza, dzPlaza) + warp + warpFine;
+    let cob = 1 - smoothstep(10.6, 15.2, plazaD);
+    // NW Market District cobble apron flanking central plaza (x: 386..399, z: 1003..1020)
+    const mktDist = Math.hypot((x - 391.5) * 0.88, (z - 1011.0) * 1.05) + warp * 0.65;
+    cob = Math.max(cob, (1 - smoothstep(5.4, 8.8, mktDist)) * 0.92);
 
-    // Forecourt & North Gate -> Market Well cobbled avenue (~6-7.5m wide inside forecourt, tapering to 5.4m north of gate)
-    if (z >= 967 && z <= 1016) {
+    // Forecourt & North Gate -> Market Well cobbled avenue (~6-8m wide inside forecourt, tapering to 5.4m north of gate)
+    if (z >= 967 && z <= 1018) {
       const cx = z < 980 ? 400 : 400 + Math.sin((z - 980) * 0.10) * 2.2;
       const inForecourt = smoothstep(979.0, 983.0, z) * (1 - smoothstep(997.0, 1004.0, z));
       const dGate = Math.abs(x - cx) + warp * 0.34;
-      const innerHalf = 2.6 + inForecourt * 1.6;
-      const outerHalf = 4.1 + inForecourt * 2.1;
+      const innerHalf = 2.6 + inForecourt * 1.7;
+      const outerHalf = 4.2 + inForecourt * 2.2;
       cob = Math.max(cob, 1 - smoothstep(innerHalf, outerHalf, dGate));
     }
 
-    // Winding West & East minor cobble feeders
-    if (x >= 380 && x <= 402 && z >= 1004 && z <= 1028) {
-      const cz = 1014 + Math.sin((400 - x) * 0.09) * 4.2;
+    // Branching worn cobble feeders toward West Apothecary lane, East Blacksmith/Stables lane & South Residential row
+    if (x >= 364 && x <= 402 && z >= 1004 && z <= 1030) {
+      const cz = 1014 + Math.sin((400 - x) * 0.085) * 4.2;
       const dW = Math.abs(z - cz) + warp * 0.32;
-      cob = Math.max(cob, (1 - smoothstep(1.6, 2.8, dW)) * 0.85);
+      cob = Math.max(cob, (1 - smoothstep(2.1, 3.8, dW)) * 0.86);
     }
-    if (x >= 398 && x <= 422 && z >= 1002 && z <= 1026) {
-      const cz = 1014 - Math.sin((x - 400) * 0.085) * 3.1;
+    if (x >= 398 && x <= 438 && z >= 999 && z <= 1028) {
+      const cz = 1014 - Math.sin((x - 400) * 0.082) * 3.4;
       const dE = Math.abs(z - cz) + warp * 0.32;
-      cob = Math.max(cob, (1 - smoothstep(1.6, 2.8, dE)) * 0.85);
+      cob = Math.max(cob, (1 - smoothstep(2.1, 3.8, dE)) * 0.86);
+    }
+    if (z >= 1012 && z <= 1041 && x >= 386 && x <= 415) {
+      const cx = 400 - Math.sin((z - 1014) * 0.12) * 2.5;
+      const dS = Math.abs(x - cx) + warp * 0.35;
+      cob = Math.max(cob, (1 - smoothstep(1.7, 3.2, dS)) * 0.78);
     }
 
     return clamp(cob * gateApproachFade, 0, 1);
@@ -701,7 +713,7 @@ export class WorldMap {
 
     for (const [x0, z0, x1, z1] of ASHENFORD_FOOTPATHS) {
       const dPath = Math.sqrt(distToSegmentSq(x, z, x0, z0, x1, z1)) + warp * 0.2;
-      dirt = Math.max(dirt, (1 - smoothstep(0.95, 1.85, dPath)) * 0.88);
+      dirt = Math.max(dirt, (1 - smoothstep(1.25, 2.35, dPath)) * 0.92);
     }
 
     for (const f of ASHENFORD_FACILITIES) {

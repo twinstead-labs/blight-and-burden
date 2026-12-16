@@ -113,7 +113,8 @@ export interface VillageAssetBank {
   house56Vars?: THREE.Object3D[];
   qvTowerRoof?: THREE.Object3D;
   qvVines?: THREE.Object3D[];
-  qvAwningWood?: THREE.Object3D;
+  ruinSmithy56?: THREE.Object3D;
+  ruinApothecary56?: THREE.Object3D;
   mdStakesRow?: THREE.Object3D;
   fpStall?: THREE.Object3D;
   fpStallCart?: THREE.Object3D;
@@ -329,11 +330,42 @@ export function buildAshenfordFortress(
     envMapIntensity: 0.28,
   });
   const houseGlassMat = new THREE.MeshStandardMaterial({
-    color: 0x262c34,
-    roughness: 0.35,
-    metalness: 0.15,
-    envMapIntensity: 0.35,
+    color: 0x3b4854,
+    roughness: 0.26,
+    metalness: 0.22,
+    envMapIntensity: 0.58,
   });
+  let cachedVineLeafMat: THREE.Material | null = null;
+  const resolveVineLeafMat = (sampleObj: THREE.Object3D): THREE.Material => {
+    if (cachedVineLeafMat) return cachedVineLeafMat;
+    sampleObj.traverse((child) => {
+      if (cachedVineLeafMat) return;
+      const m = child as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const orig = Array.isArray(m.material) ? m.material[0] : m.material;
+      const cloned = orig.clone();
+      if (cloned instanceof THREE.MeshStandardMaterial) {
+        cloned.color.setHex(0x6f924b);
+        cloned.alphaTest = 0.45;
+        cloned.transparent = false;
+        cloned.roughness = 0.88;
+        cloned.metalness = 0.0;
+        cloned.envMapIntensity = 0.24;
+        cloned.side = THREE.DoubleSide;
+      }
+      cachedVineLeafMat = cloned;
+    });
+    return (
+      cachedVineLeafMat ??
+      new THREE.MeshStandardMaterial({
+        color: 0x3c5829,
+        roughness: 0.88,
+        metalness: 0.0,
+        envMapIntensity: 0.24,
+        side: THREE.DoubleSide,
+      })
+    );
+  };
   const fortWoodMat = new THREE.MeshStandardMaterial({
     map: assets.woodAlbedo ?? null,
     normalMap: assets.woodNor ?? null,
@@ -436,13 +468,12 @@ export function buildAshenfordFortress(
   const wallT = 2.4;
   const wallCenterY = plateauY - 0.35 + wallH * 0.5;
   const merlonY = plateauY - 0.35 + wallH + 0.42;
-  const catwalkY = plateauY + 3.42;
 
   const buildCurtainWall = (cx: number, cz: number, len: number, alongZ: boolean, innerSign: number) => {
     const sx = alongZ ? wallT : len;
     const sz = alongZ ? len : wallT;
     addBox(fortStoneMat, sx, wallH, sz, cx, wallCenterY, cz);
-    // Stone coping ledge + parapet merlons along outer rim
+    // Solid stone coping ledge + parapet merlons along outer rim (no dark horizontal curtain-wall plank strip)
     const outerOff = (wallT * 0.5 - 0.34) * -innerSign;
     addBox(
       fortTrimStoneMat,
@@ -452,17 +483,6 @@ export function buildAshenfordFortress(
       cx,
       plateauY - 0.35 + wallH + 0.08,
       cz
-    );
-    // Inner timber wall-walk plank shelf
-    const walkOff = (wallT * 0.5 + 0.45) * innerSign;
-    addBox(
-      fortWoodMat,
-      alongZ ? 1.15 : len - 1.5,
-      0.22,
-      alongZ ? len - 1.5 : 1.15,
-      alongZ ? cx + walkOff : cx,
-      catwalkY,
-      alongZ ? cz : cz + walkOff
     );
     // Solid buttresses every ~8m + crenellations every ~2.6m
     const buttCount = Math.max(2, Math.floor(len / 8.2));
@@ -578,10 +598,9 @@ export function buildAshenfordFortress(
     addBox(fortTrimStoneMat, 1.45, 1.9, 4.2, bx, plateauY + 0.62, ASHENFORD_BOUNDS.minZ - 0.5);
   }
 
-  // Deep Authored Gatehouse Tunnel (depth 5.2m), Voussoir Arch Ring + Keystone, Recessed Iron Portcullis + Lifting Chains, Drainage Threshold
+  // Deep Authored Gatehouse Tunnel (depth 5.2m), Voussoir Arch Ring + Keystone, Clearly Legible Raised Iron Portcullis
   addBox(fortStoneMat, 10.6, 2.25, 5.2, GATE_POS.x, plateauY + 5.95, ASHENFORD_BOUNDS.minZ);
   addBox(fortTrimStoneMat, 11.1, 0.38, 5.6, GATE_POS.x, plateauY + 7.15, ASHENFORD_BOUNDS.minZ);
-  addBox(fortWoodMat, 10.4, 0.36, 5.5, GATE_POS.x, plateauY + 4.78, ASHENFORD_BOUNDS.minZ);
   // Machicolated parapet merlons over gate span
   for (const mx of [-4.2, -2.1, 0, 2.1, 4.2]) {
     addBox(fortTrimStoneMat, 1.25, 0.78, 0.65, GATE_POS.x + mx, plateauY + 7.68, ASHENFORD_BOUNDS.minZ - 2.35);
@@ -589,35 +608,36 @@ export function buildAshenfordFortress(
   }
   // Curved stone voussoirs + proud keystone on both North & South arch faces
   for (const faceZ of [ASHENFORD_BOUNDS.minZ - 2.68, ASHENFORD_BOUNDS.minZ + 2.68]) {
-    const vN = 9;
+    const vN = 11;
     for (let vi = 0; vi < vN; vi++) {
-      const ang = (vi / (vN - 1) - 0.5) * Math.PI * 0.78;
+      const ang = (vi / (vN - 1) - 0.5) * Math.PI * 0.80;
       const vx = GATE_POS.x + Math.sin(ang) * 4.55;
       const vy = plateauY + 3.45 + Math.cos(ang) * 1.45;
-      const isKey = vi === 4;
-      addBox(fortTrimStoneMat, isKey ? 0.92 : 0.72, isKey ? 1.15 : 0.85, 0.55, vx, vy, faceZ, 0, 0, -ang * 0.65);
+      const isKey = vi === 5;
+      addBox(fortTrimStoneMat, isKey ? 0.90 : 0.68, isKey ? 1.12 : 0.82, 0.55, vx, vy, faceZ, 0, 0, -ang * 0.65);
     }
     // Heavy chamfered gate jamb pilasters flanking tunnel opening
     for (const sideX of [-4.65, 4.65]) {
       addBox(fortTrimStoneMat, 0.78, 4.1, 0.68, GATE_POS.x + sideX, plateauY + 1.85, faceZ);
     }
   }
-  // Heavy recessed iron portcullis (clear height >= 3.7m above ground) + vertical guide channels + twin lifting chains
-  const portZ = ASHENFORD_BOUNDS.minZ - 1.15;
-  for (const gx of [-4.1, -3.1, -2.1, -1.1, 0, 1.1, 2.1, 3.1, 4.1]) {
-    addBox(fortIronMat, 0.14, 1.55, 0.14, GATE_POS.x + gx, plateauY + 4.35, portZ);
+  // Clearly legible Raised Iron Portcullis with bottom iron spike teeth + lattice crossbars + vertical guide tracks (clear headroom ~2.75m)
+  const portZ = ASHENFORD_BOUNDS.minZ + 1.85;
+  for (let gx = -4.0; gx <= 4.01; gx += 0.8) {
+    addBox(fortIronMat, 0.12, 1.85, 0.12, GATE_POS.x + gx, plateauY + 3.72, portZ);
+    addBox(fortIronMat, 0.08, 0.24, 0.08, GATE_POS.x + gx, plateauY + 2.68, portZ);
   }
-  addBox(fortIronMat, 9.4, 0.16, 0.20, GATE_POS.x, plateauY + 3.82, portZ);
-  addBox(fortIronMat, 9.4, 0.16, 0.20, GATE_POS.x, plateauY + 4.58, portZ);
-  for (const guideX of [-4.62, 4.62]) {
-    addBox(fortIronMat, 0.22, 4.8, 0.28, GATE_POS.x + guideX, plateauY + 2.35, portZ);
-    addBox(fortIronMat, 0.09, 2.4, 0.09, GATE_POS.x + guideX * 0.68, plateauY + 5.75, portZ + 0.18);
+  for (const py of [3.02, 3.64, 4.26]) {
+    addBox(fortIronMat, 8.9, 0.12, 0.15, GATE_POS.x, plateauY + py, portZ);
   }
-  // Stone threshold sill + forged iron drainage grate embedded flush across the gateway road
+  for (const guideX of [-4.45, 4.45]) {
+    addBox(fortIronMat, 0.22, 4.7, 0.26, GATE_POS.x + guideX, plateauY + 2.35, portZ);
+    addBox(fortIronMat, 0.09, 2.2, 0.09, GATE_POS.x + guideX * 0.72, plateauY + 5.65, portZ - 0.35);
+  }
+  // Flush stone threshold sill across gateway road (dark floor bar removed!)
   addBox(fortTrimStoneMat, 8.8, 0.06, 1.15, GATE_POS.x, plateauY + 0.01, ASHENFORD_BOUNDS.minZ);
-  addBox(fortIronMat, 6.8, 0.05, 0.52, GATE_POS.x, plateauY + 0.03, ASHENFORD_BOUNDS.minZ + 0.12);
 
-  // Selective mossy stone footing/drainage verges ONLY along curtain wall bases & tower flanks (NEVER mid-road!)
+  // Selective mossy stone footing/drainage verges ONLY along curtain wall bases & tower flanks
   for (const [fx, fz, sx, sz] of [
     [372.5, ASHENFORD_BOUNDS.minZ - 1.65, 34.0, 1.35],
     [427.5, ASHENFORD_BOUNDS.minZ - 1.65, 34.0, 1.35],
@@ -629,42 +649,57 @@ export function buildAshenfordFortress(
     addBox(mossyFootingMat, sx, 0.10, sz, fx, plateauY - 0.01, fz, 0, 0, 0, 0.35);
   }
 
-  // Flush wall-climbing vines (Quaternius_Village Prop_Vine1/4/6) pinned tight against stone walls (zero floating gap)
+  // Selective, rich alpha-tested ivy-leaf vines pinned flush onto gate towers & wall corners
   if (assets.qvVines && assets.qvVines.length > 0) {
     const placeFlushVine = (idx: number, vx: number, vy: number, vz: number, ry: number, sc = 1.0) => {
       const src = assets.qvVines![idx % assets.qvVines!.length];
+      const vMat = resolveVineLeafMat(src);
       const v = src.clone();
+      v.traverse((child) => {
+        const m = child as THREE.Mesh;
+        if (m.isMesh) m.material = vMat;
+      });
       v.position.set(vx, vy, vz);
       v.rotation.set(0, ry, 0);
       v.scale.setScalar(sc);
       fortStatic.add(v);
     };
-    placeFlushVine(0, GATE_POS.x - 7.1, plateauY + 1.4, ASHENFORD_BOUNDS.minZ - 2.62, Math.PI, 1.15);
-    placeFlushVine(1, GATE_POS.x + 7.2, plateauY + 2.2, ASHENFORD_BOUNDS.minZ - 2.62, Math.PI, 1.12);
-    placeFlushVine(0, GATE_POS.x - 7.1, plateauY + 1.2, ASHENFORD_BOUNDS.minZ + 2.62, 0, 1.08);
-    placeFlushVine(1, 382.5, plateauY + 0.6, ASHENFORD_BOUNDS.minZ - 1.22, Math.PI, 1.18);
-    placeFlushVine(0, 417.5, plateauY + 0.8, ASHENFORD_BOUNDS.minZ - 1.22, Math.PI, 1.14);
-    placeFlushVine(2, 358.0, plateauY + 0.5, ASHENFORD_BOUNDS.minZ + 1.22, 0, 0.95);
-    placeFlushVine(2, 442.0, plateauY + 0.5, ASHENFORD_BOUNDS.minZ + 1.22, 0, 0.95);
+    placeFlushVine(0, GATE_POS.x - 7.2, plateauY + 0.5, ASHENFORD_BOUNDS.minZ - 2.66, Math.PI, 1.24);
+    placeFlushVine(1, GATE_POS.x + 7.3, plateauY + 1.6, ASHENFORD_BOUNDS.minZ - 2.66, Math.PI, 1.18);
+    placeFlushVine(0, GATE_POS.x - 6.8, plateauY + 0.6, ASHENFORD_BOUNDS.minZ + 2.66, 0, 1.25);
+    placeFlushVine(1, GATE_POS.x + 6.9, plateauY + 1.4, ASHENFORD_BOUNDS.minZ + 2.66, 0, 1.18);
+    placeFlushVine(2, 383.2, plateauY + 0.35, ASHENFORD_BOUNDS.minZ + 1.26, 0, 1.12);
+    placeFlushVine(1, 417.8, plateauY + 0.45, ASHENFORD_BOUNDS.minZ + 1.26, 0, 1.15);
+    placeFlushVine(0, 360.5, plateauY + 0.45, ASHENFORD_BOUNDS.minZ - 1.26, Math.PI, 1.08);
+    placeFlushVine(2, 439.5, plateauY + 0.45, ASHENFORD_BOUNDS.minZ - 1.26, Math.PI, 1.05);
   }
 
-  // Modular PBR Center Stone Well at WELL_POS (replaces open broken ruin well)
-  addCyl(fortCobbleMat, 2.55, 2.75, 0.18, 16, WELL_POS.x, plateauY + 0.06, WELL_POS.z, 0.42);
-  addCyl(fortStoneMat, 1.38, 1.46, 1.05, 14, WELL_POS.x, plateauY + 0.56, WELL_POS.z, 0.48);
-  addCyl(fortTrimStoneMat, 1.50, 1.48, 0.20, 14, WELL_POS.x, plateauY + 1.08, WELL_POS.z, 0.48);
-  addCyl(wellWaterMat, 1.14, 1.14, 0.10, 14, WELL_POS.x, plateauY + 0.96, WELL_POS.z, 0.35);
-  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x - 1.24, plateauY + 1.98, WELL_POS.z);
-  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x + 1.24, plateauY + 1.98, WELL_POS.z);
-  addBox(fortWoodMat, 2.75, 0.18, 0.22, WELL_POS.x, plateauY + 2.86, WELL_POS.z);
-  addBox(fortIronMat, 1.45, 0.16, 0.16, WELL_POS.x, plateauY + 2.18, WELL_POS.z);
-  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.22, WELL_POS.z + 0.62, 0, 0.58, 0, 0.35);
-  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.22, WELL_POS.z - 0.62, 0, -0.58, 0, 0.35);
+  // Layered Civic Stone Well Dais at WELL_POS (r=3.55m & 2.65m rings + well stone + oak windlass)
+  addCyl(fortCobbleMat, 3.55, 3.72, 0.14, 18, WELL_POS.x, plateauY + 0.04, WELL_POS.z, 0.42);
+  addCyl(fortTrimStoneMat, 2.55, 2.68, 0.16, 16, WELL_POS.x, plateauY + 0.12, WELL_POS.z, 0.44);
+  addCyl(fortStoneMat, 1.38, 1.46, 1.08, 14, WELL_POS.x, plateauY + 0.64, WELL_POS.z, 0.48);
+  addCyl(fortTrimStoneMat, 1.50, 1.48, 0.20, 14, WELL_POS.x, plateauY + 1.18, WELL_POS.z, 0.48);
+  addCyl(wellWaterMat, 1.14, 1.14, 0.10, 14, WELL_POS.x, plateauY + 1.06, WELL_POS.z, 0.35);
+  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x - 1.24, plateauY + 2.08, WELL_POS.z);
+  addBox(fortWoodMat, 0.20, 1.95, 0.20, WELL_POS.x + 1.24, plateauY + 2.08, WELL_POS.z);
+  addBox(fortWoodMat, 2.75, 0.18, 0.22, WELL_POS.x, plateauY + 2.96, WELL_POS.z);
+  addBox(fortIronMat, 1.45, 0.16, 0.16, WELL_POS.x, plateauY + 2.28, WELL_POS.z);
+  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.32, WELL_POS.z + 0.62, 0, 0.58, 0, 0.35);
+  addBox(fortRoofMat, 3.15, 0.14, 1.62, WELL_POS.x, plateauY + 3.32, WELL_POS.z - 0.62, 0, -0.58, 0, 0.35);
 
-  // Cosmetic Horse Paddock & Gatehouse stone brazier; paddock & stables fences use instanced split-rail logs when loaded
-  addBox(fortWoodMat, 1.65, 0.42, 0.65, 420.5, plateauY - 0.30, 973.2, 0.2);
-  addCyl(fortTrimStoneMat, 0.45, 0.32, 0.55, 7, GATE_POS.x + 5.6, plateauY + 0.28, ASHENFORD_BOUNDS.minZ + 2.8, 0.35);
+  // Stables Lv.0 Wooden Lean-To Shelter inside SE Stables Pen NE Corner (x: 435.5..442.5, z: 1019.0..1022.4)
+  const pen = { minX: 424.5, maxX: 443.5, minZ: 1018.5, maxZ: 1029.5 };
+  for (const sx of [435.6, 442.4]) {
+    for (const sz of [1019.1, 1022.4]) {
+      addBox(fortWoodMat, 0.18, 2.55, 0.18, sx, plateauY + 1.275, sz);
+    }
+  }
+  addBox(fortWoodMat, 7.0, 0.18, 0.18, 439.0, plateauY + 2.52, 1019.1);
+  addBox(fortWoodMat, 7.0, 0.18, 0.18, 439.0, plateauY + 2.52, 1022.4);
+  addBox(fortWoodMat, 0.18, 0.18, 3.45, 435.6, plateauY + 2.52, 1020.75);
+  addBox(fortWoodMat, 0.18, 0.18, 3.45, 442.4, plateauY + 2.52, 1020.75);
+  addBox(fortTimberRoofMat, 7.4, 0.16, 3.85, 439.0, plateauY + 2.72, 1020.75, 0, 0.22, 0, 0.34);
 
-  const pen = { minX: 426, maxX: 442, minZ: 1020, maxZ: 1028 };
   const padMinX = 415.0;
   const padMaxX = 426.0;
   const padMinZ = 970.5;
@@ -734,7 +769,7 @@ export function buildAshenfordFortress(
   addBox(fortTrimStoneMat, 1.35, 0.24, 1.35, BLACKSMITH_FORGE_POS.x + 0.85, plateauY + 4.55, BLACKSMITH_FORGE_POS.z);
   addCyl(fortSlitMat, 0.42, 0.48, 0.14, 8, BLACKSMITH_FORGE_POS.x - 0.1, plateauY + 0.72, BLACKSMITH_FORGE_POS.z);
 
-  // Grounded 4-Post Timber Armorer Shelter in Zone C (strictly clear of House #4 at 414.5, 990.5)
+  // Grounded 4-Post Timber Armorer Shelter in Zone C (strictly clear of House #4 at 414.5, 990.5) + Armorer Forge Hearth & Firewood Stack
   for (const sx of [408.1, 411.1]) {
     for (const sz of [986.9, 989.5]) {
       addBox(fortWoodMat, 0.18, 2.55, 0.18, sx, plateauY + 1.275, sz);
@@ -745,6 +780,19 @@ export function buildAshenfordFortress(
   addBox(fortWoodMat, 0.18, 0.18, 2.78, 408.1, plateauY + 2.52, 988.2);
   addBox(fortWoodMat, 0.18, 0.18, 2.78, 411.1, plateauY + 2.52, 988.2);
   addBox(fortSlateRoofMat, 3.55, 0.16, 3.15, 409.6, plateauY + 2.68, 988.2, 0, 0.22, 0, 0.34);
+  // Armorer glowing stone hearth + stacked firewood logs under shelter
+  addBox(fortTrimStoneMat, 1.12, 0.62, 0.94, 409.3, plateauY + 0.31, 987.4);
+  addCyl(fortSlitMat, 0.32, 0.38, 0.12, 7, 409.3, plateauY + 0.64, 987.4);
+  for (let li = 0; li < 4; li++) {
+    addCyl(fortWoodMat, 0.11, 0.11, 1.05, 6, 410.7 + (li % 2) * 0.20, plateauY + 0.11 + Math.floor(li / 2) * 0.18, 986.7, 0.35);
+  }
+  const armoryForgePos = new THREE.Vector3(409.3, plateauY + 0.95, 987.4);
+  lightAnchors.push({ pos: armoryForgePos, color: 0xff8c38, intensity: 4.8, distance: 18, nightOnly: false });
+  firePositions.push(armoryForgePos);
+  const armoryFlame = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.48, 6), new THREE.MeshBasicMaterial({ color: 0xff9238 }));
+  armoryFlame.position.set(409.3, plateauY + 0.72, 987.4);
+  group.add(armoryFlame);
+  flameMeshes.push(armoryFlame);
 
   // 3. 15 Half-Timbered Houses Merged into fortStatic + Instanced Sprites Doors & 1 Shared Night-Glowing Window Material
   const door1Mats: THREE.Matrix4[] = [];
@@ -954,7 +1002,7 @@ export function buildAshenfordFortress(
     });
   }
 
-  // Split-rail timber fences around NE paddock, SE Stables pen & garrison house yards (+1 instanced draw call)
+  // Connected dark-timber yard fences with corner posts around NE paddock, SE Stables pen, Forecourt Yards & residential pockets
   if (assets.fenceSplitRail) {
     const fenceMats: THREE.Matrix4[] = [];
     const fDummy = new THREE.Object3D();
@@ -974,29 +1022,39 @@ export function buildAshenfordFortress(
         const t = (i + 0.5) / count;
         pushFence(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, ry, segScale, fy);
       }
+      // Corner timber junction posts at endpoints for tight visual continuity
+      addBox(fortWoodMat, 0.18, 1.18, 0.18, x0, fy + 0.56, z0);
+      addBox(fortWoodMat, 0.18, 1.18, 0.18, x1, fy + 0.56, z1);
     };
-    // Exterior NE Paddock
+    // Exterior NE Paddock (closed rectangle)
     pushFenceSpan(padMinX, padMinZ, padMaxX, padMinZ, plateauY - 0.10);
     pushFenceSpan(padMinX, padMaxZ, padMaxX, padMaxZ, plateauY - 0.10);
     pushFenceSpan(padMinX, padMinZ, padMinX, padMaxZ, plateauY - 0.10);
     pushFenceSpan(padMaxX, padMinZ, padMaxX, padMaxZ, plateauY - 0.10);
-    // SE Stables Pen (West entry left open toward lane)
+    // SE Stables Pen (Full fenced enclosure with wide west gated gap z=1022.5..1026.5)
     pushFenceSpan(pen.minX, pen.minZ, pen.maxX, pen.minZ);
     pushFenceSpan(pen.minX, pen.maxZ, pen.maxX, pen.maxZ);
     pushFenceSpan(pen.maxX, pen.minZ, pen.maxX, pen.maxZ);
-    // Garrison courtyard yard & forecourt Market / Armorer yard enclosures (zero central road blocking)
-    pushFenceSpan(356.5, 995.5, 368.5, 995.5);
-    pushFenceSpan(419.5, 995.0, 431.5, 995.0);
-    pushFenceSpan(356.5, 1033.2, 369.0, 1033.2);
-    pushFenceSpan(421.5, 1034.2, 433.5, 1034.2);
-    // Zone B & Zone C Yard Perimeter Rails (strictly clear of houses at 386.5/991.5 & 414.5/990.5 and central cobble road)
-    pushFenceSpan(388.5, 984.6, 394.5, 984.6);
-    pushFenceSpan(386.8, 997.2, 393.5, 997.2);
-    pushFenceSpan(405.5, 984.6, 411.5, 984.6);
-    pushFenceSpan(406.5, 997.2, 413.2, 997.2);
+    pushFenceSpan(pen.minX, pen.minZ, pen.minX, 1022.5);
+    pushFenceSpan(pen.minX, 1026.5, pen.minX, pen.maxZ);
+    // Residential yard perimeter enclosures connected to walls/houses (zero floating disconnected bits!)
+    pushFenceSpan(353.0, 995.5, 369.5, 995.5);
+    pushFenceSpan(421.0, 995.0, 444.0, 995.0);
+    pushFenceSpan(355.0, 1033.2, 372.5, 1033.2);
+    pushFenceSpan(419.5, 1033.8, 439.5, 1033.8);
+    // Zone B (Left Forecourt Supply Yard L-enclosure anchored cleanly from gate tower wall out to road)
+    pushFenceSpan(389.0, 984.4, 394.6, 984.4);
+    pushFenceSpan(386.6, 997.4, 393.8, 997.4);
+    pushFenceSpan(394.6, 984.4, 394.6, 987.2);
+    // Zone C (Right Forecourt Armorer Yard L-enclosure anchored cleanly)
+    pushFenceSpan(405.4, 984.4, 412.2, 984.4);
+    pushFenceSpan(406.4, 997.4, 413.4, 997.4);
+    pushFenceSpan(405.4, 984.4, 405.4, 987.2);
 
     for (const inst of createInstancedAsset(assets.fenceSplitRail, fenceMats, fogUniforms, {
-      envMapIntensity: 0.28,
+      tintHex: 0x3f2d1f,
+      tintStrength: 0.62,
+      envMapIntensity: 0.24,
       castShadow: false,
       receiveShadow: true,
     })) {
@@ -1151,14 +1209,14 @@ export function buildAshenfordFortress(
   // 4. Thematic Ruin & Upgrade Facilities (Blacksmith, Apothecary, Stables, Wall & Watch — shared stone/wood merge for <80dc!)
   const smithyFac = ASHENFORD_FACILITIES.find((f) => f.id === 'blacksmith')!;
   const apothFac = ASHENFORD_FACILITIES.find((f) => f.id === 'apothecary')!;
-  const stablesFac = ASHENFORD_FACILITIES.find((f) => f.id === 'stables')!;
   const wingSpecs = [smithyFac, apothFac];
 
   const wingRuinGroups = new Map<VillageFacilityId, THREE.Group>();
   const builtGroups = new Map<VillageFacilityId, THREE.Group>();
 
   for (const w of wingSpecs) {
-    const rStatic = new THREE.Group();
+    const ruinWrapper = new THREE.Group();
+    const ruinStatic = new THREE.Group();
     const rParent = new THREE.Object3D();
     rParent.position.set(w.cx, plateauY, w.cz);
     rParent.rotation.set(0, w.rotY, 0);
@@ -1170,27 +1228,36 @@ export function buildAshenfordFortress(
       m.position.set(lx, ly, lz);
       m.rotation.set(rx, ry, rz);
       m.applyMatrix4(rParent.matrix);
-      rStatic.add(m);
+      ruinStatic.add(m);
     };
-    addRBox(fortCobbleMat, 4.6, 0.16, 4.2, 0, 0.08, 0);
+    addRBox(mossyFootingMat, 5.6, 0.08, 5.0, 0, 0.01, 0);
     for (const [bx, by, bz, sx, sy, sz, rx, ry, rz] of [
-      [-1.75, 0.52, -1.35, 1.25, 0.92, 0.85, 0.08, 0.35, -0.06],
-      [1.65, 0.46, 1.05, 1.15, 0.82, 0.80, -0.09, -0.62, 0.05],
-      [-1.05, 0.36, 1.45, 0.95, 0.62, 0.75, 0.06, 0.95, -0.08],
-      [1.70, 0.58, -1.40, 1.05, 1.02, 0.72, -0.08, 0.22, 0.10],
+      [-2.15, 0.45, -1.65, 1.35, 0.85, 0.90, 0.08, 0.35, -0.06],
+      [2.05, 0.42, 1.35, 1.25, 0.78, 0.85, -0.09, -0.62, 0.05],
+      [-1.35, 0.36, 1.85, 1.05, 0.62, 0.75, 0.06, 0.95, -0.08],
     ] as const) {
       addRBox(fortTrimStoneMat, sx, sy, sz, bx, by, bz, rx, ry, rz);
     }
-    for (const [lx, ly, lz, rx, ry, rz] of [
-      [-0.55, 0.42, 0.15, 0.18, 0.55, 0.34],
-      [0.85, 0.36, -0.35, -0.22, -0.68, -0.26],
-      [0.05, 0.24, -0.95, 0.08, 1.32, 0.12],
-    ] as const) {
-      addRBox(fortWoodMat, 2.35, 0.18, 0.20, lx, ly, lz, rx, ry, rz);
+    if (w.id === 'apothecary') {
+      // Fallen weathered shelf boards & broken timber framing on Apothecary ruin
+      addRBox(fortWoodMat, 2.35, 0.16, 0.22, -0.45, 0.38, 0.25, 0.18, 0.55, 0.32);
+      addRBox(fortWoodMat, 2.15, 0.16, 0.20, 0.95, 0.32, -0.45, -0.22, -0.68, -0.26);
     }
-    const ruinMerged = mergeStaticByMaterial(rStatic, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
-    group.add(ruinMerged);
-    wingRuinGroups.set(w.id, ruinMerged);
+    const ruinModelSrc = w.id === 'blacksmith' ? assets.ruinSmithy56 : assets.ruinApothecary56;
+    if (ruinModelSrc) {
+      const rm = ruinModelSrc.clone();
+      prepareMatteMaterials(rm, fogUniforms, { tintHex: 0xbeb6ab, tintStrength: 0.28, envMapIntensity: 0.28, castShadow: false, receiveShadow: true });
+      rm.position.set(w.cx, plateauY + 0.02, w.cz);
+      rm.rotation.set(0, w.rotY + (w.id === 'blacksmith' ? 0.35 : -0.25), 0);
+      rm.scale.setScalar(w.id === 'blacksmith' ? 1.22 : 1.18);
+      ruinWrapper.add(rm);
+    } else {
+      addRBox(fortStoneMat, 1.6, 2.1, 0.75, -1.5, 1.05, -1.5, 0, 0.2, 0);
+      addRBox(fortStoneMat, 0.75, 1.8, 1.9, 1.5, 0.9, -1.1, 0, -0.1, 0);
+    }
+    ruinWrapper.add(mergeStaticByMaterial(ruinStatic, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
+    group.add(ruinWrapper);
+    wingRuinGroups.set(w.id, ruinWrapper);
 
     const builtGroup = new THREE.Group();
     if (hasHouseVars && assets.houseVars) {
@@ -1317,7 +1384,7 @@ export function buildAshenfordFortress(
 
   // Apothecary Hearth Anchor (glow mesh merged into fortStatic above)
 
-  // 5. Authored 4-Zone Courtyard & Forecourt Props (Manifested Quaternius_FantasyProps split Hero vs Small Clutter + Canonical Trim-Sheet Merging)
+  // 5. Authored 4-Zone Forecourt, Cohesive Plaza Market District & Ruin/Stable Yards (Weathered Canvas + Trim-Sheet Merging)
   const heroClutterGroup = new THREE.Group();
   const smallClutterGroup = new THREE.Group();
   const crimsonBannerMat = new THREE.MeshStandardMaterial({
@@ -1328,14 +1395,38 @@ export function buildAshenfordFortress(
     side: THREE.DoubleSide,
   });
   const sharedClutterMatCache = new Map<string, THREE.Material>();
-  const canonicalizeClutterMaterials = (obj: THREE.Object3D, isBanner = false): void => {
+  const weatheredCanvasMat = new THREE.MeshStandardMaterial({
+    color: 0x9b8c74,
+    roughness: 0.94,
+    metalness: 0.0,
+    envMapIntensity: 0.22,
+    side: THREE.DoubleSide,
+  });
+  let cachedDarkOakRackMat: THREE.Material | null = null;
+  const canonicalizeClutterMaterials = (obj: THREE.Object3D, mode: 'default' | 'banner' | 'stall' | 'rack' = 'default'): void => {
     obj.traverse((child) => {
       const m = child as THREE.Mesh;
       if (!m.isMesh || !m.material) return;
       const remapOne = (orig: THREE.Material): THREE.Material => {
         const key = (orig.name || orig.uuid).toLowerCase().trim();
-        if (isBanner && !key.includes('metal') && !key.includes('iron') && !key.includes('wood') && !key.includes('furniture')) {
+        if (mode === 'banner' && !key.includes('metal') && !key.includes('iron') && !key.includes('wood') && !key.includes('furniture')) {
           return crimsonBannerMat;
+        }
+        if (mode === 'stall' && (key.includes('banner') || key.includes('fabric') || key.includes('cloth') || key.includes('canvas'))) {
+          return weatheredCanvasMat;
+        }
+        if (mode === 'rack' && (key.includes('furniture') || key.includes('wood') || key.includes('props'))) {
+          if (!cachedDarkOakRackMat) {
+            const rMat = orig.clone();
+            if (rMat instanceof THREE.MeshStandardMaterial) {
+              rMat.color.setHex(0x8a745c);
+              rMat.roughness = 0.92;
+              rMat.metalness = 0.0;
+              rMat.envMapIntensity = 0.24;
+            }
+            cachedDarkOakRackMat = rMat;
+          }
+          return cachedDarkOakRackMat;
         }
         const existing = sharedClutterMatCache.get(key);
         if (existing) return existing;
@@ -1345,17 +1436,17 @@ export function buildAshenfordFortress(
       m.material = Array.isArray(m.material) ? m.material.map(remapOne) : remapOne(m.material);
     });
   };
-  const placeHeroProp = (src: THREE.Object3D, px: number, py: number, pz: number, ry = 0, sc = 1) => {
+  const placeHeroProp = (src: THREE.Object3D, px: number, py: number, pz: number, ry = 0, sc = 1, mode: 'default' | 'stall' | 'rack' = 'default') => {
     const c = src.clone();
-    canonicalizeClutterMaterials(c, false);
+    canonicalizeClutterMaterials(c, mode);
     c.position.set(px, py, pz);
     c.rotation.set(0, ry, 0);
     c.scale.setScalar(sc);
     heroClutterGroup.add(c);
   };
-  const placeSmallProp = (src: THREE.Object3D, px: number, py: number, pz: number, ry = 0, sc = 1, isBanner = false) => {
+  const placeSmallProp = (src: THREE.Object3D, px: number, py: number, pz: number, ry = 0, sc = 1, mode: 'default' | 'banner' = 'default') => {
     const c = src.clone();
-    canonicalizeClutterMaterials(c, isBanner);
+    canonicalizeClutterMaterials(c, mode);
     c.position.set(px, py, pz);
     c.rotation.set(0, ry, 0);
     c.scale.setScalar(sc);
@@ -1378,10 +1469,10 @@ export function buildAshenfordFortress(
   // Zone A: Gatehouse Crimson Heraldic Banners mounted flush on Flanking Gate Towers, Outer Stake Defenses, & Wall Lanterns
   const gateBannerSrc = assets.fpBannerWall ?? assets.bannerGate;
   if (gateBannerSrc) {
-    placeSmallProp(gateBannerSrc, GATE_POS.x - 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ - 2.68, Math.PI, 1.0, true);
-    placeSmallProp(gateBannerSrc, GATE_POS.x + 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ - 2.68, Math.PI, 1.0, true);
-    placeSmallProp(gateBannerSrc, GATE_POS.x - 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ + 2.68, 0, 1.0, true);
-    placeSmallProp(gateBannerSrc, GATE_POS.x + 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ + 2.68, 0, 1.0, true);
+    placeSmallProp(gateBannerSrc, GATE_POS.x - 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ - 2.68, Math.PI, 1.0, 'banner');
+    placeSmallProp(gateBannerSrc, GATE_POS.x + 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ - 2.68, Math.PI, 1.0, 'banner');
+    placeSmallProp(gateBannerSrc, GATE_POS.x - 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ + 2.68, 0, 1.0, 'banner');
+    placeSmallProp(gateBannerSrc, GATE_POS.x + 7.0, plateauY + 4.1, ASHENFORD_BOUNDS.minZ + 2.68, 0, 1.0, 'banner');
   }
   if (assets.mdStakesRow) {
     for (const sx of [383.5, 386.8, 390.0, 410.0, 413.2, 416.5]) {
@@ -1393,7 +1484,7 @@ export function buildAshenfordFortress(
     placeSmallProp(assets.fpLanternWall, GATE_POS.x + 4.75, plateauY + 2.55, ASHENFORD_BOUNDS.minZ + 2.55, 0, 1.0);
   }
 
-  // Zone B: Left Forecourt Market & Supply Yard (x: 385..394, z: 985..999) + Plaza Stalls
+  // Zone B & C Shared Asset Refs
   const stallSrc = assets.fpStall ?? assets.villageStall;
   const stallCartSrc = assets.fpStallCart ?? assets.villageStall;
   const barrelSrc = assets.fpBarrel ?? assets.barrelCluster ?? assets.villageBarrel;
@@ -1403,107 +1494,108 @@ export function buildAshenfordFortress(
   const cartSrc = assets.cartWood ?? assets.wagon;
   const rackSrc = assets.fpWeaponStand ?? assets.weaponRack55 ?? assets.propWeaponRack;
 
-  // Cohesive West Forecourt Market & Supply Yard
-  placeHeroProp(stallSrc, 389.4, plateauY, 987.2, 0.25, 1.0);
-  placeHeroProp(stallCartSrc, 391.2, plateauY, 991.8, 1.38, 1.0);
-  if (assets.fpCrateApple) placeSmallProp(assets.fpCrateApple, 389.2, plateauY + 0.72, 987.3, 0.2, 1.0);
-  if (assets.fpCrateCarrot) placeSmallProp(assets.fpCrateCarrot, 390.1, plateauY, 989.2, 0.5, 1.1);
-  if (assets.fpBarrelApples) placeSmallProp(assets.fpBarrelApples, 392.4, plateauY, 989.5, -0.3, 1.0);
-  if (assets.fpBench) placeSmallProp(assets.fpBench, 392.8, plateauY, 987.4, 1.55, 1.0);
-  placeHeroProp(cartSrc, 388.2, plateauY, 995.2, 0.58, 0.94);
-  placeSmallProp(barrelHolderSrc, 386.2, plateauY, 991.5, 0.35, 1.0);
-  placeSmallProp(barrelSrc, 386.8, plateauY, 993.1, 0.1, 1.0);
-  placeSmallProp(crateSrc, 391.6, plateauY, 995.8, 0.42, 1.0);
-  placeSmallProp(crateSrc, 392.4, plateauY, 995.1, -0.25, 0.88);
-  placeSmallProp(bagSrc, 390.4, plateauY, 995.9, 0.4, 1.05);
+  // Zone B: Asymmetric Left Forecourt Supply & Market Yard (weathered beige-brown canvas + tight barrel/crate/sack cluster, door clear!)
+  placeHeroProp(stallSrc, 390.8, plateauY, 987.4, 0.18, 1.0, 'stall');
+  placeHeroProp(stallCartSrc, 391.4, plateauY, 991.6, 1.42, 1.0, 'stall');
+  placeHeroProp(cartSrc, 388.4, plateauY, 995.2, 0.56, 0.94);
+  if (assets.fpCrateApple) placeSmallProp(assets.fpCrateApple, 390.7, plateauY + 0.72, 987.5, 0.18, 1.0);
+  if (assets.fpCrateCarrot) placeSmallProp(assets.fpCrateCarrot, 391.6, plateauY, 989.1, 0.45, 1.08);
+  if (assets.fpBarrelApples) placeSmallProp(assets.fpBarrelApples, 392.8, plateauY, 988.4, -0.3, 1.0);
+  placeSmallProp(barrelHolderSrc, 389.6, plateauY, 993.6, 0.25, 1.0);
+  placeSmallProp(barrelSrc, 391.2, plateauY, 994.8, 0.1, 1.0);
+  placeSmallProp(crateSrc, 391.9, plateauY, 995.8, 0.35, 1.0);
+  placeSmallProp(crateSrc, 392.7, plateauY, 995.0, -0.22, 0.88);
+  placeSmallProp(bagSrc, 390.4, plateauY, 996.0, 0.4, 1.05);
   placeSmallProp(bagSrc, 389.7, plateauY, 996.4, -0.6, 1.0);
-  placeSmallProp(bagSrc, 390.8, plateauY, 996.7, 1.1, 0.95);
-  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 393.0, plateauY, 990.8, 0.4, 1.0);
-  placeHeroProp(rackSrc, GATE_POS.x - 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.6, 0.28, 1.0);
-  const marketLanternPos = new THREE.Vector3(391.5, plateauY + 2.35, 989.8);
-  lightAnchors.push({ pos: marketLanternPos, color: 0xffa64a, intensity: 4.5, distance: 18, nightOnly: true });
+  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 392.6, plateauY, 990.5, 0.4, 1.0);
+  placeHeroProp(rackSrc, GATE_POS.x - 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.6, 0.28, 1.0, 'rack');
+  const marketLanternPos = new THREE.Vector3(391.4, plateauY + 2.35, 989.8);
+  lightAnchors.push({ pos: marketLanternPos, color: 0xffa64a, intensity: 4.8, distance: 19, nightOnly: true });
+  lightAnchors.push({ pos: new THREE.Vector3(388.2, plateauY + 2.1, 992.8), color: 0xffa042, intensity: 3.8, distance: 16, nightOnly: true });
   if (assets.fpLanternWall) {
-    placeSmallProp(assets.fpLanternWall, 389.4, plateauY + 1.95, 987.6, 0, 1.0);
+    placeSmallProp(assets.fpLanternWall, 390.8, plateauY + 1.95, 987.8, 0, 1.0);
   }
 
-  // Zone C: Right Forecourt Armorer/Garrison Yard (x: 406..413, z: 985..997) & Main Blacksmith Yard (436, 1003)
+  // Zone C: Asymmetric Right Forecourt Garrison Armory & Forge Work Area (under 4-post timber shelter: anvil, hearth, racks, crates, dummy)
   const anvilSrc = assets.fpAnvilLog ?? assets.propAnvil;
   const whetSrc = assets.fpWhetstone ?? assets.propGrindstone;
   const benchSrc = assets.fpWorkbench ?? assets.crate;
-  placeSmallProp(anvilSrc, 409.4, plateauY, 988.0, 0.45, 1.0);
-  placeSmallProp(whetSrc, 411.2, plateauY, 990.5, -0.35, 1.0);
-  placeSmallProp(benchSrc, 412.4, plateauY, 987.8, -1.52, 1.0);
-  placeHeroProp(rackSrc, 407.6, plateauY, 993.2, -0.45, 1.0);
-  placeHeroProp(rackSrc, GATE_POS.x + 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.6, -0.25, 1.0);
+  placeSmallProp(anvilSrc, 409.5, plateauY, 988.7, 0.42, 1.0);
+  placeSmallProp(whetSrc, 410.8, plateauY, 990.4, -0.38, 1.0);
+  placeSmallProp(benchSrc, 412.2, plateauY, 987.8, -1.52, 1.0);
+  placeHeroProp(rackSrc, 406.8, plateauY, 991.4, -Math.PI * 0.46, 1.0, 'rack');
+  placeHeroProp(rackSrc, 407.1, plateauY, 993.8, -Math.PI * 0.48, 1.0, 'rack');
+  placeHeroProp(rackSrc, GATE_POS.x + 4.4, plateauY, ASHENFORD_BOUNDS.minZ + 3.6, -0.25, 1.0, 'rack');
   if (assets.fpDummy) {
-    placeSmallProp(assets.fpDummy, 408.8, plateauY, 995.2, -0.5, 1.0);
+    placeSmallProp(assets.fpDummy, 409.0, plateauY, 995.3, -0.5, 1.0);
   }
-  placeSmallProp(barrelSrc, 412.8, plateauY, 992.4, 0.2, 1.0);
-  placeSmallProp(crateSrc, 412.2, plateauY, 994.4, 0.65, 1.0);
-  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 409.9, plateauY, 988.9, -0.3, 1.0);
-  const armoryLanternPos = new THREE.Vector3(409.8, plateauY + 2.35, 989.2);
-  lightAnchors.push({ pos: armoryLanternPos, color: 0xffa042, intensity: 4.5, distance: 18, nightOnly: true });
+  placeSmallProp(barrelSrc, 412.6, plateauY, 992.4, 0.2, 1.0);
+  placeSmallProp(crateSrc, 411.9, plateauY, 994.3, 0.65, 1.0);
+  placeSmallProp(crateSrc, 411.1, plateauY, 995.1, -0.2, 0.90);
+  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 408.7, plateauY, 988.3, -0.3, 1.0);
   if (assets.fpLanternWall) {
     placeSmallProp(assets.fpLanternWall, 410.5, plateauY + 1.95, 987.9, -Math.PI * 0.5, 1.0);
   }
 
-  // Plaza Market Circle around WELL_POS
+  // Cohesive Plaza Market District (consolidated NW/W & N plaza flanks with weathered canvas + supply clusters)
   for (const [mx, mz, ry, sc] of [
-    [390.2, 1007.8, 0.36, 0.98],
-    [410.2, 1009.4, -0.42, 0.96],
-    [392.4, 1021.8, -0.14, 0.96],
-    [408.2, 1018.8, 0.58, 0.98],
+    [388.4, 1007.8, 0.42, 1.0],
+    [392.2, 1009.4, -0.28, 0.98],
+    [389.8, 1017.6, -1.35, 0.98],
+    [409.2, 1007.6, -0.52, 0.98],
   ] as const) {
-    placeHeroProp(stallSrc, mx, plateauY, mz, ry, sc);
+    placeHeroProp(stallSrc, mx, plateauY, mz, ry, sc, 'stall');
   }
-  if (assets.fpCrateApple) placeSmallProp(assets.fpCrateApple, 391.4, plateauY, 1008.2, 0.35, 1.0);
-  if (assets.fpBarrelApples) placeSmallProp(assets.fpBarrelApples, 409.4, plateauY, 1010.2, -0.2, 1.0);
-  if (assets.fpCrateCarrot) placeSmallProp(assets.fpCrateCarrot, 393.0, plateauY, 1020.4, 0.6, 1.0);
-  placeHeroProp(cartSrc, 414.2, plateauY, 1005.8, 0.72, 0.92);
-  placeHeroProp(cartSrc, 387.8, plateauY, 1032.4, -0.58, 0.88);
-  placeSmallProp(barrelHolderSrc, 412.6, plateauY, 1007.6, -0.35, 0.92);
-  placeSmallProp(crateSrc, 411.8, plateauY, 1010.8, -0.55, 1.0);
-  placeSmallProp(bagSrc, 409.6, plateauY, 1008.1, 0.22, 1.05);
-  placeSmallProp(crateSrc, 390.6, plateauY, 1023.4, 0.72, 1.0);
-  placeSmallProp(barrelSrc, 394.4, plateauY, 1020.4, -0.4, 0.96);
-  placeSmallProp(bagSrc, 391.5, plateauY, 1020.6, 0.95, 1.05);
-  placeSmallProp(crateSrc, 407.4, plateauY, 1020.4, -0.22, 0.98);
-  placeSmallProp(bagSrc, 409.0, plateauY, 1020.8, 0.65, 1.02);
+  placeHeroProp(stallCartSrc, 391.8, plateauY, 1013.6, 1.48, 0.96, 'stall');
+  placeHeroProp(cartSrc, 410.2, plateauY, 1011.2, 0.72, 0.94);
+  placeHeroProp(cartSrc, 391.4, plateauY, 1022.4, -0.58, 0.90);
+  if (assets.fpCrateApple) placeSmallProp(assets.fpCrateApple, 389.6, plateauY, 1008.4, 0.35, 1.0);
+  if (assets.fpBarrelApples) placeSmallProp(assets.fpBarrelApples, 408.6, plateauY, 1008.6, -0.2, 1.0);
+  if (assets.fpCrateCarrot) placeSmallProp(assets.fpCrateCarrot, 392.4, plateauY, 1010.8, 0.6, 1.0);
+  if (assets.fpBench) {
+    placeSmallProp(assets.fpBench, WELL_POS.x - 3.6, plateauY, WELL_POS.z - 0.6, Math.PI * 0.5, 1.0);
+    placeSmallProp(assets.fpBench, WELL_POS.x + 3.6, plateauY, WELL_POS.z + 0.8, Math.PI * 0.5, 1.0);
+  }
+  if (assets.fpBucketWood) {
+    placeSmallProp(assets.fpBucketWood, WELL_POS.x - 1.8, plateauY + 0.14, WELL_POS.z + 1.4, 0.2, 1.0);
+  }
+  placeSmallProp(barrelHolderSrc, 390.6, plateauY, 1019.6, 0.25, 0.96);
+  placeSmallProp(crateSrc, 389.2, plateauY, 1019.0, 0.72, 1.0);
+  placeSmallProp(barrelSrc, 391.6, plateauY, 1016.2, -0.4, 0.96);
+  placeSmallProp(bagSrc, 390.2, plateauY, 1016.4, 0.95, 1.05);
+  placeSmallProp(crateSrc, 410.8, plateauY, 1008.8, -0.55, 1.0);
+  placeSmallProp(bagSrc, 408.9, plateauY, 1009.4, 0.22, 1.05);
+  placeSmallProp(crateSrc, 409.4, plateauY, 1018.8, -0.22, 0.98);
+  placeSmallProp(bagSrc, 410.4, plateauY, 1018.1, 0.65, 1.02);
+  lightAnchors.push({ pos: new THREE.Vector3(391.2, plateauY + 2.2, 1010.8), color: 0xffa64a, intensity: 4.4, distance: 18, nightOnly: true });
 
-  // Main Blacksmith Forge Compound (436, 1003)
-  placeSmallProp(anvilSrc, smithyFac.cx - 1.5, plateauY, smithyFac.cz + 1.8, 0.6, 1.0);
-  placeSmallProp(whetSrc, smithyFac.cx - 2.5, plateauY, smithyFac.cz - 0.6, 0.35, 1.0);
-  placeSmallProp(benchSrc, smithyFac.cx - 2.0, plateauY, smithyFac.cz - 2.3, 0.2, 1.0);
-  placeSmallProp(barrelSrc, 435.0, plateauY, 1005.0, -0.6, 0.95);
-  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 436.2, plateauY, 1001.2, 0.2, 1.0);
+  // Blacksmith Ruin Foreground Debris & Tools (436, 1003)
+  placeSmallProp(anvilSrc, smithyFac.cx - 1.8, plateauY, smithyFac.cz + 1.9, 0.6, 1.0);
+  placeSmallProp(whetSrc, smithyFac.cx - 2.6, plateauY, smithyFac.cz - 0.5, 0.35, 1.0);
+  placeSmallProp(benchSrc, smithyFac.cx - 2.2, plateauY, smithyFac.cz - 2.4, 0.2, 1.0);
+  placeSmallProp(barrelSrc, 434.8, plateauY, 1005.2, -0.6, 0.95);
+  if (assets.fpBucketWood) placeSmallProp(assets.fpBucketWood, 435.8, plateauY, 1001.2, 0.2, 1.0);
 
-  // Apothecary Wing (Cauldron + Crate + Sacks)
+  // Apothecary Ruin Debris & Alchemy Props
   const cauldronSrc = assets.fpCauldron ?? assets.propCauldron;
-  placeSmallProp(cauldronSrc, apothFac.cx + 1.9, plateauY, apothFac.cz - 0.5, 0.2, 1.05);
-  placeSmallProp(crateSrc, apothFac.cx + 2.2, plateauY, apothFac.cz - 1.6, 0.48, 0.96);
-  placeSmallProp(bagSrc, apothFac.cx + 1.1, plateauY, apothFac.cz + 1.4, 0.6, 1.02);
+  placeSmallProp(cauldronSrc, apothFac.cx + 2.0, plateauY, apothFac.cz - 0.5, 0.2, 1.05);
+  placeSmallProp(crateSrc, apothFac.cx + 2.3, plateauY, apothFac.cz - 1.8, 0.48, 0.96);
+  placeSmallProp(bagSrc, apothFac.cx + 1.3, plateauY, apothFac.cz + 1.7, 0.6, 1.02);
+  placeSmallProp(barrelSrc, apothFac.cx + 2.6, plateauY, apothFac.cz + 0.9, -0.3, 0.95);
 
-  // Stables Pen & North-East Exterior Paddock
-  placeMatteClusterProp(assets.propHayBale, stablesFac.cx - 4.8, plateauY, stablesFac.cz - 1.2, 0.4, 1.15, 0x9c8652);
-  placeMatteClusterProp(assets.propHayBale, stablesFac.cx - 3.6, plateauY, stablesFac.cz - 1.5, -0.3, 1.05, 0x9c8652);
-  placeMatteClusterProp(assets.propWaterTrough, stablesFac.cx + 2.8, plateauY, stablesFac.cz + 1.5, 0.15, 1.2, 0x5b4632);
-  placeSmallProp(bagSrc, stablesFac.cx - 5.6, plateauY, stablesFac.cz - 0.6, 0.2, 1.05);
+  // Full Functioning SE Stables Yard (5 hay bales, 2 troughs, barrels/sacks under shelter) & NE Exterior Paddock
+  placeMatteClusterProp(assets.propHayBale, 436.8, plateauY, 1020.4, 0.35, 1.15, 0x9c8652);
+  placeMatteClusterProp(assets.propHayBale, 438.2, plateauY, 1020.6, -0.25, 1.08, 0x9c8652);
+  placeMatteClusterProp(assets.propHayBale, 440.6, plateauY, 1020.2, 0.15, 1.12, 0x9c8652);
+  placeMatteClusterProp(assets.propHayBale, 426.4, plateauY, 1020.2, 0.5, 1.08, 0x9c8652);
+  placeMatteClusterProp(assets.propHayBale, 427.6, plateauY, 1027.8, -0.4, 1.10, 0x9c8652);
+  placeMatteClusterProp(assets.propWaterTrough, 431.2, plateauY, 1027.8, 0.08, 1.22, 0x5b4632);
+  placeMatteClusterProp(assets.propWaterTrough, 428.0, plateauY, 1020.2, -0.1, 1.15, 0x5b4632);
+  placeSmallProp(bagSrc, 434.8, plateauY, 1020.3, 0.2, 1.05);
+  placeSmallProp(barrelSrc, 426.2, plateauY, 1027.4, 0.3, 0.96);
   placeSmallProp(crateSrc, 389.6, plateauY, 1031.2, 0.24, 0.96);
   placeMatteClusterProp(assets.propHayBale, 418.2, plateauY - 0.10, 974.4, 0.4, 1.05, 0x9c8652);
   placeMatteClusterProp(assets.propWaterTrough, 423.4, plateauY - 0.10, 972.8, 0.0, 1.15, 0x5b4632);
-
-  const courtyardWoodGeo = new THREE.Group();
-  const addCourtyardWood = (sx: number, sy: number, sz: number, px: number, py: number, pz: number, ry = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), fortWoodMat);
-    m.position.set(px, py, pz);
-    m.rotation.y = ry;
-    courtyardWoodGeo.add(m);
-  };
-  addCourtyardWood(1.85, 0.14, 0.52, 395.4, plateauY + 0.44, 1013.4, 1.38);
-  addCourtyardWood(1.85, 0.14, 0.52, 404.2, plateauY + 0.44, 1016.8, -0.35);
-  addCourtyardWood(1.45, 0.44, 0.72, 390.6, plateauY + 0.22, 993.8, 0.24);
-  addCourtyardWood(1.65, 0.28, 0.68, 411.8, plateauY + 0.14, 993.0, -0.62);
-  smallClutterGroup.add(courtyardWoodGeo);
 
   const heroClutterMerged = mergeStaticByMaterial(heroClutterGroup, fogUniforms, { castShadow: true, receiveShadow: true, frustumCulled: true });
   const smallClutterMerged = mergeStaticByMaterial(smallClutterGroup, fogUniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
@@ -1583,12 +1675,15 @@ export function buildAshenfordFortress(
   const shadeTreeColors = [0x688446, 0x5b783c, 0x728c4b, 0x546e38, 0x6c8642, 0x5e7c44, 0x768e50];
   for (const [tx, tz, sc, ry, yOff] of [
     [355.4, 994.8, 0.92, 0.3, -0.10],
-    [391.8, 997.4, 0.72, 1.45, -0.06],
-    [409.8, 999.2, 0.84, 2.35, -0.12],
+    [380.2, 998.5, 0.74, 1.45, -0.06],
+    [417.0, 1001.5, 0.82, 2.35, -0.12],
     [444.2, 996.4, 0.96, 0.85, -0.14],
     [357.8, 1033.4, 0.80, 1.95, -0.08],
     [405.6, 1028.4, 0.76, 2.95, -0.10],
     [443.1, 1031.8, 0.88, 0.42, -0.12],
+    [373.5, 1018.8, 0.76, 1.15, -0.08],
+    [423.2, 1011.2, 0.72, 2.55, -0.08],
+    [397.5, 1032.8, 0.74, 0.65, -0.08],
   ]) {
     dummy.position.set(tx, plateauY + yOff, tz);
     dummy.rotation.set(0, ry, 0);
