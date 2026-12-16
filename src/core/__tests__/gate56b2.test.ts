@@ -58,8 +58,8 @@ describe('Gate 5.6B-2 — Water Fix, Bridge Mouths, Outpost <=120dc, Night Reada
   it('tightens river obstacle wake foam radius & eliminates open-water pale wash while keeping ACES & FoW intact', () => {
     const waterSrc = fs.readFileSync(path.join(ROOT, 'src', 'scenes', 'WaterShader.ts'), 'utf8');
     expect(waterSrc).toContain('ob.radius + 1.15');
-    expect(waterSrc).toContain('smoothstep(0.42, 0.88, vObstacle)');
-    expect(waterSrc).toContain('exp(-vDepth * 3.15)');
+    expect(waterSrc).toContain('smoothstep(0.32, 0.80, vObstacle)');
+    expect(waterSrc).toContain('exp(-vDepth * 2.55)');
     expect(waterSrc).not.toContain('waterCol += vec3(0.018, 0.032, 0.035)');
     expect(waterSrc).toContain('FOW_SLATE_MIST_GLSL');
     expect(waterSrc).toContain('uTimeBrightness');
@@ -75,10 +75,10 @@ describe('Gate 5.6B-2 — Water Fix, Bridge Mouths, Outpost <=120dc, Night Reada
     expect(src).toContain('B06 Overgrown Convoy');
     expect(src).toContain('B07 Lost Expedition');
     expect(src).toContain('B08 Siege Battery');
-    expect(src).toContain('B09 Gatekeeper 1');
-    expect(src).toContain('B10 Gatekeeper 2');
-    expect(src).toContain('B11 Zone 1 Woodland Corruption Nest');
-    expect(src).toContain('B12 Zone 2 Wetland Corruption Sink');
+    expect(src).toContain('Gatekeeper 1 (Z1 -> Z2 Natural Woodland Canyon Pass)');
+    expect(src).toContain('Gatekeeper 2 (Z2 -> Z3 Natural Volcanic Gorge Pass)');
+    expect(src).toContain('B11 Zone 1 Early Woodland Corruption Nest');
+    expect(src).toContain('B12 Zone 2 Wetland Mire Corruption Sink');
     expect(src).toContain('darkWetRootMat');
     expect(src).toContain('color: 0x31251b');
     expect(src).toContain('addGroundedDuckboardRun');

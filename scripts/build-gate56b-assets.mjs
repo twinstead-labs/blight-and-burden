@@ -339,7 +339,7 @@ async function buildSingleHeroRoot(io) {
 
 async function buildOutpostAndCampAssets(io) {
   const specs = [
-    // Sunken Outpost collapsed ruins (Anchor 1)
+    // Sunken Outpost collapsed ruin (Creator Lock B: strictly SINGLE commanding tower ruin)
     {
       key: 'ruin_outpost_tower',
       src: path.join(RAW_RUINS, 'medieval-castle-ruin.glb'),
@@ -347,17 +347,6 @@ async function buildOutpostAndCampAssets(io) {
       h: 8.2,
       targetTris: 5200,
       texSize: 1024,
-      error: 0.65,
-      weldTol: 0.04,
-      mode: 'ruin',
-    },
-    {
-      key: 'ruin_outpost_arch',
-      src: path.join(RAW_RUINS, 'medieval-castle-roman.glb'),
-      source: 'Stuffin3D_Ruins',
-      h: 4.8,
-      targetTris: 3400,
-      texSize: 512,
       error: 0.65,
       weldTol: 0.04,
       mode: 'ruin',

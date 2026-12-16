@@ -32,7 +32,6 @@ describe('Gate 5.6B-1 — Authoritative Bridges, World-Space Water, Wetland Ecol
       'rock_moss_06',
       'hero_single_root',
       'ruin_outpost_tower',
-      'ruin_outpost_arch',
       'vking_palisade_braced',
       'vking_palisade_logs',
       'vking_palisade_stakes',

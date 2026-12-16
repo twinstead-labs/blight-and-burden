@@ -1,6 +1,6 @@
 {
   "version": "5.6B-2",
-  "generatedAt": "2026-12-16T06:13:48.093Z",
+  "generatedAt": "2026-12-16T09:37:13.077Z",
   "notes": "Gate 5.6B-2 manifest-only export from read-only raw_assets/.",
   "assets": {
     "rock_moss_01": {
@@ -152,24 +152,6 @@
         ]
       },
       "bytes": 1761152
-    },
-    "ruin_outpost_arch": {
-      "file": "gate56b/ruin_outpost_arch.glb",
-      "source": "Stuffin3D_Ruins",
-      "tris": 9472,
-      "bbox": {
-        "min": [
-          -3.947,
-          0.001,
-          -3.619
-        ],
-        "max": [
-          3.929,
-          4.788,
-          3.615
-        ]
-      },
-      "bytes": 654908
     },
     "vking_palisade_braced": {
       "file": "gate56b/vking_palisade_braced.glb",

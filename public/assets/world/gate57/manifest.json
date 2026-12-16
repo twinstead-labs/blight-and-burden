@@ -1,0 +1,526 @@
+{
+  "version": "5.7A",
+  "generatedAt": "2026-12-16T10:18:21.976Z",
+  "notes": "Gate 5.7A curated breakthrough models, 2:1 cliff PBR, ground PBR & desaturated Quaternius_Nature harvest.",
+  "models": {
+    "rock_face_01": {
+      "file": "gate57/rock_face_01.glb",
+      "source": "gate56_breakthrough/models/rock_face_01",
+      "tris": 4398,
+      "bbox": {
+        "min": [
+          -5.907,
+          0,
+          -4.548
+        ],
+        "max": [
+          5.882,
+          8.496,
+          4.564
+        ]
+      },
+      "bytes": 672508
+    },
+    "rock_face_02": {
+      "file": "gate57/rock_face_02.glb",
+      "source": "gate56_breakthrough/models/rock_face_02",
+      "tris": 5199,
+      "bbox": {
+        "min": [
+          -5.043,
+          0.003,
+          -3.959
+        ],
+        "max": [
+          5.045,
+          9.201,
+          3.956
+        ]
+      },
+      "bytes": 785348
+    },
+    "tree_stump_01": {
+      "file": "gate57/tree_stump_01.glb",
+      "source": "gate56_breakthrough/models/tree_stump_01",
+      "tris": 2447,
+      "bbox": {
+        "min": [
+          -1.255,
+          0,
+          -1.388
+        ],
+        "max": [
+          1.255,
+          1.006,
+          1.398
+        ]
+      },
+      "bytes": 791664
+    },
+    "dead_tree_trunk": {
+      "file": "gate57/dead_tree_trunk.glb",
+      "source": "gate56_breakthrough/models/dead_tree_trunk",
+      "tris": 3448,
+      "bbox": {
+        "min": [
+          -2.7,
+          0.002,
+          -0.245
+        ],
+        "max": [
+          2.698,
+          0.509,
+          0.243
+        ]
+      },
+      "bytes": 593016
+    }
+  },
+  "textures": {
+    "cliff_rock_diff": {
+      "file": "pbr_57/cliff_rock_diff.webp",
+      "width": 1024,
+      "height": 512,
+      "bytes": 181444,
+      "aspectRatio": 2
+    },
+    "cliff_rock_nor": {
+      "file": "pbr_57/cliff_rock_nor.webp",
+      "width": 1024,
+      "height": 512,
+      "bytes": 128142,
+      "aspectRatio": 2
+    },
+    "cliff_rock_rough": {
+      "file": "pbr_57/cliff_rock_rough.webp",
+      "width": 1024,
+      "height": 512,
+      "bytes": 142604,
+      "aspectRatio": 2
+    },
+    "forest_ground_diff": {
+      "file": "pbr_57/forest_ground_diff.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 371416,
+      "aspectRatio": 1
+    },
+    "forest_ground_nor": {
+      "file": "pbr_57/forest_ground_nor.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 609156,
+      "aspectRatio": 1
+    },
+    "forest_ground_rough": {
+      "file": "pbr_57/forest_ground_rough.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 123732,
+      "aspectRatio": 1
+    },
+    "roots_ground_diff": {
+      "file": "pbr_57/roots_ground_diff.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 254146,
+      "aspectRatio": 1
+    },
+    "roots_ground_nor": {
+      "file": "pbr_57/roots_ground_nor.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 524348,
+      "aspectRatio": 1
+    },
+    "roots_ground_rough": {
+      "file": "pbr_57/roots_ground_rough.webp",
+      "width": 1024,
+      "height": 1024,
+      "bytes": 9642,
+      "aspectRatio": 1
+    }
+  },
+  "nature": {
+    "pine_01": {
+      "file": "gate57/nature/pine_01.glb",
+      "source": "Quaternius_Nature/Pine_1.gltf",
+      "kind": "pine",
+      "tris": 3317,
+      "bbox": {
+        "min": [
+          -3.311,
+          0,
+          -3.039
+        ],
+        "max": [
+          3.311,
+          9.8,
+          3.04
+        ]
+      },
+      "bytes": 276828
+    },
+    "pine_02": {
+      "file": "gate57/nature/pine_02.glb",
+      "source": "Quaternius_Nature/Pine_2.gltf",
+      "kind": "pine",
+      "tris": 3072,
+      "bbox": {
+        "min": [
+          -4.116,
+          0,
+          -3.752
+        ],
+        "max": [
+          4.116,
+          10.6,
+          3.752
+        ]
+      },
+      "bytes": 262012
+    },
+    "pine_03": {
+      "file": "gate57/nature/pine_03.glb",
+      "source": "Quaternius_Nature/Pine_3.gltf",
+      "kind": "pine",
+      "tris": 4304,
+      "bbox": {
+        "min": [
+          -2.247,
+          0,
+          -2.486
+        ],
+        "max": [
+          2.247,
+          9.2,
+          2.487
+        ]
+      },
+      "bytes": 345332
+    },
+    "pine_04": {
+      "file": "gate57/nature/pine_04.glb",
+      "source": "Quaternius_Nature/Pine_4.gltf",
+      "kind": "pine",
+      "tris": 2790,
+      "bbox": {
+        "min": [
+          -3.117,
+          0,
+          -2.886
+        ],
+        "max": [
+          3.118,
+          11,
+          2.74
+        ]
+      },
+      "bytes": 257924
+    },
+    "dead_tree_01": {
+      "file": "gate57/nature/dead_tree_01.glb",
+      "source": "Quaternius_Nature/DeadTree_1.gltf",
+      "kind": "dead_tree",
+      "tris": 5474,
+      "bbox": {
+        "min": [
+          -2.396,
+          0,
+          -2.24
+        ],
+        "max": [
+          2.396,
+          7.4,
+          2.24
+        ]
+      },
+      "bytes": 409240
+    },
+    "dead_tree_02": {
+      "file": "gate57/nature/dead_tree_02.glb",
+      "source": "Quaternius_Nature/DeadTree_2.gltf",
+      "kind": "dead_tree",
+      "tris": 5896,
+      "bbox": {
+        "min": [
+          -2.402,
+          0,
+          -2.276
+        ],
+        "max": [
+          2.402,
+          8.2,
+          2.276
+        ]
+      },
+      "bytes": 441388
+    },
+    "dead_tree_03": {
+      "file": "gate57/nature/dead_tree_03.glb",
+      "source": "Quaternius_Nature/DeadTree_3.gltf",
+      "kind": "dead_tree",
+      "tris": 5283,
+      "bbox": {
+        "min": [
+          -1.683,
+          0,
+          -1.694
+        ],
+        "max": [
+          1.683,
+          7,
+          1.695
+        ]
+      },
+      "bytes": 411080
+    },
+    "dead_tree_04": {
+      "file": "gate57/nature/dead_tree_04.glb",
+      "source": "Quaternius_Nature/DeadTree_4.gltf",
+      "kind": "dead_tree",
+      "tris": 5117,
+      "bbox": {
+        "min": [
+          -2.68,
+          0,
+          -2.598
+        ],
+        "max": [
+          2.681,
+          8.6,
+          2.604
+        ]
+      },
+      "bytes": 393664
+    },
+    "common_tree_01": {
+      "file": "gate57/nature/common_tree_01.glb",
+      "source": "Quaternius_Nature/CommonTree_1.gltf",
+      "kind": "woodland",
+      "tris": 4209,
+      "bbox": {
+        "min": [
+          -1.865,
+          0,
+          -1.822
+        ],
+        "max": [
+          1.808,
+          8.116,
+          2.178
+        ]
+      },
+      "bytes": 363320
+    },
+    "common_tree_02": {
+      "file": "gate57/nature/common_tree_02.glb",
+      "source": "Quaternius_Nature/CommonTree_2.gltf",
+      "kind": "woodland",
+      "tris": 4053,
+      "bbox": {
+        "min": [
+          -2.513,
+          0,
+          -2.086
+        ],
+        "max": [
+          2.006,
+          8.716,
+          2.235
+        ]
+      },
+      "bytes": 345396
+    },
+    "twisted_tree_01": {
+      "file": "gate57/nature/twisted_tree_01.glb",
+      "source": "Quaternius_Nature/TwistedTree_1.gltf",
+      "kind": "twisted",
+      "tris": 6696,
+      "bbox": {
+        "min": [
+          -3.132,
+          0,
+          -2.098
+        ],
+        "max": [
+          2.955,
+          7.221,
+          2.05
+        ]
+      },
+      "bytes": 532760
+    },
+    "twisted_tree_02": {
+      "file": "gate57/nature/twisted_tree_02.glb",
+      "source": "Quaternius_Nature/TwistedTree_2.gltf",
+      "kind": "twisted",
+      "tris": 6306,
+      "bbox": {
+        "min": [
+          -2.107,
+          0,
+          -1.665
+        ],
+        "max": [
+          1.95,
+          7.875,
+          1.7
+        ]
+      },
+      "bytes": 502440
+    },
+    "bush_common": {
+      "file": "gate57/nature/bush_common.glb",
+      "source": "Quaternius_Nature/Bush_Common.gltf",
+      "kind": "understorey",
+      "tris": 900,
+      "bbox": {
+        "min": [
+          -0.878,
+          0,
+          -0.901
+        ],
+        "max": [
+          0.877,
+          1.45,
+          0.9
+        ]
+      },
+      "bytes": 124464
+    },
+    "fern_01": {
+      "file": "gate57/nature/fern_01.glb",
+      "source": "Quaternius_Nature/Fern_1.gltf",
+      "kind": "understorey",
+      "tris": 240,
+      "bbox": {
+        "min": [
+          -1.212,
+          0,
+          -1.137
+        ],
+        "max": [
+          1.211,
+          0.72,
+          1.137
+        ]
+      },
+      "bytes": 55724
+    },
+    "grass_tall": {
+      "file": "gate57/nature/grass_tall.glb",
+      "source": "Quaternius_Nature/Grass_Common_Tall.gltf",
+      "kind": "ground",
+      "tris": 240,
+      "bbox": {
+        "min": [
+          -0.163,
+          0,
+          -0.18
+        ],
+        "max": [
+          0.163,
+          0.68,
+          0.18
+        ]
+      },
+      "bytes": 13352
+    },
+    "grass_wispy": {
+      "file": "gate57/nature/grass_wispy.glb",
+      "source": "Quaternius_Nature/Grass_Wispy_Short.gltf",
+      "kind": "ground",
+      "tris": 220,
+      "bbox": {
+        "min": [
+          -0.259,
+          0,
+          -0.237
+        ],
+        "max": [
+          0.259,
+          0.42,
+          0.237
+        ]
+      },
+      "bytes": 15592
+    },
+    "rock_med_01": {
+      "file": "gate57/nature/rock_med_01.glb",
+      "source": "Quaternius_Nature/Rock_Medium_1.gltf",
+      "kind": "rock",
+      "tris": 220,
+      "bbox": {
+        "min": [
+          -0.825,
+          0,
+          -0.765
+        ],
+        "max": [
+          0.825,
+          1.156,
+          0.765
+        ]
+      },
+      "bytes": 20352
+    },
+    "rock_med_02": {
+      "file": "gate57/nature/rock_med_02.glb",
+      "source": "Quaternius_Nature/Rock_Medium_2.gltf",
+      "kind": "rock",
+      "tris": 200,
+      "bbox": {
+        "min": [
+          -0.75,
+          0,
+          -0.61
+        ],
+        "max": [
+          0.75,
+          0.934,
+          0.61
+        ]
+      },
+      "bytes": 18852
+    },
+    "pebble_01": {
+      "file": "gate57/nature/pebble_01.glb",
+      "source": "Quaternius_Nature/Pebble_Round_1.gltf",
+      "kind": "rock",
+      "tris": 136,
+      "bbox": {
+        "min": [
+          -0.21,
+          0,
+          -0.154
+        ],
+        "max": [
+          0.21,
+          0.08,
+          0.154
+        ]
+      },
+      "bytes": 19912
+    },
+    "fungus_shelf": {
+      "file": "gate57/nature/fungus_shelf.glb",
+      "source": "Quaternius_Nature/Mushroom_Laetiporus.gltf",
+      "kind": "fungus",
+      "tris": 360,
+      "bbox": {
+        "min": [
+          -0.417,
+          0,
+          -0.333
+        ],
+        "max": [
+          0.419,
+          0.477,
+          0.341
+        ]
+      },
+      "bytes": 25116
+    }
+  }
+}
