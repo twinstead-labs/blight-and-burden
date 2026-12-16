@@ -35,6 +35,7 @@ import {
   CAPITAL_SIGNPOST_POS,
   CHOKEPOINT_1_POS,
   CHOKEPOINT_2_POS,
+  evalBridgeDeckY,
   GATE_POS,
   getMainRoadPolylines,
   SKIRT_SIZE,
@@ -55,6 +56,7 @@ import {
   type MonsterSpawnDef,
   type PoiDef,
   type WildlifeSpawnDef,
+  type WorldMap,
 } from '../core/WorldMap.ts';
 import type { SavePayloadV1 } from '../core/SaveManager.ts';
 import { computeTimeLightingParams } from '../core/TimeSystem.ts';
@@ -81,7 +83,109 @@ import {
   createSwampWaterPool,
   type RiverWaterObject,
   type SwampWaterObject,
+  type WaterObstaclePoint,
 } from './WaterShader.ts';
+import {
+  createCattailClumpGeometry,
+  createRiverReedClusterGeometry,
+  createWetlandFoliageMaterial,
+  createWetlandGrassTuftGeometry,
+} from './WetlandFoliage.ts';
+
+function computeRiverWaterObstacles(map: WorldMap): Array<WaterObstaclePoint & { variant: number; scale: number; yaw: number; bankRock: boolean }> {
+  const out: Array<WaterObstaclePoint & { variant: number; scale: number; yaw: number; bankRock: boolean }> = [];
+  let s = 56109;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  const nearBridgeDeck = (x: number, z: number) => {
+    for (const b of map.bridges) {
+      const loc = map.toBridgeLocal(x, z, b);
+      if (Math.abs(loc.across) < 4.4 && Math.abs(loc.along) < b.halfLength + 4.5) return true;
+    }
+    return false;
+  };
+
+  // Hero mid-channel & shallows mossy boulders near Broken Bridge & Intact Bridges
+  const bridgeClusters: Array<[number, number, number, number]> = [
+    // Broken Bridge upstream & downstream rocks visible in Target 01
+    [BROKEN_BRIDGE_POS.x - 6.6, -2.2, 1.35, 0],
+    [BROKEN_BRIDGE_POS.x + 7.2, 2.5, 1.48, 1],
+    [BROKEN_BRIDGE_POS.x + 9.4, -3.4, 1.15, 2],
+    [BROKEN_BRIDGE_POS.x - 8.8, 3.6, 1.25, 3],
+    // West Intact Bridge shallow boulders
+    [WEST_BRIDGE_POS.x - 7.8, 2.6, 1.32, 4],
+    [WEST_BRIDGE_POS.x + 8.1, -2.9, 1.22, 5],
+    // Z2 Intact Bridge shallow boulders
+    [Z2_BRIDGE_POS.x - 7.5, -2.5, 1.30, 0],
+    [Z2_BRIDGE_POS.x + 7.8, 2.8, 1.24, 2],
+  ];
+  for (const [rx, dOff, sc, v] of bridgeClusters) {
+    const rFn = rx < 495 && dOff !== undefined && Math.abs(rx - Z2_BRIDGE_POS.x) < 18 ? (x: number) => map.river2CenterZ(x) : (x: number) => map.river1CenterZ(x);
+    const rz = rFn(rx) + dOff;
+    if (!nearBridgeDeck(rx, rz)) {
+      out.push({ x: rx, z: rz, radius: sc * 0.9, variant: v, scale: sc, yaw: rnd() * Math.PI * 2, bankRock: false });
+    }
+  }
+
+  for (let x = 92; x <= 710; x += 24) {
+    const rc = map.river1CenterZ(x);
+    for (const side of [-1, 1]) {
+      if (rnd() > 0.68) continue;
+      const rx = x + (rnd() - 0.5) * 8.0;
+      const rz = rc + side * (2.6 + rnd() * 2.1);
+      if (nearBridgeDeck(rx, rz)) continue;
+      const sc = 0.72 + rnd() * 0.72;
+      out.push({ x: rx, z: rz, radius: sc * 0.85, variant: Math.floor(rnd() * 6), scale: sc, yaw: rnd() * Math.PI * 2, bankRock: false });
+    }
+  }
+  for (let x = 135; x <= 675; x += 28) {
+    const rc = map.river2CenterZ(x);
+    for (const side of [-1, 1]) {
+      if (rnd() > 0.64) continue;
+      const rx = x + (rnd() - 0.5) * 8.0;
+      const rz = rc + side * (2.6 + rnd() * 2.1);
+      if (nearBridgeDeck(rx, rz)) continue;
+      const sc = 0.74 + rnd() * 0.68;
+      out.push({ x: rx, z: rz, radius: sc * 0.85, variant: Math.floor(rnd() * 6), scale: sc, yaw: rnd() * Math.PI * 2, bankRock: false });
+    }
+  }
+  return out;
+}
+
+const GATE56B_KEYS = [
+  'rock_moss_01',
+  'rock_moss_02',
+  'rock_moss_03',
+  'rock_moss_04',
+  'rock_moss_05',
+  'rock_moss_06',
+  'hero_single_root',
+  'ruin_outpost_tower',
+  'ruin_outpost_arch',
+  'vking_palisade_braced',
+  'vking_palisade_logs',
+  'vking_palisade_stakes',
+  'md_tent_dark',
+  'md_campfire',
+  'md_bedroll',
+  'md_torch_stand',
+  'fp_table_large',
+  'fp_workbench_drawers',
+  'fp_shelf_bottles',
+  'fp_potion_1',
+  'fp_potion_2',
+  'fp_potion_4',
+  'fp_small_bottles',
+  'fp_bottle_1',
+  'fp_book_stack',
+  'fp_stool',
+  'fp_chest_wood',
+  'fp_pot_1',
+] as const;
+
+type Gate56bAssetKey = (typeof GATE56B_KEYS)[number];
 
 export { isQaHotkeyAllowed };
 
@@ -696,7 +800,8 @@ export class DioramaScene {
     await this.buildTerrainChunksAsync();
     if (this.destroyed) return;
 
-    this.waterObj = createBeerLambertWater(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
+    const waterObstacles = computeRiverWaterObstacles(this.state.map);
+    this.waterObj = createBeerLambertWater(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY, waterObstacles);
     this.scene.add(this.waterObj.mesh);
     this.swampWaterObj = createSwampWaterPool(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
     this.scene.add(this.swampWaterObj.mesh);
@@ -1214,15 +1319,15 @@ export class DioramaScene {
           let wetMask = 0;
           if (rInfo.inRiver) {
             wetMask = 1;
-          } else if (rInfo.bankDist < 4.0) {
-            const bt = 1 - rInfo.bankDist / 4.0;
+          } else if (rInfo.bankDist < 5.2) {
+            const bt = 1 - rInfo.bankDist / 5.2;
             wetMask = bt * bt * (3 - 2 * bt);
           }
           const dSwamp = Math.hypot(x - SWAMP_BASIN_CENTER.x, z - SWAMP_BASIN_CENTER.z);
           if (dSwamp < 28) {
             const hDelta = hHere - SWAMP_WATER_LEVEL;
-            if (hDelta < 0.42) {
-              const sWet = Math.max(0, Math.min(1, (0.42 - hDelta) / 0.55)) * Math.max(0, 1 - Math.max(0, dSwamp - 20) / 8);
+            if (hDelta < 0.55) {
+              const sWet = Math.max(0, Math.min(1, (0.55 - hDelta) / 0.68)) * Math.max(0, 1 - Math.max(0, dSwamp - 20) / 8);
               wetMask = Math.max(wetMask, sWet);
             }
           }
@@ -1761,7 +1866,6 @@ export class DioramaScene {
       'assets/world/remaster/cliff_craggy_a.glb',
       'assets/world/remaster/cliff_craggy_b.glb',
       'assets/world/remaster/cliff_craggy_c.glb',
-      'assets/world/remaster/stone_arch_bridge.glb',
       'assets/world/remaster/ashenford_tower.glb',
       'assets/world/remaster/ashenford_wall_segment.glb',
       'assets/world/remaster/ruined_watchtower.glb',
@@ -1826,7 +1930,7 @@ export class DioramaScene {
     ];
 
     let loadedCount = 0;
-    const totalCount = assetPaths.length;
+    const totalCount = assetPaths.length + GATE56B_KEYS.length;
     this.assetsTotalCount = totalCount;
     EventBus.emit('loading:progress', { loaded: 0, total: totalCount, done: false });
 
@@ -1837,153 +1941,159 @@ export class DioramaScene {
         return gltf;
       });
 
+    const gate56bPromise = Promise.all(
+      GATE56B_KEYS.map(async (k) => [k, await loadG(`assets/world/gate56b/${k}.glb`)] as const)
+    ).then((entries) => Object.fromEntries(entries) as Record<Gate56bAssetKey, GLTF>);
+
     const [
-      mixamoClipsGltf,
-      quaterniusAnimsGltf,
-      torinGltf,
-      rowanGltf,
-      pipGltf,
-      bramwellGltf,
-      tamsinGltf,
-      oonaGltf,
-      guardGltf,
-      femalePeasantGltf,
-      femaleRangerGltf,
-      malePeasantGltf,
-      maleRangerGltf,
-      romeroGltf,
-      zombiegirlGltf,
-      drakeGltf,
-      parasiteGltf,
-      maynardGltf,
-      bradyGltf,
-      skeletonzombieGltf,
-      warzombieGltf,
-      bossMawGltf,
-      bossWarrokGltf,
-      bossMutantGltf,
-      donkeyGltf,
-      wolfGltf,
-      stagGltf,
-      foxGltf,
-      horseGltf,
-      wallBrickGltf,
-      wallPlasterGltf,
-      wallPlasterDoorGltf,
-      wallPlasterWinGltf,
-      wallArchGltf,
-      roof4x6Gltf,
-      overhangPlasterGltf,
-      propBrick2Gltf,
-      floorBrickGltf,
-      roofLogGltf,
-      crateGltf,
-      wagonGltf,
-      fenceGltf,
-      common1Gltf,
-      bushGltf,
-      ruinCastleGltf,
-      ruinForgeGltf,
-      ruinWellGltf,
-      villageCartGltf,
-      villageStallGltf,
-      villageBarrelGltf,
-      propFirewoodGltf,
-      propLanternGltf,
-      propBannerGltf,
-      propAnvilGltf,
-      propGrindstoneGltf,
-      propCauldronGltf,
-      propPotionsGltf,
-      propHayBaleGltf,
-      propWaterTroughGltf,
-      propWeaponRackGltf,
-      propTrainingDummyGltf,
-      propArcheryTargetGltf,
-      propSignpostGltf,
-      propShieldGltf,
-      propSpearGltf,
-      foliageBushGltf,
-      foliageWildflowersGltf,
-      siegeTentGltf,
-      mushAmethystGltf,
-      _mushConkGltf,
-      _mushBoleteGltf,
-      _mushInkyGltf,
-      palisadeChevalGltf,
-      palisadeStakesGltf,
-      palisadeBarricadeGltf,
-      coniferFirGltf,
-      coniferPineGltf,
-      coniferDead1Gltf,
-      _coniferDead2Gltf,
-      oakGreenGltf,
-      cliffCraggyAGltf,
-      cliffCraggyBGltf,
-      cliffCraggyCGltf,
-      stoneArchBridgeGltf,
-      ashenfordTowerGltf,
-      ashenfordWallSegGltf,
-      ruinedWatchtowerGltf,
-      sunkenOutpostGltf,
-      overgrownWagonGltf,
-      siegeCannonGltf,
-      bioGrassMarramGltf,
-      bioGrassCheatGltf,
-      bioGrassCommonGltf,
-      bioFernDeerGltf,
-      bioFungusMorelGltf,
-      bioFungusBirdGltf,
-      bioDebrisFallenGltf,
-      bioDebrisStumpGltf,
-      bioDebrisRootGltf,
-      bioDebrisLeafGltf,
-      bioOakGltf,
-      bioOakDeadGltf,
-      houseVar1Gltf,
-      houseVar2Gltf,
-      houseVar3Gltf,
-      houseVar4Gltf,
-      fenceSplitRailGltf,
-      cartWoodGltf,
-      barrelClusterGltf,
-      crateClusterGltf,
-      sackPropGltf,
-      bannerGateGltf,
-      weaponRack55Gltf,
-      palisadeLog55Gltf,
-      siegeTent55Gltf,
-      house56Var1Gltf,
-      house56Var2Gltf,
-      house56Var3Gltf,
-      house56Var4Gltf,
-      qvTowerRoofGltf,
-      qvVine1Gltf,
-      qvVine2Gltf,
-      qvVine3Gltf,
-      ruinSmithy56Gltf,
-      ruinApothecary56Gltf,
-      mdStakesRowGltf,
-      fpStallGltf,
-      fpStallCartGltf,
-      fpCrateAppleGltf,
-      fpCrateCarrotGltf,
-      fpBarrelApplesGltf,
-      fpBarrelGltf,
-      fpBarrelHolderGltf,
-      fpCrateWoodGltf,
-      fpBagGltf,
-      fpAnvilLogGltf,
-      fpWhetstoneGltf,
-      fpWorkbenchGltf,
-      fpCauldronGltf,
-      fpLanternWallGltf,
-      fpWeaponStandGltf,
-      fpBannerWallGltf,
-      fpBenchGltf,
-      fpBucketWoodGltf,
-      fpDummyGltf,
-    ] = await Promise.all(assetPaths.map(loadG));
+      [
+        mixamoClipsGltf,
+        quaterniusAnimsGltf,
+        torinGltf,
+        rowanGltf,
+        pipGltf,
+        bramwellGltf,
+        tamsinGltf,
+        oonaGltf,
+        guardGltf,
+        femalePeasantGltf,
+        femaleRangerGltf,
+        malePeasantGltf,
+        maleRangerGltf,
+        romeroGltf,
+        zombiegirlGltf,
+        drakeGltf,
+        parasiteGltf,
+        maynardGltf,
+        bradyGltf,
+        skeletonzombieGltf,
+        warzombieGltf,
+        bossMawGltf,
+        bossWarrokGltf,
+        bossMutantGltf,
+        donkeyGltf,
+        wolfGltf,
+        stagGltf,
+        foxGltf,
+        horseGltf,
+        wallBrickGltf,
+        wallPlasterGltf,
+        wallPlasterDoorGltf,
+        wallPlasterWinGltf,
+        wallArchGltf,
+        roof4x6Gltf,
+        overhangPlasterGltf,
+        propBrick2Gltf,
+        floorBrickGltf,
+        roofLogGltf,
+        crateGltf,
+        wagonGltf,
+        fenceGltf,
+        common1Gltf,
+        bushGltf,
+        _ruinCastleGltf,
+        ruinForgeGltf,
+        ruinWellGltf,
+        villageCartGltf,
+        villageStallGltf,
+        villageBarrelGltf,
+        propFirewoodGltf,
+        propLanternGltf,
+        propBannerGltf,
+        propAnvilGltf,
+        propGrindstoneGltf,
+        propCauldronGltf,
+        propPotionsGltf,
+        propHayBaleGltf,
+        propWaterTroughGltf,
+        propWeaponRackGltf,
+        propTrainingDummyGltf,
+        propArcheryTargetGltf,
+        propSignpostGltf,
+        propShieldGltf,
+        propSpearGltf,
+        foliageBushGltf,
+        foliageWildflowersGltf,
+        siegeTentGltf,
+        mushAmethystGltf,
+        _mushConkGltf,
+        _mushBoleteGltf,
+        _mushInkyGltf,
+        palisadeChevalGltf,
+        palisadeStakesGltf,
+        palisadeBarricadeGltf,
+        coniferFirGltf,
+        coniferPineGltf,
+        coniferDead1Gltf,
+        _coniferDead2Gltf,
+        oakGreenGltf,
+        cliffCraggyAGltf,
+        cliffCraggyBGltf,
+        cliffCraggyCGltf,
+        ashenfordTowerGltf,
+        ashenfordWallSegGltf,
+        ruinedWatchtowerGltf,
+        _sunkenOutpostGltf,
+        overgrownWagonGltf,
+        siegeCannonGltf,
+        bioGrassMarramGltf,
+        bioGrassCheatGltf,
+        bioGrassCommonGltf,
+        bioFernDeerGltf,
+        bioFungusMorelGltf,
+        bioFungusBirdGltf,
+        bioDebrisFallenGltf,
+        bioDebrisStumpGltf,
+        bioDebrisRootGltf,
+        bioDebrisLeafGltf,
+        bioOakGltf,
+        bioOakDeadGltf,
+        houseVar1Gltf,
+        houseVar2Gltf,
+        houseVar3Gltf,
+        houseVar4Gltf,
+        fenceSplitRailGltf,
+        cartWoodGltf,
+        barrelClusterGltf,
+        crateClusterGltf,
+        sackPropGltf,
+        bannerGateGltf,
+        weaponRack55Gltf,
+        palisadeLog55Gltf,
+        siegeTent55Gltf,
+        house56Var1Gltf,
+        house56Var2Gltf,
+        house56Var3Gltf,
+        house56Var4Gltf,
+        qvTowerRoofGltf,
+        qvVine1Gltf,
+        qvVine2Gltf,
+        qvVine3Gltf,
+        ruinSmithy56Gltf,
+        ruinApothecary56Gltf,
+        mdStakesRowGltf,
+        fpStallGltf,
+        fpStallCartGltf,
+        fpCrateAppleGltf,
+        fpCrateCarrotGltf,
+        fpBarrelApplesGltf,
+        fpBarrelGltf,
+        fpBarrelHolderGltf,
+        fpCrateWoodGltf,
+        fpBagGltf,
+        fpAnvilLogGltf,
+        fpWhetstoneGltf,
+        fpWorkbenchGltf,
+        fpCauldronGltf,
+        fpLanternWallGltf,
+        fpWeaponStandGltf,
+        fpBannerWallGltf,
+        fpBenchGltf,
+        fpBucketWoodGltf,
+        fpDummyGltf,
+      ],
+      gate56b,
+    ] = await Promise.all([Promise.all(assetPaths.map(loadG)), gate56bPromise]);
     if (this.destroyed) return;
     await yieldToFrame();
     if (this.destroyed) return;
@@ -2415,7 +2525,7 @@ export class DioramaScene {
           inst.computeBoundingSphere();
           inst.frustumCulled = !pm.isTree;
           if (entries.length >= 4) {
-            const lowCount = Math.max(2, Math.round(entries.length * (pm.isTree ? 0.58 : 0.45)));
+            const lowCount = Math.max(2, Math.round(entries.length * (pm.isTree ? 0.38 : 0.28)));
             this.biomeHeavyMeshes.push({ mesh: inst, fullCount: entries.length, lowCount });
             if (this.state.gfxQuality === 'low') inst.count = lowCount;
           }
@@ -2436,215 +2546,310 @@ export class DioramaScene {
       });
     }
 
-    // 3. Oriented Diagonal Pillar Bridges (West Bridge + Z2 Bridge, +0.30m raised deck) + Broken Bridge Visual Ruins
-    const bridgeWoodMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.9, metalness: 0.05 }), this.fogCtrl.uniforms);
-    const bridgeTrimMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x3c2718, roughness: 0.92, metalness: 0.05 }), this.fogCtrl.uniforms);
-    const bridgeStoneMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5e5c56, roughness: 0.92, metalness: 0.06 }), this.fogCtrl.uniforms);
-
-    const plankMats: THREE.Matrix4[] = [];
-    const postMats: THREE.Matrix4[] = [];
-    const pierMats: THREE.Matrix4[] = [];
-    const pillarMats: THREE.Matrix4[] = [];
-    const bridgeLanternStatic = new THREE.Group();
+    // 3. Authoritative Weathered Stone Masonry Bridges (Unified Kit across Broken & Intact Bridges)
+    const bStoneMat = new THREE.MeshStandardMaterial({
+      map: castleWallDiff,
+      normalMap: castleWallNor,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: castleWallRough,
+      color: 0xbcbab4,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.30,
+    });
+    const bTrimMat = new THREE.MeshStandardMaterial({
+      map: castleWallDiff,
+      normalMap: castleWallNor,
+      normalScale: new THREE.Vector2(0.80, 0.80),
+      roughnessMap: castleWallRough,
+      color: 0x9c9ea0,
+      roughness: 0.93,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    });
+    const bridgeMossStoneMat = new THREE.MeshStandardMaterial({
+      map: castleWallDiff,
+      normalMap: castleWallNor,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      color: 0x677058,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.26,
+    });
+    const bridgeDeckCobMat = new THREE.MeshStandardMaterial({
+      map: mossyCobbleDiff,
+      normalMap: mossyCobbleNor,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: mossyCobbleRough,
+      color: 0xa6a89c,
+      roughness: 0.90,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    });
+    const bridgeRepairTimberMat = new THREE.MeshStandardMaterial({
+      map: woodAlbedo,
+      normalMap: woodNor,
+      roughnessMap: woodRough,
+      color: 0x5c422a,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.26,
+    });
+    const bridgeIronMat = new THREE.MeshStandardMaterial({
+      color: 0x2b2d30,
+      roughness: 0.56,
+      metalness: 0.48,
+      envMapIntensity: 0.32,
+    });
     const bridgeLanternGlowMat = applyFogOfWar(new THREE.MeshBasicMaterial({ color: 0xffba5c }), this.fogCtrl.uniforms);
-    const parentBridgeObj = new THREE.Object3D();
-    const childBridgeObj = new THREE.Object3D();
-    const mComb = new THREE.Matrix4();
+    const bridgeLanternStatic = new THREE.Group();
+
+    const addBridgeBox = (
+      parent: THREE.Group,
+      mat: THREE.Material,
+      sx: number,
+      sy: number,
+      sz: number,
+      px: number,
+      py: number,
+      pz: number,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+      uvScale = 0.28
+    ) => {
+      const g = new THREE.BoxGeometry(sx, sy, sz);
+      const norm = g.attributes.normal as THREE.BufferAttribute;
+      const uv = g.attributes.uv as THREE.BufferAttribute;
+      for (let k = 0; k < uv.count; k++) {
+        const nx = Math.abs(norm.getX(k));
+        const ny = Math.abs(norm.getY(k));
+        const u = uv.getX(k);
+        const v = uv.getY(k);
+        if (nx > 0.5) uv.setXY(k, u * sz * uvScale, v * sy * uvScale);
+        else if (ny > 0.5) uv.setXY(k, u * sx * uvScale, v * sz * uvScale);
+        else uv.setXY(k, u * sx * uvScale, v * sy * uvScale);
+      }
+      const m = new THREE.Mesh(g, mat);
+      m.position.set(px, py, pz);
+      m.rotation.set(rx, ry, rz);
+      parent.add(m);
+    };
 
     for (const b of this.state.map.bridges) {
-      parentBridgeObj.position.set(b.x, 0, b.z);
-      parentBridgeObj.rotation.set(0, b.yaw, 0);
-      parentBridgeObj.scale.set(1, 1, 1);
-      parentBridgeObj.updateMatrix();
+      const bStatic = new THREE.Group();
+      const hl = b.halfLength;
+      const deckW = 6.70;
+      const wallLat = 3.64;
 
-      const span = b.halfLength * 2;
-      const width = b.broken ? b.halfWidth * 1.65 : 7.5;
+      // Central cutwater pier rooted deep below riverbed (-2.2m) + triangular upstream/downstream prows + damp waterline moss
+      addBridgeBox(bStatic, bStoneMat, 7.9, 3.15, 2.15, 0, -0.62, 0, 0, 0, 0, 0.28);
+      addBridgeBox(bStatic, bridgeMossStoneMat, 8.15, 0.58, 2.35, 0, -0.30, 0, 0, 0, 0, 0.28);
+      addBridgeBox(bStatic, bTrimMat, 8.4, 0.24, 2.45, 0, 0.88, 0, 0, 0, 0, 0.30);
+      for (const side of [-1, 1]) {
+        addBridgeBox(bStatic, bStoneMat, 1.55, 2.95, 1.55, side * 4.05, -0.72, 0, 0, Math.PI * 0.25, 0, 0.28);
+        addBridgeBox(bStatic, bridgeMossStoneMat, 1.66, 0.56, 1.66, side * 4.05, -0.32, 0, 0, Math.PI * 0.25, 0, 0.28);
+        addBridgeBox(bStatic, bTrimMat, 1.68, 0.20, 1.68, side * 4.05, 0.72, 0, 0, Math.PI * 0.25, 0, 0.30);
+      }
 
-      if (!b.broken) {
-        const bridgeH = 3.2;
-        const bridgeMesh = stoneArchBridgeGltf.scene.clone();
-        prepareMatteMaterials(bridgeMesh, this.fogCtrl.uniforms, {
-          tintHex: 0x676b70,
-          tintStrength: 0.48,
-          envMapIntensity: 0.32,
-          castShadow: false,
-          receiveShadow: true,
-        });
-        bridgeMesh.traverse((o) => {
-          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-          if (m && m.color) m.color.multiplyScalar(0.78);
-        });
-        bridgeMesh.position.set(b.x, 1.24 - 0.84 * bridgeH, b.z);
-        bridgeMesh.rotation.set(0, b.yaw, 0);
-        bridgeMesh.scale.set(7.4 / 0.314, bridgeH / 0.245, (span * 1.18) / 1.0);
-        this.scene.add(bridgeMesh);
-        this.cullableLandmarks.push({ obj: bridgeMesh, x: b.x, z: b.z, maxDistSq: 120 * 120 });
-
-        const cY = Math.cos(b.yaw);
-        const sY = Math.sin(b.yaw);
-        for (const [lxLocal, lzLocal] of [[-width * 0.48, -b.halfLength + 0.55], [width * 0.48, b.halfLength - 0.55]] as const) {
-          const wx = b.x + lxLocal * cY + lzLocal * sY;
-          const wz = b.z - lxLocal * sY + lzLocal * cY;
-          const ly = 0.58 + 0.52;
-          const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 0.24), bridgeTrimMat);
-          post.position.set(wx, ly + 0.5, wz);
-          bridgeLanternStatic.add(post);
-
-          const lantern = propLanternGltf.scene.clone();
-          lantern.position.set(wx, ly + 1.38, wz);
-          lantern.scale.setScalar(1.1);
-          bridgeLanternStatic.add(lantern);
-
-          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 6, 6), bridgeLanternGlowMat);
-          orb.position.set(wx, ly + 1.56, wz);
-          this.scene.add(orb);
-          this.torchFlames.push(orb);
-          this.lightAnchors.push({ pos: new THREE.Vector3(wx, ly + 1.8, wz), color: 0xffa642, intensity: 4.0, distance: 18, requireExplored: true });
+      // Embedded bank abutments + flush stepped masonry shoulders rooted deeply below bank mud (-1.6m) + sloped cobble approach aprons
+      for (const endSign of [-1, 1]) {
+        const zAbut = endSign * (hl - 0.15);
+        addBridgeBox(bStatic, bStoneMat, 8.35, 2.95, 2.75, 0, -0.74, zAbut, 0, 0, 0, 0.28);
+        addBridgeBox(bStatic, bridgeMossStoneMat, 8.50, 0.55, 2.88, 0, -0.34, zAbut, 0, 0, 0, 0.28);
+        // Flush stone shoulder walls seated deeply into bank earth (zero floating protruding slabs)
+        for (const side of [-1, 1]) {
+          addBridgeBox(
+            bStatic,
+            bStoneMat,
+            0.94,
+            2.15,
+            2.35,
+            side * wallLat,
+            -0.25,
+            endSign * (hl + 0.95),
+            0,
+            0,
+            0,
+            0.28
+          );
+          addBridgeBox(
+            bStatic,
+            bTrimMat,
+            1.02,
+            0.18,
+            2.42,
+            side * wallLat,
+            0.86,
+            endSign * (hl + 0.95),
+            0,
+            0,
+            0,
+            0.30
+          );
         }
-        continue;
+        // Sloped worn cobble threshold apron tapering smoothly into the graded 0.54m dirt roadbed
+        addBridgeBox(
+          bStatic,
+          bridgeDeckCobMat,
+          deckW,
+          0.32,
+          2.65,
+          0,
+          0.38,
+          endSign * (hl + 1.25),
+          endSign * 0.055,
+          0,
+          0,
+          0.42
+        );
+      }
+
+      // 2 Vaulted Stone Arches & Proud Voussoir Arch Rings framing upstream/downstream faces
+      for (const baySign of [-1, 1]) {
+        const bayCenterZ = baySign * (hl * 0.50);
+        const bayHalfSpan = hl * 0.42;
+        const vSteps = 9;
+        for (let vi = 0; vi < vSteps; vi++) {
+          const theta = 0.12 * Math.PI + (vi / (vSteps - 1)) * 0.76 * Math.PI;
+          const vz = bayCenterZ + Math.cos(theta) * bayHalfSpan * baySign;
+          const vy = -0.36 + Math.sin(theta) * 1.12;
+          const pitch = (Math.PI * 0.5 - theta) * 0.48 * baySign;
+          // Vault barrel under deck
+          addBridgeBox(bStatic, bStoneMat, 7.65, 0.36, 1.05, 0, vy, vz, pitch, 0, 0, 0.28);
+          // Proud upstream/downstream stone voussoir faces
+          for (const side of [-1, 1]) {
+            addBridgeBox(bStatic, bTrimMat, 0.44, 0.44, 0.96, side * 3.82, vy + 0.04, vz, pitch, 0, 0, 0.30);
+          }
+        }
+      }
+
+      // Segmented Arched Cobble Road Deck + Spandrel Walls matching evalBridgeDeckY(b, along) with smooth arch pitch
+      const segs = 10;
+      const segLen = (hl * 2) / segs;
+      for (let si = 0; si < segs; si++) {
+        const zMid = -hl + (si + 0.5) * segLen;
+        const yPrev = evalBridgeDeckY(b, zMid - segLen * 0.5);
+        const yNext = evalBridgeDeckY(b, zMid + segLen * 0.5);
+        const deckY = evalBridgeDeckY(b, zMid);
+        const deckPitch = -Math.atan2(yNext - yPrev, segLen);
+        const isBreachBay = Boolean(b.broken) && Math.abs(zMid) < 3.05;
+        if (!isBreachBay) {
+          addBridgeBox(bStatic, bridgeDeckCobMat, deckW, 0.32, segLen + 0.14, 0, deckY - 0.16, zMid, deckPitch, 0, 0, 0.42);
+          for (const side of [-1, 1]) {
+            addBridgeBox(bStatic, bStoneMat, 0.88, Math.max(0.75, deckY + 0.35), segLen + 0.10, side * wallLat, (deckY - 0.35) * 0.5, zMid, 0, 0, 0, 0.28);
+          }
+        } else {
+          // Recessed damaged stone saddle over central cutwater so timber stringers rest visibly in stone beam pockets
+          for (const side of [-1, 1]) {
+            addBridgeBox(bStatic, bStoneMat, 0.88, 0.55, segLen + 0.04, side * wallLat, 0.18, zMid, 0, 0, 0, 0.28);
+          }
+        }
       }
 
       if (b.broken) {
-        // Canonical 2-Arch Weathered Grey Stone Bridge (prologue_05.png): grey masonry arches, central cutwater pier, broken parapets & walkable emergency timber planks
-        const bbStatic = new THREE.Group();
-        const stoneTex = this.villageStoneTextures?.stoneAlbedo ?? null;
-        const stoneNor = this.villageStoneTextures?.stoneNor ?? null;
-        const cobTex = this.villageStoneTextures?.cobbleAlbedo ?? null;
-        const cobNor = this.villageStoneTextures?.cobbleNor ?? null;
-        const archStoneMat = new THREE.MeshStandardMaterial({
-          map: stoneTex,
-          normalMap: stoneNor,
-          normalScale: new THREE.Vector2(0.75, 0.75),
-          color: 0xd0d4da,
-          roughness: 0.90,
-          metalness: 0.04,
-        });
-        const trimMat = new THREE.MeshStandardMaterial({
-          map: stoneTex,
-          normalMap: stoneNor,
-          color: 0xb0b5bc,
-          roughness: 0.91,
-          metalness: 0.05,
-        });
-        const deckCobMat = new THREE.MeshStandardMaterial({
-          map: cobTex ?? stoneTex,
-          normalMap: cobNor ?? stoneNor,
-          color: 0xc2c6cc,
-          roughness: 0.88,
-          metalness: 0.04,
-        });
-        const wreckTimberMat = new THREE.MeshStandardMaterial({ color: 0x5c3e26, roughness: 0.91, metalness: 0.04 });
-
-        const addBBox = (mat: THREE.Material, sx: number, sy: number, sz: number, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0) => {
-          const g = new THREE.BoxGeometry(sx, sy, sz);
-          const norm = g.attributes.normal as THREE.BufferAttribute;
-          const uv = g.attributes.uv as THREE.BufferAttribute;
-          for (let k = 0; k < uv.count; k++) {
-            const nx = Math.abs(norm.getX(k));
-            const ny = Math.abs(norm.getY(k));
-            const u = uv.getX(k);
-            const v = uv.getY(k);
-            if (nx > 0.5) uv.setXY(k, u * sz * 0.3, v * sy * 0.3);
-            else if (ny > 0.5) uv.setXY(k, u * sx * 0.3, v * sz * 0.3);
-            else uv.setXY(k, u * sx * 0.3, v * sy * 0.3);
-          }
-          const m = new THREE.Mesh(g, mat);
-          m.position.set(px, py, pz);
-          m.rotation.set(rx, ry, rz);
-          bbStatic.add(m);
-        };
-
-        // Central triangular-nosed cutwater pier rising cleanly out of foaming river
-        addBBox(archStoneMat, 8.6, 2.75, 2.3, 0, -0.45, 0);
-        addBBox(trimMat, 9.0, 0.35, 2.6, 0, 0.72, 0);
-        addBBox(archStoneMat, 1.75, 2.55, 1.75, -4.3, -0.52, 0, 0, Math.PI * 0.25, 0);
-        addBBox(archStoneMat, 1.75, 2.55, 1.75, 4.3, -0.52, 0, 0, Math.PI * 0.25, 0);
-
-        // South & North abutments anchored cleanly into riverbanks
-        addBBox(archStoneMat, 9.2, 2.35, 2.6, 0, -0.48, 9.6);
-        addBBox(archStoneMat, 9.2, 2.35, 2.6, 0, -0.48, -9.6);
-
-        // Twin weathered grey stone masonry arches
-        for (const sign of [1, -1]) {
-          const zMid = sign * 5.0;
-          const archR = 3.7;
-          const vCount = 9;
-          for (let vi = 0; vi < vCount; vi++) {
-            const theta = 0.14 * Math.PI + (vi / (vCount - 1)) * 0.72 * Math.PI;
-            const vz = zMid + Math.cos(theta) * archR * sign;
-            const vy = -0.38 + Math.sin(theta) * 1.15;
-            if (sign === -1 && Math.abs(vz) < 2.2) continue;
-            if (sign === 1 && vz < 2.0) continue;
-            const pitch = (Math.PI * 0.5 - theta) * 0.45 * sign;
-            addBBox(trimMat, 8.2, 0.42, 0.92, 0, vy, vz, pitch, 0, 0);
+        // Structurally Supported Emergency Oak Timber Repair Deck across Central Breach (z: -3.4..+3.4)
+        for (const bx of [-2.05, -0.68, 0.68, 2.05]) {
+          addBridgeBox(bStatic, bridgeRepairTimberMat, 0.28, 0.28, 7.2, bx, evalBridgeDeckY(b, 0) - 0.25, 0, 0, 0, 0, 0.5);
+        }
+        const plankCount = 10;
+        for (let pi = 0; pi < plankCount; pi++) {
+          const pz = -3.05 + (pi / (plankCount - 1)) * 6.10;
+          const pyTop = evalBridgeDeckY(b, pz);
+          const jX = ((pi * 37) % 5) * 0.045 - 0.09;
+          const jYaw = (((pi * 17) % 7) - 3) * 0.012;
+          const pWidth = 5.45 + ((pi * 13) % 3) * 0.14;
+          addBridgeBox(bStatic, bridgeRepairTimberMat, pWidth, 0.14, 0.54, jX, pyTop - 0.07, pz, 0, jYaw, 0, 0.55);
+          // Iron strap plates & bolt heads fastening plank ends to outer stringers
+          for (const sSign of [-1, 1]) {
+            addBridgeBox(bStatic, bridgeIronMat, 0.34, 0.03, 0.16, jX + sSign * 2.05, pyTop + 0.012, pz, 0, jYaw, 0, 0.5);
           }
         }
 
-        // Flanking South spandrel walls, cobblestone approach deck & low notched grey parapets
-        addBBox(archStoneMat, 1.05, 1.45, 6.8, -3.7, 0.1, 6.9);
-        addBBox(archStoneMat, 1.05, 1.45, 6.8, 3.7, 0.1, 6.9);
-        addBBox(deckCobMat, 6.6, 0.28, 7.2, 0, 0.46, 7.0);
-        addBBox(trimMat, 0.65, 0.72, 3.2, -3.8, 1.0, 8.4);
-        addBBox(trimMat, 0.65, 0.56, 2.1, -3.8, 0.92, 5.1);
-        addBBox(trimMat, 0.65, 0.72, 4.4, 3.8, 1.0, 7.6);
-        addBBox(trimMat, 0.65, 0.46, 1.6, 3.8, 0.88, 4.2);
-
-        // North bank stone span & low weathered parapets
-        addBBox(archStoneMat, 1.05, 1.35, 6.8, -3.7, 0.08, -6.9);
-        addBBox(archStoneMat, 1.05, 1.35, 6.8, 3.7, 0.08, -6.9);
-        addBBox(deckCobMat, 6.6, 0.28, 7.2, 0, 0.46, -7.0);
-        addBBox(trimMat, 0.65, 0.70, 3.6, -3.8, 0.96, -8.2);
-        addBBox(trimMat, 0.65, 0.62, 2.8, 3.8, 0.92, -8.4);
-
-        // Walkable emergency timber stringer beams & cross-planks spanning central breach (z: -3.6..+3.6 at y ~ 0.64m)
-        for (const bx of [-2.0, -0.68, 0.68, 2.0]) {
-          addBBox(wreckTimberMat, 0.32, 0.24, 7.8, bx, 0.48, 0);
-        }
-        for (let pz = -3.3; pz <= 3.3; pz += 0.74) {
-          addBBox(wreckTimberMat, 5.2, 0.14, 0.58, (Math.abs(pz * 3) % 0.16) - 0.08, 0.64, pz, 0, Math.sin(pz * 2.1) * 0.03, 0);
-        }
-        // Fallen stone rubble in water beneath central breach
-        for (const [rx, rz, rs] of [[-1.8, -1.6, 1.05], [1.9, -1.1, 0.95], [0.2, 2.1, 0.9], [-2.4, 1.4, 0.85]] as const) {
-          addBBox(trimMat, rs * 1.2, rs * 0.75, rs, rx, WATER_LEVEL + 0.02, rz, 0.3, rx * 0.9, 0.25);
+        // Intact abutment pilasters + surviving notched parapet sections + fractured mid-span stubs
+        for (const endSign of [-1, 1]) {
+          const zPil = endSign * (hl - 0.45);
+          const pBaseY = evalBridgeDeckY(b, zPil);
+          for (const side of [-1, 1]) {
+            // Heavy square entrance pilaster + bevel cap
+            addBridgeBox(bStatic, bStoneMat, 0.90, 1.24, 0.90, side * wallLat, pBaseY + 0.58, zPil, 0, 0, 0, 0.28);
+            addBridgeBox(bStatic, bTrimMat, 1.04, 0.18, 1.04, side * wallLat, pBaseY + 1.24, zPil, 0, 0, 0, 0.30);
+            // Surviving parapet wall + coping over abutment bay (|along|: 5.4 .. hl-0.7)
+            const zOuterMid = endSign * (hl * 0.72);
+            const outerY = evalBridgeDeckY(b, zOuterMid);
+            addBridgeBox(bStatic, bStoneMat, 0.58, 0.86, 3.8, side * wallLat, outerY + 0.41, zOuterMid, 0, 0, 0, 0.28);
+            addBridgeBox(bStatic, bTrimMat, 0.70, 0.15, 3.85, side * wallLat, outerY + 0.89, zOuterMid, 0, 0, 0, 0.30);
+            // Jagged fractured wall stub framing the breach edge
+            const zStub = endSign * 4.45;
+            const stubY = evalBridgeDeckY(b, zStub);
+            const stubH = side === endSign ? 0.54 : 0.40;
+            addBridgeBox(bStatic, bTrimMat, 0.56, stubH, 1.45, side * wallLat, stubY + stubH * 0.5, zStub, 0, 0, side * 0.04, 0.28);
+          }
         }
 
-        const brokenBridgeGroup = new THREE.Group();
-        brokenBridgeGroup.position.set(b.x, 0, b.z);
-        brokenBridgeGroup.rotation.set(0, b.yaw, 0);
-        brokenBridgeGroup.add(mergeStaticByMaterial(bbStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true }));
-        this.scene.add(brokenBridgeGroup);
-        this.cullableLandmarks.push({ obj: brokenBridgeGroup, x: b.x, z: b.z, maxDistSq: 135 * 135 });
-        continue;
+        // Fallen carved masonry rubble blocks resting cleanly in eroded shallows/riverbank below breach
+        for (const [rx, ry, rz, sx, sy, sz, rotY] of [
+          [-2.3, WATER_LEVEL + 0.04, -1.7, 1.15, 0.65, 0.92, 0.45],
+          [2.1, WATER_LEVEL + 0.02, 1.8, 1.05, 0.58, 0.88, -0.72],
+          [-5.2, WATER_LEVEL + 0.10, 4.6, 0.95, 0.55, 0.82, 0.92],
+          [5.0, WATER_LEVEL + 0.12, -4.4, 0.98, 0.56, 0.84, -0.38],
+        ] as const) {
+          addBridgeBox(bStatic, bTrimMat, sx, sy, sz, rx, ry, rz, 0.12, rotY, 0.08, 0.30);
+        }
+      } else {
+        // Intact Bridge: Continuous dressed stone parapets, overhanging coping stones & entrance/center pilasters
+        for (const side of [-1, 1]) {
+          for (let si = 0; si < segs; si++) {
+            const zMid = -hl + (si + 0.5) * segLen;
+            const yPrev = evalBridgeDeckY(b, zMid - segLen * 0.5);
+            const yNext = evalBridgeDeckY(b, zMid + segLen * 0.5);
+            const deckY = evalBridgeDeckY(b, zMid);
+            const deckPitch = -Math.atan2(yNext - yPrev, segLen);
+            addBridgeBox(bStatic, bStoneMat, 0.58, 0.88, segLen + 0.12, side * wallLat, deckY + 0.42, zMid, deckPitch, 0, 0, 0.28);
+            addBridgeBox(bStatic, bTrimMat, 0.70, 0.16, segLen + 0.14, side * wallLat, deckY + 0.90, zMid, deckPitch, 0, 0, 0.30);
+          }
+          for (const zPil of [-hl + 0.45, 0, hl - 0.45]) {
+            const pBaseY = evalBridgeDeckY(b, zPil);
+            addBridgeBox(bStatic, bStoneMat, 0.90, 1.24, 0.90, side * wallLat, pBaseY + 0.58, zPil, 0, 0, 0, 0.28);
+            addBridgeBox(bStatic, bTrimMat, 1.04, 0.18, 1.04, side * wallLat, pBaseY + 1.24, zPil, 0, 0, 0, 0.30);
+          }
+        }
+
+        // Corner entrance lanterns seated atop abutment pilasters
+        const cY = Math.cos(b.yaw);
+        const sY = Math.sin(b.yaw);
+        for (const [lxLocal, lzLocal] of [[-wallLat, -hl + 0.45], [wallLat, hl - 0.45]] as const) {
+          const wx = b.x + lxLocal * cY + lzLocal * sY;
+          const wz = b.z - lxLocal * sY + lzLocal * cY;
+          const ly = evalBridgeDeckY(b, lzLocal) + 1.32;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), bridgeRepairTimberMat);
+          post.position.set(wx, ly + 0.50, wz);
+          bridgeLanternStatic.add(post);
+
+          const lantern = propLanternGltf.scene.clone();
+          lantern.position.set(wx, ly + 1.04, wz);
+          lantern.scale.setScalar(1.05);
+          bridgeLanternStatic.add(lantern);
+
+          const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6), bridgeLanternGlowMat);
+          orb.position.set(wx, ly + 1.20, wz);
+          this.scene.add(orb);
+          this.torchFlames.push(orb);
+          this.lightAnchors.push({ pos: new THREE.Vector3(wx, ly + 1.45, wz), color: 0xffa642, intensity: 4.0, distance: 18, requireExplored: true });
+        }
       }
 
-      for (const sz of [-b.halfLength + 0.4, b.halfLength - 0.4]) {
-        childBridgeObj.position.set(0, -0.1, sz);
-        childBridgeObj.rotation.set(0, 0, 0);
-        childBridgeObj.scale.set(width + 0.7, 1.55, 1.25);
-        childBridgeObj.updateMatrix();
-        mComb.multiplyMatrices(parentBridgeObj.matrix, childBridgeObj.matrix);
-        pierMats.push(mComb.clone());
-      }
+      const bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set(b.x, 0, b.z);
+      bridgeGroup.rotation.set(0, b.yaw, 0);
+      bridgeGroup.add(mergeStaticByMaterial(bStatic, this.fogCtrl.uniforms, { castShadow: true, receiveShadow: true, frustumCulled: true }));
+      this.scene.add(bridgeGroup);
+      this.cullableLandmarks.push({ obj: bridgeGroup, x: b.x, z: b.z, maxDistSq: 165 * 165 });
     }
 
-    const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const addInstancedBox = (mats: THREE.Matrix4[], mat: THREE.Material, cast: boolean, recv: boolean) => {
-      if (mats.length === 0) return;
-      const im = new THREE.InstancedMesh(unitBoxGeo, mat, mats.length);
-      mats.forEach((m, idx) => im.setMatrixAt(idx, m));
-      im.instanceMatrix.needsUpdate = true;
-      im.castShadow = cast;
-      im.receiveShadow = recv;
-      im.computeBoundingSphere();
-      im.frustumCulled = true;
-      this.scene.add(im);
-    };
-    addInstancedBox(plankMats, bridgeWoodMat, false, true);
-    addInstancedBox(postMats, bridgeTrimMat, false, false);
-    addInstancedBox(pierMats, bridgeStoneMat, false, true);
-    for (const im of createInstancedAsset(ruinCastleGltf.scene, pillarMats, this.fogCtrl.uniforms, { tintHex: 0x625f58, tintStrength: 0.35, castShadow: false, receiveShadow: true })) {
-      this.scene.add(im);
-    }
+    // Shared trimmed bridge stone/timber fallback materials used by Waystation hearths & benches below
+    const bridgeTrimMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x3c2718, roughness: 0.92, metalness: 0.05 }), this.fogCtrl.uniforms);
+    const bridgeStoneMat = applyFogOfWar(new THREE.MeshStandardMaterial({ color: 0x5e5c56, roughness: 0.92, metalness: 0.06 }), this.fogCtrl.uniforms);
     this.scene.add(mergeStaticByMaterial(bridgeLanternStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: false, frustumCulled: true }));
 
     // 4. SW Valenhold Road (Cut Off 4m off centerline) Rockslide + Signpost + Stakes + Wrecked Cart
@@ -2994,113 +3199,277 @@ export class DioramaScene {
         }
       }
 
-      // River 1 reeds & Broken Bridge mossy bank logs
-      for (let x = 90; x <= 710; x += 4.5) {
-        for (const side of [-1, 1]) {
-          const rx = x + (bioRand() - 0.5) * 3.2;
-          const rz = map.river1CenterZ(rx) + side * (5.2 + bioRand() * 2.4);
-          if (z1CommonReeds.length < 380 && isGoodGround(rx, rz, true)) {
-            z1CommonReeds.push(mkMatrix(rx, map.getHeight(rx, rz) - 0.06, rz, bioRand() * Math.PI * 2, 0.50 + bioRand() * 0.22));
-            z1ReedCols.push(pickPal(z1Palette));
+      // Contract B4: Mask-driven Ecological Riverbank & Wetland Dressing (Macro boulders/roots -> Meso reeds/cattails -> Micro tufts)
+      const isClearOfBridgeOrRoad = (x: number, z: number, minRoadM = 4.5): boolean => {
+        if (x < 16 || x > WORLD_WIDTH - 16 || z < 16 || z > WORLD_DEPTH - 16) return false;
+        if (map.getRoadBlend(x, z) > 0.16 || map.getDistanceToRoadM(x, z) < minRoadM) return false;
+        for (const b of map.bridges) {
+          const loc = map.toBridgeLocal(x, z, b);
+          if (Math.abs(loc.across) < 4.4 && Math.abs(loc.along) < b.halfLength + 3.2) return false;
+        }
+        // Keep Tamsin camp interior & east causeway gate clear
+        if (Math.hypot(x - 467.2, z - 538.5) < 8.8) return false;
+        if (Math.hypot(x - 466.2, z - 544.8) < 4.5) return false;
+        return true;
+      };
+
+      const rockVariants = [
+        gate56b.rock_moss_01.scene,
+        gate56b.rock_moss_02.scene,
+        gate56b.rock_moss_03.scene,
+        gate56b.rock_moss_04.scene,
+        gate56b.rock_moss_05.scene,
+        gate56b.rock_moss_06.scene,
+      ];
+      const z1RockMats: THREE.Matrix4[][] = [[], [], [], [], [], []];
+      const z2RockMats: THREE.Matrix4[][] = [[], [], [], [], [], []];
+      const pushRock = (targetArr: THREE.Matrix4[][], variant: number, x: number, y: number, z: number, yaw: number, sc: number, pitch = 0, roll = 0) => {
+        bioDummy.position.set(x, y, z);
+        bioDummy.rotation.set(pitch, yaw, roll);
+        bioDummy.scale.set(sc, sc * (0.82 + bioRand() * 0.25), sc);
+        bioDummy.updateMatrix();
+        targetArr[variant % 6].push(bioDummy.matrix.clone());
+      };
+
+      // 1) Half-submerged channel & shallows mossy boulders synced with WaterShader obstacle wake positions
+      for (const ob of computeRiverWaterObstacles(map)) {
+        const tgt = ob.z >= ZONE_1_MIN_Z ? z1RockMats : z2RockMats;
+        pushRock(tgt, ob.variant, ob.x, WATER_LEVEL - 0.26, ob.z, ob.yaw, ob.scale, (bioRand() - 0.5) * 0.18, (bioRand() - 0.5) * 0.18);
+      }
+
+      // 2) Eroded bank & bridge wing-wall mossy boulder clusters (Broken Bridge, West Bridge, Z2 Bridge)
+      for (const b of map.bridges) {
+        const cY = Math.cos(b.yaw);
+        const sY = Math.sin(b.yaw);
+        const tgt = b.z >= ZONE_1_MIN_Z ? z1RockMats : z2RockMats;
+        for (const endSign of [-1, 1]) {
+          for (const side of [-1, 1]) {
+            const cx = b.x + side * 6.8 * cY + endSign * (b.halfLength - 1.2) * sY;
+            const cz = b.z - side * 6.8 * sY + endSign * (b.halfLength - 1.2) * cY;
+            const clusterN = b.broken ? 4 : 3;
+            for (let k = 0; k < clusterN; k++) {
+              const rx = cx + (bioRand() - 0.5) * 3.4;
+              const rz = cz + (bioRand() - 0.5) * 3.2;
+              if (!isClearOfBridgeOrRoad(rx, rz, 4.8)) continue;
+              const sc = 0.72 + bioRand() * 0.85;
+              const gy = Math.max(WATER_LEVEL - 0.12, map.getHeight(rx, rz));
+              pushRock(tgt, k + (side > 0 ? 3 : 0), rx, gy - 0.14, rz, bioRand() * Math.PI * 2, sc, (bioRand() - 0.5) * 0.22, (bioRand() - 0.5) * 0.22);
+            }
           }
         }
+      }
+
+      // 3) Sunken Outpost waterline & ruin mossy boulders
+      for (const [bx, bz, sc, varIdx] of [
+        [456.8, 550.2, 1.35, 0],
+        [449.2, 548.5, 1.15, 2],
+        [444.2, 551.8, 1.25, 4],
+        [442.5, 556.8, 1.05, 1],
+        [434.8, 560.2, 1.40, 3],
+        [439.2, 564.5, 1.10, 5],
+        [449.5, 563.8, 1.20, 0],
+        [458.5, 556.4, 1.15, 2],
+      ] as const) {
+        const gy = Math.max(SWAMP_WATER_LEVEL - 0.22, map.getHeight(bx, bz));
+        pushRock(z2RockMats, varIdx, bx, gy - 0.14, bz, bx * 0.6, sc, 0.06, -0.05);
+      }
+
+      for (let vi = 0; vi < 6; vi++) {
+        for (const im of createInstancedAsset(rockVariants[vi], z1RockMats[vi], this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true })) {
+          im.computeBoundingBox();
+          im.computeBoundingSphere();
+          if (z1RockMats[vi].length >= 3) {
+            const lowCount = Math.max(1, Math.round(z1RockMats[vi].length * 0.48));
+            this.biomeHeavyMeshes.push({ mesh: im, fullCount: z1RockMats[vi].length, lowCount });
+            if (this.state.gfxQuality === 'low') im.count = lowCount;
+          }
+          z1WildGroup.add(im);
+        }
+        for (const im of createInstancedAsset(rockVariants[vi], z2RockMats[vi], this.fogCtrl.uniforms, { tintHex: 0x606658, tintStrength: 0.22, castShadow: false, receiveShadow: true })) {
+          im.computeBoundingBox();
+          im.computeBoundingSphere();
+          if (z2RockMats[vi].length >= 3) {
+            const lowCount = Math.max(1, Math.round(z2RockMats[vi].length * 0.48));
+            this.biomeHeavyMeshes.push({ mesh: im, fullCount: z2RockMats[vi].length, lowCount });
+            if (this.state.gfxQuality === 'low') im.count = lowCount;
+          }
+          z2Group.add(im);
+        }
+      }
+
+      // STRICTLY 2 hero_single_root placements total (1 Broken Bridge bank, 1 Sunken Outpost mire shore; NEVER mass-instanced!)
+      for (const [hx, hz, hyaw, hscale, tgtGroup] of [
+        [BROKEN_BRIDGE_POS.x - 9.8, BROKEN_BRIDGE_POS.z + 10.6, 0.58, 1.02, z1WildGroup],
+        [SWAMP_BASIN_CENTER.x - 6.0, SWAMP_BASIN_CENTER.z + 7.2, 1.45, 1.12, z2Group],
+      ] as const) {
+        if (!map.riverInfoAt(hx, hz).inRiver) {
+          const heroRoot = gate56b.hero_single_root.scene.clone();
+          prepareMatteMaterials(heroRoot, this.fogCtrl.uniforms, { tintHex: 0x4b4236, tintStrength: 0.25, castShadow: false, receiveShadow: true });
+          heroRoot.position.set(hx, Math.max(WATER_LEVEL + 0.02, map.getHeight(hx, hz)) - 0.12, hz);
+          heroRoot.rotation.set(0.06, hyaw, -0.04);
+          heroRoot.scale.setScalar(hscale);
+          tgtGroup.add(heroRoot);
+        }
+      }
+
+      // Mossy fallen logs half-submerged along Broken Bridge, Intact Bridges & Sunken Outpost shorelines
+      for (const [lx, lz, lyaw] of [
+        [BROKEN_BRIDGE_POS.x + 8.6, BROKEN_BRIDGE_POS.z + 7.2, 0.42],
+        [BROKEN_BRIDGE_POS.x - 8.4, BROKEN_BRIDGE_POS.z - 8.8, -0.58],
+        [WEST_BRIDGE_POS.x + 8.8, WEST_BRIDGE_POS.z + 6.4, 0.85],
+      ] as const) {
+        const ly = Math.max(WATER_LEVEL - 0.10, map.getHeight(lx, lz));
+        z1Fallen.push(mkMatrix(lx, ly - 0.08, lz, lyaw, 1.08));
       }
       for (const [lx, lz, lyaw] of [
-        [BROKEN_BRIDGE_POS.x - 7.8, BROKEN_BRIDGE_POS.z + 10.6, 0.42],
-        [BROKEN_BRIDGE_POS.x + 8.4, BROKEN_BRIDGE_POS.z - 10.2, -0.58],
+        [SWAMP_BASIN_CENTER.x - 8.8, SWAMP_BASIN_CENTER.z + 12.2, 0.72],
+        [SWAMP_BASIN_CENTER.x + 7.4, SWAMP_BASIN_CENTER.z + 11.4, -0.84],
+        [Z2_BRIDGE_POS.x - 8.4, Z2_BRIDGE_POS.z - 6.8, 0.35],
       ] as const) {
-        if (!map.riverInfoAt(lx, lz).inRiver) {
-          z1Fallen.push(mkMatrix(lx, map.getHeight(lx, lz) - 0.06, lz, lyaw, 1.08));
-        }
+        const ly = Math.max(SWAMP_WATER_LEVEL - 0.14, map.getHeight(lx, lz));
+        z2Fallen.push(mkMatrix(lx, ly - 0.08, lz, lyaw, 1.05));
       }
 
-      for (let x = 130; x <= 680; x += 5.0) {
+      // Mask-driven clustered wetland grass tufts, river reeds & tall cattails (WetlandFoliage.ts)
+      const z1WetGrassMats: THREE.Matrix4[] = [];
+      const z1WetReedMats: THREE.Matrix4[] = [];
+      const z1CattailMats: THREE.Matrix4[] = [];
+      const z2WetGrassMats: THREE.Matrix4[] = [];
+      const z2WetReedMats: THREE.Matrix4[] = [];
+      const z2CattailMats: THREE.Matrix4[] = [];
+
+      const pushCluster = (
+        arr: THREE.Matrix4[],
+        cap: number,
+        cx: number,
+        cz: number,
+        count: number,
+        spreadR: number,
+        scMin: number,
+        scMax: number,
+        allowShallowWater = false,
+        waterSurfaceY = WATER_LEVEL
+      ) => {
+        for (let k = 0; k < count && arr.length < cap; k++) {
+          const ang = bioRand() * Math.PI * 2;
+          const dist = Math.sqrt(bioRand()) * spreadR;
+          const px = cx + Math.cos(ang) * dist;
+          const pz = cz + Math.sin(ang) * dist;
+          if (!isClearOfBridgeOrRoad(px, pz, 5.4)) continue;
+          if (map.getSlopeDeg(px, pz) > 28) continue;
+          const h = map.getHeight(px, pz);
+          if (!allowShallowWater && h < waterSurfaceY + 0.02) continue;
+          if (allowShallowWater && h < waterSurfaceY - 0.24) continue;
+          arr.push(mkMatrix(px, h - 0.04, pz, bioRand() * Math.PI * 2, scMin + bioRand() * (scMax - scMin)));
+        }
+      };
+
+      // River 1 organic cluster centers along bends + framing Broken Bridge & West Bridge banks
+      for (let x = 86; x <= 716; x += 14.5) {
+        const jx = x + (bioRand() - 0.5) * 9.0;
+        const rc = map.river1CenterZ(jx);
         for (const side of [-1, 1]) {
-          const rx = x + (bioRand() - 0.5) * 3.4;
-          const rz = map.river2CenterZ(rx) + side * (5.4 + bioRand() * 2.4);
-          if (z2CommonReeds.length < 320 && isGoodGround(rx, rz, true)) {
-            z2CommonReeds.push(mkMatrix(rx, map.getHeight(rx, rz) - 0.06, rz, bioRand() * Math.PI * 2, 0.50 + bioRand() * 0.22));
-            z2ReedCols.push(pickPal(z2Palette));
+          if (bioRand() > 0.72 && Math.abs(jx - BROKEN_BRIDGE_POS.x) > 22 && Math.abs(jx - WEST_BRIDGE_POS.x) > 22) continue;
+          const bankZ = rc + side * (4.4 + bioRand() * 2.1);
+          pushCluster(z1CattailMats, 220, jx, bankZ, 2 + Math.floor(bioRand() * 3), 1.75, 0.88, 1.24, true, WATER_LEVEL);
+          pushCluster(z1WetReedMats, 440, jx + (bioRand() - 0.5) * 2.5, rc + side * (5.2 + bioRand() * 2.3), 4 + Math.floor(bioRand() * 4), 2.35, 0.85, 1.28, true, WATER_LEVEL);
+          pushCluster(z1WetGrassMats, 640, jx + (bioRand() - 0.5) * 3.0, rc + side * (6.2 + bioRand() * 3.2), 5 + Math.floor(bioRand() * 4), 2.8, 0.90, 1.32, false, WATER_LEVEL);
+          if (bioRand() < 0.38 && z1Ferns.length < 360) {
+            const fx = jx + (bioRand() - 0.5) * 3.0;
+            const fz = rc + side * (6.8 + bioRand() * 2.8);
+            if (isClearOfBridgeOrRoad(fx, fz, 5.8) && map.getHeight(fx, fz) > WATER_LEVEL + 0.08) {
+              z1Ferns.push(mkMatrix(fx, map.getHeight(fx, fz) - 0.02, fz, bioRand() * Math.PI * 2, 0.95 + bioRand() * 0.35));
+              z1FernCols.push(pickPal(z1Palette));
+            }
           }
         }
       }
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const rad = 18.2 + (i % 4) * 2.5;
-        const sx = SWAMP_BASIN_CENTER.x + Math.cos(a) * rad;
-        const sz = SWAMP_BASIN_CENTER.z + Math.sin(a) * rad;
-        if (!isGoodGround(sx, sz, true)) continue;
-        if (z2CommonReeds.length < 320) {
-          z2CommonReeds.push(mkMatrix(sx, map.getHeight(sx, sz) - 0.06, sz, bioRand() * Math.PI * 2, 0.52 + bioRand() * 0.20));
-          z2ReedCols.push(pickPal(z2Palette));
-        }
-        if (i % 4 === 0 && z2Roots.length < 12) {
-          z2Roots.push(mkMatrix(sx + 0.6, map.getHeight(sx + 0.6, sz) - 0.08, sz, a, 0.88 + bioRand() * 0.25));
-        }
-        if (i % 6 === 0 && z2Morel.length < 18) {
-          z2Morel.push(mkMatrix(sx - 0.7, map.getHeight(sx - 0.7, sz + 0.4) - 0.02, sz + 0.4, a, 2.4 + bioRand() * 0.8));
-        }
-        if (i % 12 === 0 && z2Bird.length < 8) {
-          z2Bird.push(mkMatrix(sx + 0.4, map.getHeight(sx + 0.4, sz - 0.5) - 0.01, sz - 0.5, a, 4.4 + bioRand() * 1.0));
+
+      // Extra hero cattail, reed & fern pockets framing Broken Bridge & West Bridge banks (outside roadbed & deck)
+      for (const b of [map.bridges[0], map.bridges[1]]) {
+        if (!b) continue;
+        const cY = Math.cos(b.yaw);
+        const sY = Math.sin(b.yaw);
+        for (const endSign of [-1, 1]) {
+          for (const side of [-1, 1]) {
+            const cx = b.x + side * 6.2 * cY + endSign * (b.halfLength - 2.8) * sY;
+            const cz = b.z - side * 6.2 * sY + endSign * (b.halfLength - 2.8) * cY;
+            pushCluster(z1CattailMats, 260, cx, cz, 5, 2.05, 1.02, 1.36, true, WATER_LEVEL);
+            pushCluster(z1WetReedMats, 480, cx + side * 1.1, cz, 6, 2.45, 1.00, 1.38, true, WATER_LEVEL);
+            pushCluster(z1WetGrassMats, 680, cx + side * 1.7, cz + endSign * 1.4, 7, 2.8, 0.98, 1.40, false, WATER_LEVEL);
+          }
         }
       }
 
-      // Half-submerged wet slate river stones (+1 draw call across River 1/2 & Broken Bridge pier)
-      const stoneMats: THREE.Matrix4[] = [];
-      const nearAnyBridge = (x: number, z: number) =>
-        Math.hypot(x - BROKEN_BRIDGE_POS.x, z - BROKEN_BRIDGE_POS.z) < 7.5 ||
-        Math.hypot(x - WEST_BRIDGE_POS.x, z - WEST_BRIDGE_POS.z) < 7.0 ||
-        Math.hypot(x - Z2_BRIDGE_POS.x, z - Z2_BRIDGE_POS.z) < 7.0;
-      const pushRiverStone = (sx: number, sz: number, scaleBase: number) => {
-        bioDummy.position.set(sx, WATER_LEVEL - 0.14, sz);
-        bioDummy.rotation.set(bioRand() * 0.4, bioRand() * Math.PI * 2, bioRand() * 0.4);
-        bioDummy.scale.set(scaleBase * (1.0 + bioRand() * 0.5), scaleBase * 0.52, scaleBase * (0.9 + bioRand() * 0.4));
-        bioDummy.updateMatrix();
-        stoneMats.push(bioDummy.matrix.clone());
+      // River 2 organic cluster centers
+      for (let x = 132; x <= 680; x += 16.0) {
+        const jx = x + (bioRand() - 0.5) * 9.0;
+        const rc = map.river2CenterZ(jx);
+        for (const side of [-1, 1]) {
+          if (bioRand() > 0.68 && Math.abs(jx - Z2_BRIDGE_POS.x) > 22) continue;
+          pushCluster(z2CattailMats, 180, jx, rc + side * (4.5 + bioRand() * 2.1), 2 + Math.floor(bioRand() * 3), 1.8, 0.86, 1.20, true, WATER_LEVEL);
+          pushCluster(z2WetReedMats, 420, jx + (bioRand() - 0.5) * 2.5, rc + side * (5.3 + bioRand() * 2.3), 4 + Math.floor(bioRand() * 4), 2.4, 0.85, 1.25, true, WATER_LEVEL);
+          pushCluster(z2WetGrassMats, 560, jx + (bioRand() - 0.5) * 3.0, rc + side * (6.2 + bioRand() * 3.0), 4 + Math.floor(bioRand() * 4), 2.8, 0.90, 1.30, false, WATER_LEVEL);
+        }
+      }
+
+      // Sunken Outpost swamp waterline clusters (preserving open dark peat/water center breathing zone!)
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2 + bioRand() * 0.22;
+        const rad = 14.5 + bioRand() * 7.5;
+        const sx = SWAMP_BASIN_CENTER.x + Math.cos(a) * rad;
+        const sz = SWAMP_BASIN_CENTER.z + Math.sin(a) * rad;
+        if (!isClearOfBridgeOrRoad(sx, sz, 5.0)) continue;
+        // Leave clear line-of-sight on approach from East causeway & south gate
+        if (sx > 457 && sz > 537 && sz < 553) continue;
+        pushCluster(z2CattailMats, 240, sx, sz, 2 + Math.floor(bioRand() * 3), 1.65, 0.90, 1.25, true, SWAMP_WATER_LEVEL);
+        pushCluster(z2WetReedMats, 480, sx, sz, 4 + Math.floor(bioRand() * 3), 2.25, 0.88, 1.28, true, SWAMP_WATER_LEVEL);
+        pushCluster(z2WetGrassMats, 640, sx + Math.cos(a) * 1.8, sz + Math.sin(a) * 1.8, 4, 2.4, 0.92, 1.32, false, SWAMP_WATER_LEVEL);
+        if (i % 3 === 0 && z2Roots.length < 8) {
+          const rx = sx + 0.5;
+          const h = map.getHeight(rx, sz);
+          if (h > SWAMP_WATER_LEVEL - 0.15) z2Roots.push(mkMatrix(rx, h - 0.08, sz, a, 0.85 + bioRand() * 0.25));
+        }
+        if (i % 4 === 0 && z2Morel.length < 14) {
+          const mx = sx - 0.6;
+          const mz = sz + 0.4;
+          const h = map.getHeight(mx, mz);
+          if (h > SWAMP_WATER_LEVEL + 0.05) z2Morel.push(mkMatrix(mx, h - 0.02, mz, a, 2.2 + bioRand() * 0.8));
+        }
+      }
+
+      const addWetlandInst = (
+        targetGroup: THREE.Group,
+        geom: THREE.BufferGeometry,
+        mats: readonly THREE.Matrix4[],
+        windAmp: number,
+        heavyLowRatio = 0.45
+      ) => {
+        if (mats.length === 0) return;
+        const mat = createWetlandFoliageMaterial(this.fogCtrl.uniforms, this.windUniforms, windAmp, 1.42);
+        const im = new THREE.InstancedMesh(geom, mat, mats.length);
+        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
+        im.instanceMatrix.needsUpdate = true;
+        im.castShadow = false;
+        im.receiveShadow = false;
+        im.frustumCulled = true;
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+        const lowCount = Math.max(1, Math.round(mats.length * heavyLowRatio));
+        this.biomeHeavyMeshes.push({ mesh: im, fullCount: mats.length, lowCount });
+        if (this.state.gfxQuality === 'low') im.count = lowCount;
+        targetGroup.add(im);
       };
-      for (let x = 95; x <= 705; x += 22) {
-        const rc = map.river1CenterZ(x);
-        for (const side of [-1, 1]) {
-          const sx = x + (bioRand() - 0.5) * 6.0;
-          const sz = rc + side * (3.6 + bioRand() * 2.0);
-          if (!nearAnyBridge(sx, sz)) pushRiverStone(sx, sz, 0.75 + bioRand() * 0.55);
-        }
-      }
-      for (let i = 0; i < 10; i++) {
-        const ang = (i / 10) * Math.PI * 2;
-        const sx = BROKEN_BRIDGE_POS.x + Math.cos(ang) * (5.2 + (i % 3) * 1.6);
-        const sz = map.river1CenterZ(sx) + (i % 2 === 0 ? 4.4 : -4.4) + Math.sin(ang) * 1.1;
-        pushRiverStone(sx, sz, 0.85 + bioRand() * 0.45);
-      }
-      for (let x = 135; x <= 675; x += 28) {
-        const rc = map.river2CenterZ(x);
-        for (const side of [-1, 1]) {
-          const sx = x + (bioRand() - 0.5) * 6.0;
-          const sz = rc + side * (3.7 + bioRand() * 2.0);
-          if (!nearAnyBridge(sx, sz)) pushRiverStone(sx, sz, 0.78 + bioRand() * 0.5);
-        }
-      }
-      if (stoneMats.length > 0) {
-        const stoneGeo = new THREE.IcosahedronGeometry(0.44, 1);
-        const stoneMat = applyFogOfWar(
-          new THREE.MeshStandardMaterial({
-            color: 0x4e5459,
-            roughness: 0.62,
-            metalness: 0.08,
-            envMapIntensity: 0.30,
-          }),
-          this.fogCtrl.uniforms
-        );
-        const stonesInst = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneMats.length);
-        for (let i = 0; i < stoneMats.length; i++) stonesInst.setMatrixAt(i, stoneMats[i]);
-        stonesInst.instanceMatrix.needsUpdate = true;
-        stonesInst.castShadow = false;
-        stonesInst.receiveShadow = true;
-        stonesInst.frustumCulled = true;
-        stonesInst.computeBoundingSphere();
-        this.scene.add(stonesInst);
-        this.riverStonesInst = stonesInst;
-      }
+
+      const wetGrassGeo = createWetlandGrassTuftGeometry();
+      const riverReedGeo = createRiverReedClusterGeometry();
+      const cattailGeo = createCattailClumpGeometry();
+      addWetlandInst(z1WildGroup, wetGrassGeo, z1WetGrassMats, 0.065);
+      addWetlandInst(z1WildGroup, riverReedGeo, z1WetReedMats, 0.095);
+      addWetlandInst(z1WildGroup, cattailGeo, z1CattailMats, 0.105);
+      addWetlandInst(z2Group, wetGrassGeo, z2WetGrassMats, 0.065);
+      addWetlandInst(z2Group, riverReedGeo, z2WetReedMats, 0.095);
+      addWetlandInst(z2Group, cattailGeo, z2CattailMats, 0.105);
 
       for (const [bx, bz, sc] of [
         [493, 932, 0.92],
@@ -3494,15 +3863,33 @@ export class DioramaScene {
           }
         }
       } else if (poi.kind === 'outpost') {
-        // Y-sync Sunken Outpost foundations cleanly into the sculpted -1.15m mud basin so ruins sit partially submerged
-        placeStaticIn(poiStatic, sunkenOutpostGltf.scene, poi.x - 3.2, SWAMP_WATER_LEVEL - 0.62, poi.z - 1.2, 0.4, 1.0);
-        // Cauldron seated firmly on dry east approach bank (white potion flecks removed)
-        placeStaticIn(poiStatic, propCauldronGltf.scene, poi.x + 12.2, this.state.map.getHeight(poi.x + 12.2, poi.z - 3.6) - 0.04, poi.z - 3.6, -0.3, 1.2);
-        // Expanded 2x swamp rim bushes framing murky peat pool
-        for (const [rxOff, rzOff, ry, sc] of [[-21.0, -3.5, 0.4, 1.2], [-22.5, 8.5, 1.8, 1.3], [-10.0, 21.5, -0.9, 1.15], [7.5, 20.5, 2.2, 1.1]] as const) {
+        // Anchor 1 — Tall Collapsed Stone Alchemical Ruin towering above palisade & seated deeply in swamp basin
+        const towerY = SWAMP_WATER_LEVEL - 0.58;
+        placeStaticIn(poiStatic, gate56b.ruin_outpost_tower.scene, SWAMP_BASIN_CENTER.x + 8.5, towerY, SWAMP_BASIN_CENTER.z - 9.0, 0.42, 1.05);
+        placeStaticIn(poiStatic, gate56b.ruin_outpost_arch.scene, SWAMP_BASIN_CENTER.x + 2.7, SWAMP_WATER_LEVEL - 0.52, SWAMP_BASIN_CENTER.z - 2.7, -0.78, 0.92);
+        // Scattered fallen masonry slabs around ruin waterline
+        const ruinStoneMat = new THREE.MeshStandardMaterial({
+          map: castleWallDiff,
+          normalMap: castleWallNor,
+          color: 0x72786a,
+          roughness: 0.94,
+          metalness: 0.0,
+        });
+        for (const [rx, ry, rz, sx, sy, sz, rotY] of [
+          [SWAMP_BASIN_CENTER.x + 5.2, SWAMP_WATER_LEVEL - 0.08, SWAMP_BASIN_CENTER.z - 4.2, 1.4, 0.65, 1.1, 0.5],
+          [SWAMP_BASIN_CENTER.x + 11.4, SWAMP_WATER_LEVEL - 0.02, SWAMP_BASIN_CENTER.z - 5.2, 1.2, 0.58, 0.95, -0.8],
+          [SWAMP_BASIN_CENTER.x + 1.2, SWAMP_WATER_LEVEL - 0.10, SWAMP_BASIN_CENTER.z - 0.8, 1.1, 0.52, 0.88, 1.15],
+        ] as const) {
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), ruinStoneMat);
+          slab.position.set(rx, ry, rz);
+          slab.rotation.set(0.08, rotY, -0.06);
+          poiStatic.add(slab);
+        }
+        // Frame outer swamp edge with muted shrubs
+        for (const [rxOff, rzOff, ry, sc] of [[-21.0, -3.5, 0.4, 1.15], [-22.5, 8.5, 1.8, 1.25], [-10.0, 21.5, -0.9, 1.1], [7.5, 20.5, 2.2, 1.05]] as const) {
           const rrx = SWAMP_BASIN_CENTER.x + rxOff;
           const rrz = SWAMP_BASIN_CENTER.z + rzOff;
-          placeStaticIn(poiStatic, foliageBushGltf.scene, rrx, this.state.map.getHeight(rrx, rrz) - 0.05, rrz, ry, sc);
+          placeStaticIn(poiStatic, foliageBushGltf.scene, rrx, this.state.map.getHeight(rrx, rrz) - 0.06, rrz, ry, sc);
         }
       } else {
         // Siege Battery — twin remastered siege cannons aimed NORTH (-Z toward Boss Crater)
@@ -3758,10 +4145,18 @@ export class DioramaScene {
     };
     this.syncPartyFollowers();
 
-    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin at dry Z2 Outpost) + Tents + Neat Dark-Wood U-Palisades
-    const recruitTimberMat = new THREE.MeshStandardMaterial({ color: 0x3b2618, roughness: 0.94 });
+    // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin in Three-Anchor Sunken Outpost Compound)
+    const recruitTimberMat = new THREE.MeshStandardMaterial({
+      map: woodAlbedo,
+      normalMap: woodNor,
+      roughnessMap: woodRough,
+      color: 0x4b3827,
+      roughness: 0.94,
+      metalness: 0.0,
+    });
     const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7b24 });
     const recruitFlameMat = new THREE.MeshBasicMaterial({ color: 0xffcf6b });
+    const recruitSmokeMat = new THREE.MeshBasicMaterial({ color: 0x9aa0a2, transparent: true, opacity: 0.24, depthWrite: false });
     const logGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.68, 6);
     const palLogTemplate = palisadeLog55Gltf.scene.clone();
     calibrateDarkWoodTemplate(palLogTemplate, 0x3b2d21, 0.22);
@@ -3770,82 +4165,300 @@ export class DioramaScene {
       const def = RECRUIT_DEFS[rid];
       const srcScene = rid === 'pip' ? pipGltf.scene : tamsinGltf.scene;
       const specRole = rid === 'pip' ? 'scout' : 'tinker';
-      const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, getCrewIdleClipOrder(specRole), 1.0, true, 58, 42, 0.96, true, false);
+      const unit = spawnMixamoUnit(srcScene, def.worldX, def.worldZ, getCrewIdleClipOrder(specRole), 1.0, true, 64, 46, 0.96, true, false);
       unit.root.rotation.y = Math.PI;
       const cullEntry = this.cullableUnits[this.cullableUnits.length - 1];
 
-      const campStatic = new THREE.Group();
-      const tentX = rid === 'pip' ? def.worldX - 3.2 : def.worldX + 2.8;
-      const tentZ = rid === 'pip' ? def.worldZ + 1.0 : def.worldZ - 1.9;
-      placeStaticIn(campStatic, oliveTentScene, tentX, this.state.map.getHeight(tentX, tentZ), tentZ, rid === 'pip' ? 0.55 : -2.3, 0.96);
-      const barrelX = tentX + (rid === 'pip' ? 1.8 : -1.9);
-      const barrelZ = tentZ + 1.4;
-      placeStaticIn(campStatic, villageBarrelGltf.scene, barrelX, this.state.map.getHeight(barrelX, barrelZ), barrelZ, 0.3, 1.05);
-      const fwX = def.worldX + 1.4;
-      const fwZ = def.worldZ + 0.9;
-      placeStaticIn(campStatic, propFirewoodGltf.scene, fwX, this.state.map.getHeight(fwX, fwZ), fwZ, 0.7, 1.0);
-      const fireX = def.worldX + 1.15;
-      const fireZ = def.worldZ + 0.55;
-      const fireY = this.state.map.getWalkableHeight(fireX, fireZ);
-      for (let l = 0; l < 4; l++) {
-        const log = new THREE.Mesh(logGeo, recruitTimberMat);
-        log.position.set(
-          fireX + Math.cos(l * Math.PI * 0.5) * 0.14,
-          fireY + 0.08,
-          fireZ + Math.sin(l * Math.PI * 0.5) * 0.14
-        );
-        log.rotation.order = 'YXZ';
-        log.rotation.y = l * Math.PI * 0.5 + 0.4;
-        log.rotation.z = 1.08;
-        campStatic.add(log);
+      if (rid === 'pip') {
+        const campStatic = new THREE.Group();
+        const tentX = def.worldX - 3.2;
+        const tentZ = def.worldZ + 1.0;
+        placeStaticIn(campStatic, oliveTentScene, tentX, this.state.map.getHeight(tentX, tentZ), tentZ, 0.55, 0.96);
+        const barrelX = tentX + 1.8;
+        const barrelZ = tentZ + 1.4;
+        placeStaticIn(campStatic, villageBarrelGltf.scene, barrelX, this.state.map.getHeight(barrelX, barrelZ), barrelZ, 0.3, 1.05);
+        const fwX = def.worldX + 1.4;
+        const fwZ = def.worldZ + 0.9;
+        placeStaticIn(campStatic, propFirewoodGltf.scene, fwX, this.state.map.getHeight(fwX, fwZ), fwZ, 0.7, 1.0);
+        const fireX = def.worldX + 1.15;
+        const fireZ = def.worldZ + 0.55;
+        const fireY = this.state.map.getWalkableHeight(fireX, fireZ);
+        for (let l = 0; l < 4; l++) {
+          const log = new THREE.Mesh(logGeo, recruitTimberMat);
+          log.position.set(
+            fireX + Math.cos(l * Math.PI * 0.5) * 0.14,
+            fireY + 0.08,
+            fireZ + Math.sin(l * Math.PI * 0.5) * 0.14
+          );
+          log.rotation.order = 'YXZ';
+          log.rotation.y = l * Math.PI * 0.5 + 0.4;
+          log.rotation.z = 1.08;
+          campStatic.add(log);
+        }
+        const campLand = mergeStaticByMaterial(campStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
+        this.scene.add(campLand);
+        this.cullableLandmarks.push({ obj: campLand, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
+
+        const palStatic = new THREE.Group();
+        const centerAngle = -Math.PI * 0.56;
+        for (const si of [-1.5, -0.5, 0.5, 1.5]) {
+          const ang = centerAngle + si * 0.78;
+          const px = def.worldX + Math.cos(ang) * 5.4;
+          const pz = def.worldZ + Math.sin(ang) * 5.4;
+          const py = this.state.map.getHeight(px, pz) - 0.14;
+          const segYaw = Math.atan2(px - def.worldX, pz - def.worldZ);
+          placeStaticIn(palStatic, palLogTemplate, px, py, pz, segYaw, 0.96);
+        }
+        const campPalisade = mergeStaticByMaterial(palStatic, this.fogCtrl.uniforms, {
+          tintHex: 0x36281d,
+          tintStrength: 0.50,
+          castShadow: true,
+          receiveShadow: true,
+          frustumCulled: true,
+        });
+        this.scene.add(campPalisade);
+        this.cullableLandmarks.push({ obj: campPalisade, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
+
+        const campProp = new THREE.Group();
+        const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), recruitEmberMat);
+        emberCore.scale.set(1.15, 0.65, 1.15);
+        emberCore.position.y = 0.09;
+        const emberFlame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 6), recruitFlameMat);
+        emberFlame.position.y = 0.22;
+        campProp.add(emberCore, emberFlame);
+        campProp.position.set(fireX, fireY, fireZ);
+        campProp.visible = false;
+        this.scene.add(campProp);
+
+        const campFireLightPos = new THREE.Vector3(fireX, fireY + 1.35, fireZ);
+        this.firePositions.push(campFireLightPos);
+        this.lightAnchors.push({
+          pos: campFireLightPos,
+          color: 0xff8e2c,
+          intensity: 5.4,
+          distance: 26,
+          requireExplored: true,
+        });
+        this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
+      } else {
+        // Anchor 2 & Anchor 3: Tall Reinforced Palisade Perimeter + Organized Active Alchemy Camp (Tamsin)
+        const campCenter = { x: 467.5, z: 537.6 };
+        const palStatic = new THREE.Group();
+        const campStatic = new THREE.Group();
+
+        // Reinforced Polygonal Timber Palisade (~3.35m wall height = 1.85x character height) with framed South Gate at (466.2, 544.5)
+        const palVerts: Array<[number, number, 'braced' | 'logs']> = [
+          [463.7, 544.3, 'braced'],
+          [460.3, 541.4, 'logs'],
+          [459.7, 536.6, 'braced'],
+          [462.1, 532.3, 'logs'],
+          [466.8, 530.1, 'braced'],
+          [471.6, 531.6, 'logs'],
+          [474.7, 535.6, 'braced'],
+          [474.3, 540.6, 'logs'],
+          [468.9, 544.3, 'braced'],
+        ];
+        const palWallMat = new THREE.MeshStandardMaterial({
+          map: woodAlbedo,
+          normalMap: woodNor,
+          normalScale: new THREE.Vector2(0.85, 0.85),
+          roughnessMap: woodRough,
+          color: 0x5c442f,
+          roughness: 0.94,
+          metalness: 0.0,
+          envMapIntensity: 0.24,
+        });
+        const applyPalisadeTimberMat = (obj: THREE.Object3D) => {
+          obj.traverse((child) => {
+            const m = child as THREE.Mesh;
+            if (!m.isMesh || !m.geometry) return;
+            const posAttr = m.geometry.getAttribute('position');
+            if (posAttr) {
+              const uvs = new Float32Array(posAttr.count * 2);
+              for (let i = 0; i < posAttr.count; i++) {
+                uvs[i * 2] = (posAttr.getX(i) + posAttr.getZ(i)) * 0.65;
+                uvs[i * 2 + 1] = posAttr.getY(i) * 0.45;
+              }
+              m.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+            }
+            m.material = palWallMat;
+          });
+        };
+
+        // Continuous wall runs between consecutive vertices (skipping South gate opening between index 8 and index 0)
+        for (let vi = 0; vi < palVerts.length - 1; vi++) {
+          const [x1, z1] = palVerts[vi];
+          const [x2, z2] = palVerts[vi + 1];
+          const mx = (x1 + x2) * 0.5;
+          const mz = (z1 + z2) * 0.5;
+          const segLen = Math.hypot(x2 - x1, z2 - z1);
+          const yaw = Math.atan2(x2 - x1, z2 - z1) - Math.PI * 0.5;
+          const my = this.state.map.getHeight(mx, mz) - 0.34;
+          const srcPal = palVerts[vi][2] === 'braced' ? gate56b.vking_palisade_braced.scene : gate56b.vking_palisade_logs.scene;
+          const seg = srcPal.clone();
+          applyPalisadeTimberMat(seg);
+          seg.position.set(mx, my, mz);
+          seg.rotation.set(0, yaw, 0);
+          seg.scale.set(segLen / 4.6, 1.0, 1.0);
+          palStatic.add(seg);
+
+          // Double horizontal bracing crossbeams + interior angled strut at mid-span
+          for (const beamH of [1.25, 2.38]) {
+            const beam = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.15, 0.16, 0.18), recruitTimberMat);
+            beam.position.set(mx, my + beamH, mz);
+            beam.rotation.y = yaw;
+            palStatic.add(beam);
+          }
+          const inDirX = campCenter.x - mx;
+          const inDirZ = campCenter.z - mz;
+          const inLen = Math.hypot(inDirX, inDirZ) || 1;
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.35, 0.16), recruitTimberMat);
+          strut.position.set(mx + (inDirX / inLen) * 0.65, my + 1.05, mz + (inDirZ / inLen) * 0.65);
+          strut.rotation.order = 'YXZ';
+          strut.rotation.y = Math.atan2(inDirX, inDirZ);
+          strut.rotation.x = 0.54;
+          palStatic.add(strut);
+        }
+
+        // Prominent taller corner posts (~3.88m tall) at all perimeter vertices + framed overhead Gatehouse Arch
+        for (let vi = 0; vi < palVerts.length; vi++) {
+          const [vx, vz] = palVerts[vi];
+          const isGatePost = vi === 0 || vi === palVerts.length - 1;
+          const vy = this.state.map.getHeight(vx, vz) - 0.30;
+          const postW = isGatePost ? 0.38 : 0.30;
+          const postH = isGatePost ? 4.15 : 3.88;
+          const post = new THREE.Mesh(new THREE.BoxGeometry(postW, postH, postW), recruitTimberMat);
+          post.position.set(vx, vy + postH * 0.5, vz);
+          post.rotation.y = (vx + vz) * 0.3;
+          palStatic.add(post);
+        }
+        // Gate lintel crossbar & hanging lantern over (466.3, 544.3)
+        const gateY = this.state.map.getHeight(466.3, 544.3);
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.28, 0.32), recruitTimberMat);
+        lintel.position.set(466.3, gateY + 3.45, 544.3);
+        palStatic.add(lintel);
+        placeStaticIn(palStatic, fpLanternWallGltf.scene, 463.95, gateY + 2.45, 544.55, 0.3, 1.15);
+
+        // Exterior sharpened defensive stakes along mire-facing West/North flank (lightweight mdStakesRow + dark wood)
+        for (const [sx, sz, syaw] of [
+          [458.6, 539.5, -1.75],
+          [458.6, 534.5, -2.15],
+          [461.4, 530.4, -2.75],
+          [466.8, 528.7, Math.PI],
+        ] as const) {
+          const st = mdStakesRowGltf.scene.clone();
+          applyPalisadeTimberMat(st);
+          st.position.set(sx, this.state.map.getHeight(sx, sz) - 0.16, sz);
+          st.rotation.set(0, syaw, 0);
+          st.scale.setScalar(1.12);
+          palStatic.add(st);
+        }
+
+        // Weathered timber duckboard planks across damp South Gate threshold
+        for (let di = 0; di < 6; di++) {
+          const dz = 543.0 + di * 0.62;
+          const dy = this.state.map.getHeight(466.3, dz);
+          const plank = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.08, 0.42), recruitTimberMat);
+          plank.position.set(466.3 + ((di % 2) * 0.14 - 0.07), dy + 0.04, dz);
+          plank.rotation.y = (di % 3 - 1) * 0.04;
+          campStatic.add(plank);
+        }
+
+        const campPalisade = mergeStaticByMaterial(palStatic, this.fogCtrl.uniforms, {
+          castShadow: true,
+          receiveShadow: true,
+          frustumCulled: true,
+        });
+        this.scene.add(campPalisade);
+        this.cullableLandmarks.push({ obj: campPalisade, x: campCenter.x, z: campCenter.z, maxDistSq: 135 * 135, requireExplored: true });
+
+        // Anchor 3A — Work Zone (NW inside yard): Alchemy Table, Bottles, Workbench, Shelf, Cauldron + Book Stack
+        const tblY = this.state.map.getHeight(463.3, 535.6);
+        placeStaticIn(campStatic, gate56b.fp_table_large.scene, 463.3, tblY, 535.6, 0.48, 1.15);
+        placeStaticIn(campStatic, gate56b.fp_potion_1.scene, 462.9, tblY + 0.88, 535.4, 0.2, 1.0);
+        placeStaticIn(campStatic, gate56b.fp_potion_2.scene, 463.5, tblY + 0.88, 535.9, -0.4, 1.0);
+        placeStaticIn(campStatic, gate56b.fp_potion_4.scene, 463.9, tblY + 0.88, 535.3, 0.7, 1.0);
+        placeStaticIn(campStatic, gate56b.fp_small_bottles.scene, 462.6, tblY + 0.88, 536.0, 0.1, 1.0);
+        placeStaticIn(campStatic, gate56b.fp_book_stack.scene, 463.7, tblY + 0.88, 535.6, -0.6, 1.0);
+
+        const wbY = this.state.map.getHeight(462.0, 538.4);
+        placeStaticIn(campStatic, gate56b.fp_workbench_drawers.scene, 462.0, wbY, 538.4, 1.45, 1.08);
+        placeStaticIn(campStatic, gate56b.fp_shelf_bottles.scene, 461.9, wbY + 1.02, 538.3, 1.45, 1.0);
+        placeStaticIn(campStatic, gate56b.fp_bottle_1.scene, 462.3, wbY + 1.02, 538.7, 0.4, 1.0);
+
+        const caulY = this.state.map.getHeight(464.7, 537.5);
+        placeStaticIn(campStatic, fpCauldronGltf.scene, 464.7, caulY, 537.5, -0.35, 1.18);
+        placeStaticIn(campStatic, gate56b.fp_pot_1.scene, 465.2, this.state.map.getHeight(465.2, 536.3), 536.3, 0.5, 1.05);
+        placeStaticIn(campStatic, gate56b.fp_stool.scene, 464.5, this.state.map.getHeight(464.5, 535.9), 535.9, 0.8, 1.05);
+        placeStaticIn(campStatic, fpBucketWoodGltf.scene, 465.1, this.state.map.getHeight(465.1, 538.2), 538.2, 0.2, 1.1);
+
+        // Anchor 3B — Sleep & Storage Zone (NE/E inside yard): Dark Weathered Canvas Tents, Bedroll, Barrels, Dark Crates (NO bright orange crates!)
+        placeStaticIn(campStatic, gate56b.md_tent_dark.scene, 470.8, this.state.map.getHeight(470.8, 534.0) - 0.04, 534.0, -2.35, 0.82);
+        placeStaticIn(campStatic, gate56b.md_tent_dark.scene, 471.7, this.state.map.getHeight(471.7, 538.5) - 0.04, 538.5, -1.65, 0.74);
+        placeStaticIn(campStatic, gate56b.md_bedroll.scene, 469.2, this.state.map.getHeight(469.2, 535.4), 535.4, 0.85, 0.85);
+        placeStaticIn(campStatic, gate56b.fp_chest_wood.scene, 469.4, this.state.map.getHeight(469.4, 536.9), 536.9, -1.1, 1.08);
+        placeStaticIn(campStatic, fpCrateWoodGltf.scene, 469.9, this.state.map.getHeight(469.9, 540.6), 540.6, 0.35, 1.0);
+        placeStaticIn(campStatic, fpBarrelHolderGltf.scene, 467.5, this.state.map.getHeight(467.5, 533.1), 533.1, 0.15, 1.05);
+        placeStaticIn(campStatic, fpBarrelGltf.scene, 466.1, this.state.map.getHeight(466.1, 533.0), 533.0, -0.4, 1.08);
+        placeStaticIn(campStatic, fpBagGltf.scene, 468.9, this.state.map.getHeight(468.9, 541.1), 541.1, 0.9, 1.1);
+        placeStaticIn(campStatic, propFirewoodGltf.scene, 469.0, this.state.map.getHeight(469.0, 539.7), 539.7, 0.6, 1.05);
+
+        // Anchor 3C — Campfire Hearth & Torch Stands
+        const fireX = 467.6;
+        const fireZ = 539.8;
+        const fireY = this.state.map.getWalkableHeight(fireX, fireZ);
+        placeStaticIn(campStatic, gate56b.md_campfire.scene, fireX, fireY - 0.03, fireZ, 0.4, 1.05);
+        placeStaticIn(campStatic, gate56b.md_torch_stand.scene, 464.5, this.state.map.getHeight(464.5, 541.6), 541.6, 0.2, 0.95);
+        placeStaticIn(campStatic, gate56b.md_torch_stand.scene, 470.4, this.state.map.getHeight(470.4, 541.8), 541.8, -0.4, 0.95);
+
+        const campLand = mergeStaticByMaterial(campStatic, this.fogCtrl.uniforms, { tintHex: 0x564838, tintStrength: 0.22, castShadow: false, receiveShadow: true, frustumCulled: true });
+        this.scene.add(campLand);
+        this.cullableLandmarks.push({ obj: campLand, x: campCenter.x, z: campCenter.z, maxDistSq: 135 * 135, requireExplored: true });
+
+        const campProp = new THREE.Group();
+        const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), recruitEmberMat);
+        emberCore.scale.set(1.25, 0.65, 1.25);
+        emberCore.position.y = 0.16;
+        const emberFlame = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 7), recruitFlameMat);
+        emberFlame.position.y = 0.38;
+        // Subtle hearth smoke puffs
+        for (const [sx, sy, sz, sr] of [[0, 0.95, 0, 0.18], [0.09, 1.42, -0.06, 0.24], [-0.07, 1.92, 0.05, 0.28]] as const) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(sr, 6, 5), recruitSmokeMat);
+          puff.position.set(sx, sy, sz);
+          campProp.add(puff);
+        }
+        // Cauldron ember + flame highlight
+        const caulGlow = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 5), recruitEmberMat);
+        caulGlow.position.set(464.7 - fireX, caulY - fireY + 0.14, 537.5 - fireZ);
+        // Torch stand flames flanking south camp courtyard
+        const torchFlameL = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 6), recruitFlameMat);
+        torchFlameL.position.set(464.5 - fireX, this.state.map.getHeight(464.5, 541.6) - fireY + 2.15, 541.6 - fireZ);
+        const torchFlameR = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 6), recruitFlameMat);
+        torchFlameR.position.set(470.4 - fireX, this.state.map.getHeight(470.4, 541.8) - fireY + 2.15, 541.8 - fireZ);
+        campProp.add(emberCore, emberFlame, caulGlow, torchFlameL, torchFlameR);
+        campProp.position.set(fireX, fireY, fireZ);
+        campProp.visible = false;
+        this.scene.add(campProp);
+
+        const campFireLightPos = new THREE.Vector3(fireX, fireY + 1.45, fireZ);
+        this.firePositions.push(campFireLightPos);
+        this.lightAnchors.push({
+          pos: campFireLightPos,
+          color: 0xff8c2e,
+          intensity: 9.8,
+          distance: 28,
+          requireExplored: true,
+        });
+        this.lightAnchors.push({
+          pos: new THREE.Vector3(463.6, gateY + 2.5, 543.5),
+          color: 0xffad4a,
+          intensity: 5.2,
+          distance: 18,
+          requireExplored: true,
+        });
+
+        this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
       }
-      const campLand = mergeStaticByMaterial(campStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
-      this.scene.add(campLand);
-      this.cullableLandmarks.push({ obj: campLand, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
-
-      // Tight thick vertical-log U-palisade arc framing behind each camp (per-camp culled merge, 4 segments × ~5.3k tris = ~21.4k)
-      const palStatic = new THREE.Group();
-      const centerAngle = rid === 'pip' ? -Math.PI * 0.56 : -Math.PI * 0.42;
-      for (const si of [-1.5, -0.5, 0.5, 1.5]) {
-        const ang = centerAngle + si * 0.78;
-        const px = def.worldX + Math.cos(ang) * 5.4;
-        const pz = def.worldZ + Math.sin(ang) * 5.4;
-        const py = this.state.map.getHeight(px, pz) - 0.14;
-        const segYaw = Math.atan2(px - def.worldX, pz - def.worldZ);
-        placeStaticIn(palStatic, palLogTemplate, px, py, pz, segYaw, 0.96);
-      }
-      const campPalisade = mergeStaticByMaterial(palStatic, this.fogCtrl.uniforms, {
-        tintHex: 0x36281d,
-        tintStrength: 0.50,
-        castShadow: true,
-        receiveShadow: true,
-        frustumCulled: true,
-      });
-      this.scene.add(campPalisade);
-      this.cullableLandmarks.push({ obj: campPalisade, x: def.worldX, z: def.worldZ, maxDistSq: 115 * 115, requireExplored: true });
-
-      const campProp = new THREE.Group();
-      const emberCore = new THREE.Mesh(new THREE.SphereGeometry(0.15, 7, 5), recruitEmberMat);
-      emberCore.scale.set(1.15, 0.65, 1.15);
-      emberCore.position.y = 0.09;
-      const emberFlame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 6), recruitFlameMat);
-      emberFlame.position.y = 0.22;
-      campProp.add(emberCore, emberFlame);
-      campProp.position.set(fireX, fireY, fireZ);
-      campProp.visible = false;
-      this.scene.add(campProp);
-
-      const campFireLightPos = new THREE.Vector3(fireX, fireY + 1.35, fireZ);
-      this.firePositions.push(campFireLightPos);
-      this.lightAnchors.push({
-        pos: campFireLightPos,
-        color: 0xff8e2c,
-        intensity: rid === 'tamsin' ? 7.2 : 5.4,
-        distance: 26,
-        requireExplored: true,
-      });
-
-      this.recruitNpcs.set(rid, { def, unit, campProp, emberMesh: emberFlame, cullEntry });
     }
     this.syncRecruitNpcs();
 
@@ -4423,6 +5036,22 @@ export class DioramaScene {
       } else if (k === 'n') {
         this.state.cycleTimeDebug();
         this.updateAtmosphereAndLights(0);
+      } else if (qaAllowed && k === 'f4') {
+        e.preventDefault();
+        this.activeWaypoints = [];
+        this.pendingRecruitClick = null;
+        const warpX = WEST_BRIDGE_POS.x + 1.5;
+        const warpZ = WEST_BRIDGE_POS.z + 10.5;
+        this.state.partyX = warpX;
+        this.state.partyZ = warpZ;
+        this.fogCtrl.revealAt(WEST_BRIDGE_POS.x, WEST_BRIDGE_POS.z, Math.max(38, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(warpX, warpZ, Math.max(38, this.state.getSightRadiusM()), true);
+        this.snapFormationImmediately();
+        EventBus.emit('state:changed', undefined);
+        EventBus.emit('toast:show', {
+          text: 'QA: Warped to Zone 1 Intact Bridge overlook',
+          tone: 'amber',
+        });
       } else if (qaAllowed && k === 'f5') {
         e.preventDefault();
         this.activeWaypoints = [];
@@ -4458,8 +5087,8 @@ export class DioramaScene {
         const warpZ = BROKEN_BRIDGE_POS.z + 8.5;
         this.state.partyX = warpX;
         this.state.partyZ = warpZ;
-        this.fogCtrl.revealAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, Math.max(28, this.state.getSightRadiusM()), true);
-        this.fogCtrl.revealAt(warpX, warpZ, Math.max(28, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z, Math.max(40, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(warpX, warpZ, Math.max(40, this.state.getSightRadiusM()), true);
         this.snapFormationImmediately();
         EventBus.emit('state:changed', undefined);
         EventBus.emit('toast:show', {
@@ -4473,7 +5102,8 @@ export class DioramaScene {
         this.pendingRecruitClick = null;
         this.state.partyX = tamsinDef.worldX;
         this.state.partyZ = tamsinDef.worldZ + 4.8;
-        this.fogCtrl.revealAt(tamsinDef.worldX, tamsinDef.worldZ, Math.max(24, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(tamsinDef.worldX, tamsinDef.worldZ, Math.max(46, this.state.getSightRadiusM()), true);
+        this.fogCtrl.revealAt(SWAMP_BASIN_CENTER.x, SWAMP_BASIN_CENTER.z, Math.max(46, this.state.getSightRadiusM()), true);
         this.snapFormationImmediately();
         EventBus.emit('state:changed', undefined);
         EventBus.emit('toast:show', {
@@ -5000,13 +5630,13 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    // Tight North Chunk & Foliage Culling for 41° Oblique Camera (<= 435k High, <= 350k Low)
-    const terrFwd = isHigh ? 78 : 70;
-    const terrBack = isHigh ? 36 : 30;
-    const terrRight = isHigh ? 62 : 54;
-    const lmFwd = isHigh ? 80 : 68;
-    const lmBack = isHigh ? 38 : 30;
-    const lmRight = isHigh ? 68 : 58;
+    // Tight North Chunk & Foliage Culling for 41° Oblique Camera (<= 550k High, <= 350k Low)
+    const terrFwd = isHigh ? 78 : 62;
+    const terrBack = isHigh ? 36 : 24;
+    const terrRight = isHigh ? 62 : 46;
+    const lmFwd = isHigh ? 80 : 64;
+    const lmBack = isHigh ? 38 : 24;
+    const lmRight = isHigh ? 68 : 48;
 
     const folFwd = isHigh ? 40 : 28;
     const folBack = isHigh ? 18 : 12;
@@ -5045,8 +5675,9 @@ export class DioramaScene {
       if (lm.obj.visible !== vis) lm.obj.visible = vis;
     }
 
+    const ashenDist = Math.hypot(focusX - 400, focusZ - 995);
     if (this.villageGroup) {
-      this.villageGroup.visible = focusZ >= 905;
+      this.villageGroup.visible = focusZ >= 905 && ashenDist < (isHigh ? 114 : 96);
     }
     if (this.waterObj) {
       this.waterObj.mesh.visible = focusZ < 972;
@@ -5059,7 +5690,7 @@ export class DioramaScene {
     }
     const inTown = this.state.isInsideAshenford(focusX, focusZ);
     if (this.biomeGroups) {
-      this.biomeGroups.z1Town.visible = focusZ >= 895;
+      this.biomeGroups.z1Town.visible = focusZ >= 895 && ashenDist < 118;
       this.biomeGroups.z1Wild.visible = focusZ >= 620 && !inTown && focusZ < 960;
       this.biomeGroups.z2.visible = focusZ >= 260 && focusZ <= 740;
       this.biomeGroups.z3.visible = focusZ <= 440;

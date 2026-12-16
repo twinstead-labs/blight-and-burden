@@ -576,6 +576,7 @@ export function createInstancedAsset(
     }
     if (instanceColors && inst.instanceColor) inst.instanceColor.needsUpdate = true;
     inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingBox();
     inst.computeBoundingSphere();
     inst.castShadow = castShadow;
     inst.receiveShadow = receiveShadow;

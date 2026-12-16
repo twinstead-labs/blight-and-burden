@@ -70,6 +70,34 @@ export interface RiverBridgeDef {
   broken?: boolean;
 }
 
+export interface BridgeEndpointInfo {
+  tangent: { x: number; z: number };
+  normal: { x: number; z: number };
+  southEnd: { x: number; z: number };
+  northEnd: { x: number; z: number };
+  deckEndY: number;
+}
+
+export function evalBridgeDeckY(b: Pick<RiverBridgeDef, 'halfLength' | 'broken'>, along: number): number {
+  const t = clamp(along / Math.max(0.001, b.halfLength), -1, 1);
+  const crown = b.broken ? 0.52 : 0.78;
+  return 0.58 + Math.cos(t * Math.PI * 0.5) * crown;
+}
+
+export function getBridgeEndpoints(b: RiverBridgeDef): BridgeEndpointInfo {
+  const tx = Math.sin(b.yaw);
+  const tz = Math.cos(b.yaw);
+  const nx = Math.cos(b.yaw);
+  const nz = -Math.sin(b.yaw);
+  return {
+    tangent: { x: tx, z: tz },
+    normal: { x: nx, z: nz },
+    southEnd: { x: b.x + tx * b.halfLength, z: b.z + tz * b.halfLength },
+    northEnd: { x: b.x - tx * b.halfLength, z: b.z - tz * b.halfLength },
+    deckEndY: evalBridgeDeckY(b, b.halfLength),
+  };
+}
+
 export interface TreeSpawnDef {
   x: number;
   y: number;
@@ -271,6 +299,41 @@ const RIVER2_PTS: ReadonlyArray<readonly [number, number]> = [
   [880, 357],
 ];
 
+function evalCatmullRomSlope(x: number, pts: ReadonlyArray<readonly [number, number]>): number {
+  return (evalCatmullRomZ(x + 1.5, pts) - evalCatmullRomZ(x - 1.5, pts)) / 3.0;
+}
+
+function bridgeTangentPin(
+  center: { x: number; z: number },
+  riverPts: ReadonlyArray<readonly [number, number]>,
+  alongM: number
+): readonly [number, number] {
+  const yaw = Math.atan2(-evalCatmullRomSlope(center.x, riverPts), 1);
+  return [
+    Number((center.x + Math.sin(yaw) * alongM).toFixed(2)),
+    Number((center.z + Math.cos(yaw) * alongM).toFixed(2)),
+  ];
+}
+
+const BROKEN_HL = 10.2;
+const WEST_HL = 10.5;
+const Z2_HL = 10.5;
+
+const BROKEN_SOUTH_APR = bridgeTangentPin(BROKEN_BRIDGE_POS, RIVER1_PTS, BROKEN_HL + 7.5);
+const BROKEN_SOUTH_END = bridgeTangentPin(BROKEN_BRIDGE_POS, RIVER1_PTS, BROKEN_HL);
+const BROKEN_NORTH_END = bridgeTangentPin(BROKEN_BRIDGE_POS, RIVER1_PTS, -BROKEN_HL);
+const BROKEN_NORTH_APR = bridgeTangentPin(BROKEN_BRIDGE_POS, RIVER1_PTS, -(BROKEN_HL + 7.5));
+
+const WEST_SOUTH_APR = bridgeTangentPin(WEST_BRIDGE_POS, RIVER1_PTS, WEST_HL + 8.0);
+const WEST_SOUTH_END = bridgeTangentPin(WEST_BRIDGE_POS, RIVER1_PTS, WEST_HL);
+const WEST_NORTH_END = bridgeTangentPin(WEST_BRIDGE_POS, RIVER1_PTS, -WEST_HL);
+const WEST_NORTH_APR = bridgeTangentPin(WEST_BRIDGE_POS, RIVER1_PTS, -(WEST_HL + 8.0));
+
+const Z2_SOUTH_APR = bridgeTangentPin(Z2_BRIDGE_POS, RIVER2_PTS, Z2_HL + 8.0);
+const Z2_SOUTH_END = bridgeTangentPin(Z2_BRIDGE_POS, RIVER2_PTS, Z2_HL);
+const Z2_NORTH_END = bridgeTangentPin(Z2_BRIDGE_POS, RIVER2_PTS, -Z2_HL);
+const Z2_NORTH_APR = bridgeTangentPin(Z2_BRIDGE_POS, RIVER2_PTS, -(Z2_HL + 8.0));
+
 type RoadPolyline = ReadonlyArray<readonly [number, number]>;
 
 function sampleCatmullRomPolyline(pts: RoadPolyline, subdivisions = 5): Array<readonly [number, number]> {
@@ -311,16 +374,17 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [START_POS.x, START_POS.z],
     [393, 954],
   ],
-  // Organic NE Branch -> Broken Bridge (510, 920) -> Curves cleanly South/East of Ruined Watchtower -> North Highway
+  // Organic NE Branch -> Authoritative Broken Bridge (510, 920) -> Curves cleanly South/East of Ruined Watchtower -> North Highway
   [
     [404, 956],
-    [448, 943],
-    [488, 934],
-    [513.5, 931.0],
+    [448, 944],
+    [486, 938],
+    BROKEN_SOUTH_APR,
+    BROKEN_SOUTH_END,
     [BROKEN_BRIDGE_POS.x, BROKEN_BRIDGE_POS.z],
-    [506.8, 909.0],
-    [514.0, 896.0],
-    [519.0, 882.0],
+    BROKEN_NORTH_END,
+    BROKEN_NORTH_APR,
+    [522.0, 888.0],
     [520.5, 842.0],
     [516.5, 792.0],
     [522.0, 748.0],
@@ -334,16 +398,18 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
     [CAPITAL_BARRICADE_POS.x, CAPITAL_BARRICADE_POS.z],
     [42, 920],
   ],
-  // Organic NW Z1 Highway: Forecourt -> Curved Valley Road -> West Bridge (190, 810) -> Roadside Pocket -> Chokepoint 1
+  // Organic NW Z1 Highway: Forecourt -> Curved Valley Road -> Authoritative West Bridge (190, 810) -> Roadside Pocket -> Chokepoint 1
   [
     [393, 954],
     [362, 938],
     [308, 908],
-    [244, 868],
-    [186.3, 819.3],
+    [232, 858],
+    WEST_SOUTH_APR,
+    WEST_SOUTH_END,
     [WEST_BRIDGE_POS.x, WEST_BRIDGE_POS.z],
-    [193.7, 800.7],
-    [172, 762],
+    WEST_NORTH_END,
+    WEST_NORTH_APR,
+    [182, 766],
     [268, 756],
     [404, 772],
     [522, 748],
@@ -359,19 +425,22 @@ const RAW_ROAD_POLYLINES: readonly RoadPolyline[] = [
   ],
   // Z1 Spur -> Overgrown Supply Convoy
   [
-    [172, 762],
+    [182, 766],
     [182, 728],
     [195, 700],
   ],
-  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Z2 Bridge (485, 470) -> Roadside Pocket -> Chokepoint 2
+  // Z2 Reverse Diagonal Highway: Chokepoint 1 -> Authoritative Z2 Bridge (485, 470) -> Roadside Pocket -> Chokepoint 2
   [
     [CHOKEPOINT_1_POS.x, CHOKEPOINT_1_POS.z],
     [626, 594],
     [544, 524],
-    [488.5, 480.5],
+    [504, 498],
+    Z2_SOUTH_APR,
+    Z2_SOUTH_END,
     [Z2_BRIDGE_POS.x, Z2_BRIDGE_POS.z],
-    [481.5, 459.5],
-    [418, 444],
+    Z2_NORTH_END,
+    Z2_NORTH_APR,
+    [442, 444],
     [348, 430],
     [238, 412],
     [146, 378],
@@ -594,10 +663,13 @@ export class WorldMap {
     const d = this.minDistToSmoothRoads(x, z);
     let blend = 1 - smoothstep(2.6, 12.0, d);
     for (const b of this.bridges) {
-      if (b.broken) continue;
       const loc = this.toBridgeLocal(x, z, b);
-      const dB = Math.hypot(loc.across, loc.along * 0.45);
-      blend = Math.max(blend, (1 - smoothstep(3.5, 12.0, dB)) * 0.9);
+      const absAlong = Math.abs(loc.along);
+      if (absAlong >= b.halfLength - 1.5 && absAlong <= b.halfLength + 10.5) {
+        const acrossW = 1 - smoothstep(3.2, 8.8, Math.abs(loc.across));
+        const alongW = 1 - smoothstep(b.halfLength + 3.0, b.halfLength + 10.5, absAlong);
+        blend = Math.max(blend, acrossW * alongW * 0.92);
+      }
     }
     return blend;
   }
@@ -608,10 +680,13 @@ export class WorldMap {
     let blend = 1 - smoothstep(2.4, 5.2, d);
 
     for (const b of this.bridges) {
-      if (b.broken) continue;
       const loc = this.toBridgeLocal(x, z, b);
-      const dB = Math.hypot(loc.across, loc.along * 0.48);
-      blend = Math.max(blend, (1 - smoothstep(3.2, 6.4, dB)) * 0.85);
+      const absAlong = Math.abs(loc.along);
+      if (absAlong >= b.halfLength - 1.5 && absAlong <= b.halfLength + 8.5) {
+        const acrossW = 1 - smoothstep(2.6, 4.9, Math.abs(loc.across));
+        const alongW = 1 - smoothstep(b.halfLength + 2.5, b.halfLength + 8.5, absAlong);
+        blend = Math.max(blend, acrossW * alongW * 0.94);
+      }
     }
     return blend;
   }
@@ -849,16 +924,17 @@ export class WorldMap {
       const loc = this.toBridgeLocal(x, z, b);
       const absAcross = Math.abs(loc.across);
       const absAlong = Math.abs(loc.along);
-      if (absAcross <= 7.5 && absAlong >= b.halfLength - 1.5 && absAlong <= b.halfLength + 6.5) {
-        const acrossW = 1 - smoothstep(4.2, 7.5, absAcross);
-        const alongW = 1 - smoothstep(b.halfLength + 1.5, b.halfLength + 6.5, absAlong);
+      if (absAcross <= 8.2 && absAlong >= b.halfLength - 1.2 && absAlong <= b.halfLength + 9.0) {
+        const acrossW = 1 - smoothstep(3.8, 8.2, absAcross);
+        const alongW = 1 - smoothstep(b.halfLength + 1.2, b.halfLength + 9.0, absAlong);
         const approachW = acrossW * alongW;
-        hill = hill * (1 - approachW) + 0.26 * approachW;
+        hill = hill * (1 - approachW) + 0.54 * approachW;
       }
-      if (absAcross <= 5.5 && absAlong <= b.halfLength - 0.6) {
-        const acrossCarve = 1 - smoothstep(3.8, 5.5, absAcross);
-        const alongCarve = 1 - smoothstep(b.halfLength - 2.4, b.halfLength - 0.6, absAlong);
-        hill -= 0.45 * acrossCarve * alongCarve;
+      if (absAcross <= 5.8 && absAlong <= b.halfLength - 1.4) {
+        const acrossCarve = 1 - smoothstep(3.8, 5.8, absAcross);
+        const alongCarve = 1 - smoothstep(b.halfLength - 3.0, b.halfLength - 1.4, absAlong);
+        const targetBed = Math.min(hill - 0.35, WATER_LEVEL - 0.98);
+        hill = hill * (1 - acrossCarve * alongCarve) + targetBed * (acrossCarve * alongCarve);
       }
     }
 
@@ -884,7 +960,7 @@ export class WorldMap {
     const swD = Math.hypot(swDx, swDz);
     if (swD < 28.0) {
       const basinMask = 1 - smoothstep(11.5, 27.0, swD);
-      const tamsinDryPad = 1 - smoothstep(5.5, 10.5, Math.hypot(x - 466.5, z - 538.5));
+      const tamsinDryPad = 1 - smoothstep(7.2, 12.2, Math.hypot(x - 466.5, z - 538.5));
       const eastRoadPad = smoothstep(459.5, 466.0, x) * (1 - smoothstep(4.5, 9.0, Math.abs(z - 550.0)));
       const effectiveSink = basinMask * Math.max(0, 1 - Math.max(tamsinDryPad, eastRoadPad));
       hill = hill * (1 - effectiveSink * 0.96) - 1.15 * (effectiveSink * 0.96);
@@ -951,29 +1027,14 @@ export class WorldMap {
   public getWalkableHeight(x: number, z: number): number {
     for (const b of this.bridges) {
       const loc = this.toBridgeLocal(x, z, b);
-      if (b.broken) {
-        if (Math.abs(loc.across) <= b.halfWidth) {
-          const absU = Math.abs(loc.along);
-          if (absU <= b.halfLength) {
-            const ramp = 1 - smoothstep(2.2, b.halfLength, absU);
-            return 0.58 + ramp * 0.14;
-          }
-          if (absU <= b.halfLength + 4.0) {
-            const blend = smoothstep(0, 4.0, absU - b.halfLength);
-            const groundH = this.getHeight(x, z);
-            return 0.58 * (1 - blend) + groundH * blend;
-          }
-        }
-        continue;
-      }
-      if (Math.abs(loc.across) <= 4.2) {
+      const halfWalkW = b.broken ? b.halfWidth : 4.2;
+      if (Math.abs(loc.across) <= halfWalkW) {
         const absU = Math.abs(loc.along);
         if (absU <= b.halfLength) {
-          const t = clamp(1 - absU / b.halfLength, 0, 1);
-          return 0.58 + Math.sin(t * Math.PI * 0.5) * 0.78;
+          return evalBridgeDeckY(b, loc.along);
         }
-        if (absU <= b.halfLength + 4.0) {
-          const blend = smoothstep(0, 4.0, absU - b.halfLength);
+        if (absU <= b.halfLength + 4.5) {
+          const blend = smoothstep(0, 4.5, absU - b.halfLength);
           const groundH = this.getHeight(x, z);
           return 0.58 * (1 - blend) + groundH * blend;
         }
@@ -1057,18 +1118,18 @@ export class WorldMap {
       x: WEST_BRIDGE_POS.x,
       z: WEST_BRIDGE_POS.z,
       halfWidth: 5.2,
-      halfLength: 10.5,
+      halfLength: WEST_HL,
       yaw: Math.atan2(-this.river1Slope(WEST_BRIDGE_POS.x), 1),
       broken: false,
     });
 
-    // Broken Bridge (510, 920) — Demolished 7 years ago (narrative dead-end cue; center span impassable)
+    // Broken Bridge (510, 920) — Demolished 7 years ago with emergency timber span over central breach
     this.bridges.push({
       id: 'broken_bridge',
       x: BROKEN_BRIDGE_POS.x,
       z: BROKEN_BRIDGE_POS.z,
       halfWidth: 4.8,
-      halfLength: 10.2,
+      halfLength: BROKEN_HL,
       yaw: Math.atan2(-this.river1Slope(BROKEN_BRIDGE_POS.x), 1),
       broken: true,
     });
@@ -1079,7 +1140,7 @@ export class WorldMap {
       x: Z2_BRIDGE_POS.x,
       z: Z2_BRIDGE_POS.z,
       halfWidth: 5.2,
-      halfLength: 10.5,
+      halfLength: Z2_HL,
       yaw: Math.atan2(-this.river2Slope(Z2_BRIDGE_POS.x), 1),
       broken: false,
     });
@@ -1407,14 +1468,15 @@ export class WorldMap {
           if (this.bridgeAt(px, pz) || this.getRoadBlend(px, pz) > 0.25 || this.getDistanceToRoadM(px, pz) < 6.8) continue;
           if (Math.hypot(px - BROKEN_BRIDGE_POS.x, pz - BROKEN_BRIDGE_POS.z) < 15) continue;
           const isBush = rId === 1 && rng() < 0.55;
+          if (!isBush) continue; // Gate 5.6B-1: riverbank rocks handled by rock_moss_01..06
           this.riverProps.push({
             x: px,
             y: this.getHeight(px, pz) - 0.06,
             z: pz,
-            scale: isBush ? 0.95 + rng() * 0.3 : 1.0 + rng() * 0.6,
+            scale: 0.95 + rng() * 0.3,
             yaw: rng() * Math.PI * 2,
             zone: zId,
-            kind: isBush ? 'bush' : rng() < 0.5 ? 'rock1' : 'rock2',
+            kind: 'bush',
           });
         }
       }

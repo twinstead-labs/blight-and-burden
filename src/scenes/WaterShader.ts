@@ -89,10 +89,17 @@ const FOW_SLATE_MIST_GLSL = `
   finalCol = mix(finalCol, uFogColor, edgeFade);
 `;
 
+export interface WaterObstaclePoint {
+  x: number;
+  z: number;
+  radius: number;
+}
+
 export function createBeerLambertWater(
   map: WorldMap,
   fogUniforms: FogUniforms,
-  fogDensity: number
+  fogDensity: number,
+  obstaclePoints: readonly WaterObstaclePoint[] = []
 ): RiverWaterObject {
   const xMin = -76;
   const xMax = WORLD_WIDTH + 76;
@@ -106,6 +113,7 @@ export function createBeerLambertWater(
   const depths: number[] = [];
   const bridgeShades: number[] = [];
   const flowDirs: number[] = [];
+  const obstacles: number[] = [];
   const indices: number[] = [];
 
   const rivers: Array<{
@@ -129,13 +137,18 @@ export function createBeerLambertWater(
         const depth = Math.max(0, WATER_LEVEL - groundY);
 
         let bShade = 0;
+        let obsFactor = 0;
         for (const b of map.bridges) {
           const loc = map.toBridgeLocal(x, z, b);
+          const dPier = Math.hypot(loc.across / 2.8, loc.along / 2.4);
+          if (dPier < 1.55) {
+            obsFactor = Math.max(obsFactor, 1 - Math.min(1, dPier / 1.55));
+          }
           if (b.broken) {
-            // Broken 2-arch cutwater pier sits near bridge center in river channel
-            const dPier = Math.hypot(loc.across / 2.9, loc.along / 3.4);
-            if (dPier < 1.35) {
-              bShade = Math.max(bShade, (1 - Math.min(1, dPier / 1.35)) * 0.92);
+            // Broken 2-arch cutwater pier + span arch shade
+            const dBrokenShade = Math.hypot(loc.across / 3.4, loc.along / 5.2);
+            if (dBrokenShade < 1.35) {
+              bShade = Math.max(bShade, (1 - Math.min(1, dBrokenShade / 1.35)) * 0.85);
             }
           } else {
             const dx = Math.abs(loc.across) / (b.halfWidth * 1.15);
@@ -143,6 +156,13 @@ export function createBeerLambertWater(
             if (dx < 1 && dz < 1) {
               bShade = Math.max(bShade, (1 - dx * dx) * (1 - dz * dz));
             }
+          }
+        }
+        for (const ob of obstaclePoints) {
+          const od = Math.hypot(x - ob.x, z - ob.z);
+          if (od < ob.radius + 2.4) {
+            const wake = 1 - Math.max(0, Math.min(1, (od - ob.radius * 0.4) / 2.2));
+            obsFactor = Math.max(obsFactor, wake);
           }
         }
 
@@ -153,6 +173,7 @@ export function createBeerLambertWater(
         depths.push(depth);
         bridgeShades.push(bShade);
         flowDirs.push(dirX, dirZ);
+        obstacles.push(obsFactor);
       }
     }
 
@@ -174,6 +195,7 @@ export function createBeerLambertWater(
   geometry.setAttribute('aDepth', new THREE.Float32BufferAttribute(depths, 1));
   geometry.setAttribute('aBridgeShade', new THREE.Float32BufferAttribute(bridgeShades, 1));
   geometry.setAttribute('aFlowDir', new THREE.Float32BufferAttribute(flowDirs, 2));
+  geometry.setAttribute('aObstacle', new THREE.Float32BufferAttribute(obstacles, 1));
   geometry.setIndex(indices);
 
   const material = new THREE.ShaderMaterial({
@@ -195,9 +217,11 @@ export function createBeerLambertWater(
       attribute float aDepth;
       attribute float aBridgeShade;
       attribute vec2 aFlowDir;
+      attribute float aObstacle;
       varying float vDepth;
       varying float vBridgeShade;
       varying vec2 vFlowDir;
+      varying float vObstacle;
       varying vec3 vWorldPos;
       varying vec3 vViewPos;
 
@@ -205,6 +229,7 @@ export function createBeerLambertWater(
         vDepth = aDepth;
         vBridgeShade = aBridgeShade;
         vFlowDir = aFlowDir;
+        vObstacle = aObstacle;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
         vec4 mvPos = viewMatrix * wp;
@@ -227,53 +252,63 @@ export function createBeerLambertWater(
       varying float vDepth;
       varying float vBridgeShade;
       varying vec2 vFlowDir;
+      varying float vObstacle;
       varying vec3 vWorldPos;
       varying vec3 vViewPos;
 
       ${W_NOISE_GLSL}
 
+      // World-space dual asymmetric rotated normal height sample (+28deg & -41deg, zero UV-strip bands)
+      float sampleWorldWaterHeight(vec2 wpXZ, vec2 flowDir, float t) {
+        mat2 rotA = mat2(0.8829, -0.4695, 0.4695, 0.8829);
+        mat2 rotB = mat2(0.7547, 0.6561, -0.6561, 0.7547);
+        vec2 crossDir = vec2(-flowDir.y, flowDir.x);
+        vec2 pA = rotA * (wpXZ * 0.34 - flowDir * (t * 0.28));
+        vec2 pB = rotB * (wpXZ * 0.58 - (flowDir * 0.75 + crossDir * 0.25) * (t * 0.19));
+        float hA = wWarpedRipple(pA, t * 0.75);
+        float hB = wWarpedRipple(pB + vec2(11.4, 3.8), t * 0.58);
+        return hA * 0.60 + hB * 0.40;
+      }
+
       void main() {
         if (vDepth <= 0.004) discard;
         float tb = clamp(uTimeBrightness, 0.16, 1.0);
 
-        // Beer-Lambert dark-fantasy depth gradient: wet dark-mud shoreline -> deep northern slate-teal channel
-        float absorb = exp(-vDepth * 3.15);
+        // Shallow olive-brown riverbed shoreline -> deep dark northern slate-teal mid-channel
+        float absorb = exp(-vDepth * 2.85);
         float mireMask = 1.0 - smoothstep(560.0, 690.0, vWorldPos.z);
-        vec3 shallowCol = mix(vec3(0.036, 0.030, 0.020), vec3(0.033, 0.028, 0.018), mireMask) * tb;
-        vec3 deepCol = mix(vec3(0.012, 0.031, 0.040), vec3(0.020, 0.038, 0.030), mireMask) * tb;
+        vec3 shallowCol = mix(vec3(0.058, 0.048, 0.028), vec3(0.045, 0.044, 0.024), mireMask) * tb;
+        vec3 deepCol = mix(vec3(0.011, 0.032, 0.038), vec3(0.018, 0.034, 0.026), mireMask) * tb;
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
-        // Domain-warped 2-octave value noise flowing smoothly along channel (zero parallel diagonal stripes)
         vec2 fDir = normalize(length(vFlowDir) > 0.1 ? vFlowDir : mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
-        vec2 cDir = vec2(-fDir.y, fDir.x);
-        float along = dot(vWorldPos.xz, fDir);
-        float across = dot(vWorldPos.xz, cDir);
+        vec2 wxz = vWorldPos.xz;
+        float rC = sampleWorldWaterHeight(wxz, fDir, uTime);
+        float rX = sampleWorldWaterHeight(wxz + vec2(0.24, 0.0), fDir, uTime);
+        float rZ = sampleWorldWaterHeight(wxz + vec2(0.0, 0.24), fDir, uTime);
 
-        vec2 pFlow = vec2(along * 0.26 - uTime * 0.32, across * 0.32);
-        float rC = wWarpedRipple(pFlow, uTime);
-        float rX = wWarpedRipple(pFlow + vec2(0.14, 0.0), uTime);
-        float rZ = wWarpedRipple(pFlow + vec2(0.0, 0.14), uTime);
-
-        vec3 n = normalize(vec3((rC - rX) * 1.15, 1.0, (rC - rZ) * 1.15));
+        float normalGain = 1.05 + vObstacle * 0.55;
+        vec3 n = normalize(vec3((rC - rX) * normalGain, 1.0, (rC - rZ) * normalGain));
         vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.3);
-        vec3 skyRefl = mix(uSkyColor * 0.12, uSkyColor * 0.32, clamp(uDayFactor, 0.0, 1.0)) * tb;
+        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
+        vec3 skyRefl = mix(uSkyColor * 0.13, uSkyColor * 0.34, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
-        // Soft directional sun/moon glint & delicate domain-warped ripple highlights
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * mix(0.20, 0.42, clamp(uDayFactor, 0.0, 1.0)) * tb;
+        float spec = pow(max(dot(n, halfVec), 0.0), 42.0) * mix(0.18, 0.36, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.50, 0.0, 0.42));
-        waterCol += vec3(0.40, 0.44, 0.42) * spec;
-        waterCol += vec3(0.024, 0.042, 0.048) * smoothstep(0.56, 0.86, rC) * tb;
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.46, 0.0, 0.38));
+        waterCol += vec3(0.38, 0.42, 0.39) * spec;
+        waterCol += vec3(0.018, 0.032, 0.035) * smoothstep(0.58, 0.88, rC) * tb;
 
-        // Delicate non-striped shoreline & bridge cutwater pier foam modulated by value noise
-        float foamN = wNoise(vec2(along * 0.65 - uTime * 0.45, across * 0.72));
-        float bankFoam = (1.0 - smoothstep(0.0, 0.38, vDepth)) * (0.14 + 0.22 * foamN);
-        float pierFoam = smoothstep(0.14, 0.78, vBridgeShade) * (0.24 + 0.22 * foamN);
-        waterCol = mix(waterCol, vec3(0.48, 0.54, 0.52) * tb, clamp(bankFoam + pierFoam, 0.0, 0.52));
-        waterCol *= mix(1.0, 0.46, clamp(vBridgeShade, 0.0, 1.0));
+        // Irregular organic foam ONLY (bank pockets + pier/boulder wakes; ZERO uniform outline)
+        float foamBreakup = wNoise(wxz * 0.52 - fDir * (uTime * 0.24)) * 0.65 + wNoise(wxz * 1.38 + vec2(uTime * 0.14, -uTime * 0.12)) * 0.35;
+        float shoreEdge = (1.0 - smoothstep(0.02, 0.36, vDepth)) * smoothstep(0.46, 0.78, foamBreakup);
+        float wakeRipple = wWarpedRipple(wxz * 0.78 - fDir * (uTime * 0.42), uTime);
+        float pierRockFoam = smoothstep(0.12, 0.78, vObstacle) * smoothstep(0.34, 0.74, foamBreakup * 0.55 + wakeRipple * 0.45);
+        float foamAmt = clamp(shoreEdge * 0.62 + pierRockFoam * 0.72, 0.0, 0.54);
+        waterCol = mix(waterCol, vec3(0.46, 0.50, 0.47) * tb, foamAmt);
+        waterCol *= mix(1.0, 0.48, clamp(vBridgeShade, 0.0, 1.0));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);
@@ -281,7 +316,7 @@ export function createBeerLambertWater(
 
         ${FOW_SLATE_MIST_GLSL}
 
-        float alpha = mix(0.95, 0.68, absorb);
+        float alpha = mix(0.96, 0.70, absorb);
         gl_FragColor = vec4(finalCol, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -397,12 +432,20 @@ export function createSwampWaterPool(
         vec3 deepPeat = vec3(0.018, 0.028, 0.016) * tb;
         vec3 baseCol = mix(deepPeat, shallowPeat, absorb);
 
-        // Domain-warped calm mire ripples (zero diagonal stripes)
-        vec2 pSwamp = vWorldPos.xz * 0.28 + vec2(uTime * 0.05, -uTime * 0.04);
-        float sC = wWarpedRipple(pSwamp, uTime * 0.45);
-        float sX = wWarpedRipple(pSwamp + vec2(0.14, 0.0), uTime * 0.45);
-        float sZ = wWarpedRipple(pSwamp + vec2(0.0, 0.14), uTime * 0.45);
-        vec3 n = normalize(vec3((sC - sX) * 0.65, 1.0, (sC - sZ) * 0.65));
+        // Dual asymmetric rotated world-space mire ripples (+28deg & -41deg, zero diagonal stripes)
+        mat2 rotA = mat2(0.8829, -0.4695, 0.4695, 0.8829);
+        mat2 rotB = mat2(0.7547, 0.6561, -0.6561, 0.7547);
+        vec2 wxz = vWorldPos.xz;
+        float sA = wWarpedRipple(rotA * (wxz * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+        float sB = wWarpedRipple(rotB * (wxz * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+        float sC = sA * 0.58 + sB * 0.42;
+        float sAx = wWarpedRipple(rotA * ((wxz + vec2(0.24, 0.0)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+        float sBx = wWarpedRipple(rotB * ((wxz + vec2(0.24, 0.0)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+        float sX = sAx * 0.58 + sBx * 0.42;
+        float sAz = wWarpedRipple(rotA * ((wxz + vec2(0.0, 0.24)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+        float sBz = wWarpedRipple(rotB * ((wxz + vec2(0.0, 0.24)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+        float sZ = sAz * 0.58 + sBz * 0.42;
+        vec3 n = normalize(vec3((sC - sX) * 0.68, 1.0, (sC - sZ) * 0.68));
 
         vec3 viewDir = normalize(vViewPos);
         float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.8);
@@ -415,8 +458,9 @@ export function createSwampWaterPool(
         vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.22, 0.0, 0.20));
         waterCol += vec3(0.20, 0.24, 0.14) * spec;
 
-        float scumLine = (1.0 - smoothstep(0.01, 0.18, vDepth)) * (0.16 + 0.16 * sC);
-        waterCol = mix(waterCol, vec3(0.14, 0.18, 0.09) * tb, clamp(scumLine, 0.0, 0.32));
+        float edgeScumN = wNoise(wxz * 0.65) * 0.6 + wNoise(wxz * 1.45) * 0.4;
+        float scumLine = (1.0 - smoothstep(0.01, 0.20, vDepth)) * smoothstep(0.42, 0.80, edgeScumN);
+        waterCol = mix(waterCol, vec3(0.12, 0.16, 0.08) * tb, clamp(scumLine * 0.48, 0.0, 0.28));
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);
