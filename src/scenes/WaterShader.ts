@@ -212,6 +212,7 @@ export function createBeerLambertWater(
       uFogDensity: { value: fogDensity },
       uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
       uSkyColor: { value: new THREE.Color(0xb4cde8) },
+      uSimpleWater: { value: 0.0 },
     },
     vertexShader: `
       attribute float aDepth;
@@ -248,6 +249,7 @@ export function createBeerLambertWater(
       uniform float uFogDensity;
       uniform vec3 uSunDir;
       uniform vec3 uSkyColor;
+      uniform float uSimpleWater;
 
       varying float vDepth;
       varying float vBridgeShade;
@@ -258,16 +260,19 @@ export function createBeerLambertWater(
 
       ${W_NOISE_GLSL}
 
-      // World-space dual asymmetric rotated normal height sample (+28deg & -41deg, zero UV-strip bands)
+      // World-space triple asymmetric rotated normal height sample (+28deg, -41deg, +63deg — eliminates parallel UV bands)
       float sampleWorldWaterHeight(vec2 wpXZ, vec2 flowDir, float t) {
         mat2 rotA = mat2(0.8829, -0.4695, 0.4695, 0.8829);
         mat2 rotB = mat2(0.7547, 0.6561, -0.6561, 0.7547);
+        mat2 rotC = mat2(0.4540, -0.8910, 0.8910, 0.4540);
         vec2 crossDir = vec2(-flowDir.y, flowDir.x);
         vec2 pA = rotA * (wpXZ * 0.24 - flowDir * (t * 0.24));
         vec2 pB = rotB * (wpXZ * 0.44 - (flowDir * 0.75 + crossDir * 0.25) * (t * 0.17));
+        vec2 pC = rotC * (wpXZ * 0.33 - (flowDir * 0.55 - crossDir * 0.45) * (t * 0.14));
         float hA = wWarpedRipple(pA, t * 0.72);
         float hB = wWarpedRipple(pB + vec2(11.4, 3.8), t * 0.54);
-        return hA * 0.62 + hB * 0.38;
+        float hC = wNoise(pC + vec2(4.7, 9.2) + vec2(t * 0.08, -t * 0.06));
+        return hA * 0.48 + hB * 0.30 + hC * 0.22;
       }
 
       void main() {
@@ -275,38 +280,45 @@ export function createBeerLambertWater(
         float tb = clamp(uTimeBrightness, 0.16, 1.0);
         float riverDayT = clamp(uDayFactor, 0.0, 1.0);
 
-        // Shallow olive-brown riverbed shoreline -> deep dark northern slate-teal mid-channel
-        float absorb = exp(-vDepth * 2.55);
+        // Shallow olive-amber gravel shoreline -> deep northern slate-teal mid-channel
+        float absorb = exp(-vDepth * 2.75);
         float mireMask = 1.0 - smoothstep(560.0, 690.0, vWorldPos.z);
-        vec3 shallowCol = mix(vec3(0.082, 0.068, 0.036), vec3(0.058, 0.056, 0.028), mireMask) * tb;
-        vec3 deepCol = mix(vec3(0.010, 0.034, 0.044), vec3(0.016, 0.032, 0.025), mireMask) * tb;
+        vec3 shallowCol = mix(vec3(0.115, 0.094, 0.048), vec3(0.068, 0.064, 0.032), mireMask) * tb;
+        vec3 deepCol = mix(vec3(0.012, 0.042, 0.056), vec3(0.015, 0.034, 0.026), mireMask) * tb;
         vec3 baseCol = mix(deepCol, shallowCol, absorb);
 
         vec2 fDir = normalize(length(vFlowDir) > 0.1 ? vFlowDir : mix(vec2(0.95, -0.30), vec2(0.92, 0.39), smoothstep(620.0, 720.0, vWorldPos.z)));
         vec2 wxz = vWorldPos.xz;
-        float rC = sampleWorldWaterHeight(wxz, fDir, uTime);
-        float rX = sampleWorldWaterHeight(wxz + vec2(0.28, 0.0), fDir, uTime);
-        float rZ = sampleWorldWaterHeight(wxz + vec2(0.0, 0.28), fDir, uTime);
+        vec3 n = vec3(0.0, 1.0, 0.0);
+        if (uSimpleWater < 0.5) {
+          float rC = sampleWorldWaterHeight(wxz, fDir, uTime);
+          float rX = sampleWorldWaterHeight(wxz + vec2(0.28, 0.0), fDir, uTime);
+          float rZ = sampleWorldWaterHeight(wxz + vec2(0.0, 0.28), fDir, uTime);
+          float normalGain = 1.65 + vObstacle * 0.65;
+          n = normalize(vec3((rC - rX) * normalGain, 1.0, (rC - rZ) * normalGain));
+        } else {
+          float rn = wNoise(wxz * 0.32 - fDir * (uTime * 0.20));
+          n = normalize(vec3((rn - 0.5) * 0.18, 1.0, (rn - 0.5) * 0.14));
+        }
 
-        float normalGain = 1.65 + vObstacle * 0.65;
-        vec3 n = normalize(vec3((rC - rX) * normalGain, 1.0, (rC - rZ) * normalGain));
-        vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.4);
-        vec3 skyRefl = mix(uSkyColor * 0.14, uSkyColor * 0.34, riverDayT) * tb;
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(viewDir, n), 0.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        vec3 skyRefl = mix(uSkyColor * 0.14, uSkyColor * 0.32, riverDayT) * tb;
 
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 52.0) * mix(0.14, 0.32, riverDayT) * tb;
+        float spec = pow(max(dot(n, halfVec), 0.0), 54.0) * mix(0.14, 0.30, riverDayT) * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.46, 0.0, 0.36));
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.52, 0.0, 0.34));
         waterCol += vec3(0.42, 0.46, 0.42) * spec;
 
         // Crisp localized foam strictly around bridge piers, boulders, and irregular shoreline shelves (ZERO global stripes!)
         float foamBreakup = wNoise(wxz * 0.68 - fDir * (uTime * 0.22)) * 0.62 + wNoise(wxz * 1.55 + vec2(uTime * 0.12, -uTime * 0.10)) * 0.38;
         float shoreEdge = (1.0 - smoothstep(0.02, 0.28, vDepth)) * smoothstep(0.48, 0.78, foamBreakup);
         float wakeRipple = wWarpedRipple(wxz * 0.88 - fDir * (uTime * 0.40), uTime);
-        float pierRockFoam = smoothstep(0.32, 0.80, vObstacle) * smoothstep(0.44, 0.78, foamBreakup * 0.55 + wakeRipple * 0.45);
-        float foamAmt = clamp(shoreEdge * 0.48 + pierRockFoam * 0.54, 0.0, 0.56);
+        float pierRockFoam = smoothstep(0.26, 0.76, vObstacle) * smoothstep(0.40, 0.76, foamBreakup * 0.55 + wakeRipple * 0.45);
+        float foamAmt = clamp(shoreEdge * 0.46 + pierRockFoam * 0.58, 0.0, 0.58);
         waterCol = mix(waterCol, vec3(0.50, 0.54, 0.51) * tb, foamAmt);
         waterCol *= mix(1.0, 0.48, clamp(vBridgeShade, 0.0, 1.0));
 
@@ -384,6 +396,7 @@ export function createSwampWaterPool(
       uFogDensity: { value: fogDensity },
       uSunDir: { value: new THREE.Vector3(0.45, 0.72, 0.52).normalize() },
       uSkyColor: { value: new THREE.Color(0x9cb3aa) },
+      uSimpleWater: { value: 0.0 },
     },
     vertexShader: `
       attribute float aDepth;
@@ -414,6 +427,7 @@ export function createSwampWaterPool(
       uniform float uFogDensity;
       uniform vec3 uSunDir;
       uniform vec3 uSkyColor;
+      uniform float uSimpleWater;
 
       varying float vDepth;
       varying float vEdgeFade;
@@ -432,30 +446,34 @@ export function createSwampWaterPool(
         vec3 deepPeat = vec3(0.018, 0.028, 0.016) * tb;
         vec3 baseCol = mix(deepPeat, shallowPeat, absorb);
 
-        // Dual asymmetric rotated world-space mire ripples (+28deg & -41deg, zero diagonal stripes)
-        mat2 rotA = mat2(0.8829, -0.4695, 0.4695, 0.8829);
-        mat2 rotB = mat2(0.7547, 0.6561, -0.6561, 0.7547);
         vec2 wxz = vWorldPos.xz;
-        float sA = wWarpedRipple(rotA * (wxz * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
-        float sB = wWarpedRipple(rotB * (wxz * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
-        float sC = sA * 0.58 + sB * 0.42;
-        float sAx = wWarpedRipple(rotA * ((wxz + vec2(0.24, 0.0)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
-        float sBx = wWarpedRipple(rotB * ((wxz + vec2(0.24, 0.0)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
-        float sX = sAx * 0.58 + sBx * 0.42;
-        float sAz = wWarpedRipple(rotA * ((wxz + vec2(0.0, 0.24)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
-        float sBz = wWarpedRipple(rotB * ((wxz + vec2(0.0, 0.24)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
-        float sZ = sAz * 0.58 + sBz * 0.42;
-        vec3 n = normalize(vec3((sC - sX) * 0.68, 1.0, (sC - sZ) * 0.68));
+        vec3 n = vec3(0.0, 1.0, 0.0);
+        if (uSimpleWater < 0.5) {
+          // Dual asymmetric rotated world-space mire ripples (+28deg & -41deg, zero diagonal stripes)
+          mat2 rotA = mat2(0.8829, -0.4695, 0.4695, 0.8829);
+          mat2 rotB = mat2(0.7547, 0.6561, -0.6561, 0.7547);
+          float sA = wWarpedRipple(rotA * (wxz * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+          float sB = wWarpedRipple(rotB * (wxz * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+          float sC = sA * 0.58 + sB * 0.42;
+          float sAx = wWarpedRipple(rotA * ((wxz + vec2(0.24, 0.0)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+          float sBx = wWarpedRipple(rotB * ((wxz + vec2(0.24, 0.0)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+          float sX = sAx * 0.58 + sBx * 0.42;
+          float sAz = wWarpedRipple(rotA * ((wxz + vec2(0.0, 0.24)) * 0.28 + vec2(uTime * 0.06, -uTime * 0.04)), uTime * 0.38);
+          float sBz = wWarpedRipple(rotB * ((wxz + vec2(0.0, 0.24)) * 0.46 + vec2(-uTime * 0.03, uTime * 0.05)) + vec2(7.1, 2.9), uTime * 0.28);
+          float sZ = sAz * 0.58 + sBz * 0.42;
+          n = normalize(vec3((sC - sX) * 0.68, 1.0, (sC - sZ) * 0.68));
+        }
 
-        vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.8);
-        vec3 skyRefl = mix(uSkyColor * 0.10, uSkyColor * 0.22, clamp(uDayFactor, 0.0, 1.0)) * tb;
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(viewDir, n), 0.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        vec3 skyRefl = mix(uSkyColor * 0.08, uSkyColor * 0.16, clamp(uDayFactor, 0.0, 1.0)) * tb;
 
         vec3 sunDir = normalize(uSunDir);
         vec3 halfVec = normalize(sunDir + viewDir);
-        float spec = pow(max(dot(n, halfVec), 0.0), 34.0) * 0.15 * tb;
+        float spec = pow(max(dot(n, halfVec), 0.0), 38.0) * 0.12 * tb;
 
-        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.22, 0.0, 0.20));
+        vec3 waterCol = mix(baseCol, skyRefl, clamp(fresnel * 0.32, 0.0, 0.16));
         waterCol += vec3(0.20, 0.24, 0.14) * spec;
 
         float edgeScumN = wNoise(wxz * 0.65) * 0.6 + wNoise(wxz * 1.45) * 0.4;

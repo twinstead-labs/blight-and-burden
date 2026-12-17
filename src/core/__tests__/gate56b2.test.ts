@@ -58,8 +58,8 @@ describe('Gate 5.6B-2 — Water Fix, Bridge Mouths, Outpost <=120dc, Night Reada
   it('tightens river obstacle wake foam radius & eliminates open-water pale wash while keeping ACES & FoW intact', () => {
     const waterSrc = fs.readFileSync(path.join(ROOT, 'src', 'scenes', 'WaterShader.ts'), 'utf8');
     expect(waterSrc).toContain('ob.radius + 1.15');
-    expect(waterSrc).toContain('smoothstep(0.32, 0.80, vObstacle)');
-    expect(waterSrc).toContain('exp(-vDepth * 2.55)');
+    expect(waterSrc).toContain('smoothstep(0.26, 0.76, vObstacle)');
+    expect(waterSrc).toContain('exp(-vDepth * 2.75)');
     expect(waterSrc).not.toContain('waterCol += vec3(0.018, 0.032, 0.035)');
     expect(waterSrc).toContain('FOW_SLATE_MIST_GLSL');
     expect(waterSrc).toContain('uTimeBrightness');

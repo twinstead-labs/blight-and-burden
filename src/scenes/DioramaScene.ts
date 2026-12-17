@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -100,11 +105,27 @@ import {
   type WaterObstaclePoint,
 } from './WaterShader.ts';
 import {
+  buildSpatialFoliageCells,
   createCattailClumpGeometry,
   createRiverReedClusterGeometry,
   createWetlandFoliageMaterial,
   createWetlandGrassTuftGeometry,
+  createWoodlandGrassClumpGeometry,
 } from './WetlandFoliage.ts';
+import {
+  BASE_FOG_D50_M,
+  CARAVAN_FORWARD_LOOK_RATIO,
+  computeFogDensityFromD50,
+  computeOverworldPitchDeg,
+  DEFAULT_ZOOM_DIST,
+  GFX_PROFILES,
+  MAX_ZOOM_DIST,
+  MIN_ZOOM_DIST,
+  OVERWORLD_CAMERA_FAR,
+  OVERWORLD_CAMERA_NEAR,
+  OVERWORLD_FOV_DEG,
+  SKY_DOME_RADIUS,
+} from './GraphicsProfile.ts';
 
 function computeRiverWaterObstacles(map: WorldMap): Array<WaterObstaclePoint & { variant: number; scale: number; yaw: number; bankRock: boolean }> {
   const out: Array<WaterObstaclePoint & { variant: number; scale: number; yaw: number; bankRock: boolean }> = [];
@@ -287,15 +308,37 @@ type TrackBucketKind = 'boots' | 'mule' | 'cart';
 
 const TERRAIN_CHUNK_SIZE = 100;
 const MACRO_CHUNK_SIZE = 100;
-const BASE_FOG_DENSITY = 0.00175;
+const BASE_FOG_DENSITY = computeFogDensityFromD50(BASE_FOG_D50_M);
 
-const DEFAULT_ZOOM_DIST = 42;
-const MIN_ZOOM_DIST = 14;
-const MAX_ZOOM_DIST = 85;
-const CAMERA_PITCH_DEG = 41;
+const CAMERA_PITCH_DEG = 45; // Canonical 45deg default Overworld pitch (matches DEFAULT_CAMERA_PITCH_DEG, clamped 40..52deg)
 
 const DECAL_POOL_SIZE = 30;
 const PARTICLE_COUNT = 120;
+
+const VignetteGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uVignette: { value: 0.13 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main() {
+      vec4 base = texture2D(tDiffuse, vUv);
+      vec2 d = vUv - vec2(0.5);
+      float vig = 1.0 - dot(d, d) * uVignette * 2.4;
+      gl_FragColor = vec4(base.rgb * clamp(vig, 0.72, 1.0), base.a);
+    }
+  `,
+};
 
 export function computeViewportPixelRatio(
   gfx: 'high' | 'low',
@@ -303,10 +346,9 @@ export function computeViewportPixelRatio(
   height = typeof window !== 'undefined' ? window.innerHeight || 720 : 720,
   dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
 ): number {
-  const maxPixels = gfx === 'high' ? 2_100_000 : 1_250_000;
-  const targetCap = gfx === 'high' ? 1.5 : 1.0;
-  const areaCap = Math.sqrt(maxPixels / Math.max(1, width * height));
-  return Math.max(0.75, Math.min(dpr, targetCap, areaCap));
+  const profile = GFX_PROFILES[gfx];
+  const areaCap = Math.sqrt(profile.maxPixels / Math.max(1, width * height));
+  return Math.max(0.75, Math.min(dpr, profile.dprCap, areaCap));
 }
 
 const yieldToFrame = (): Promise<void> =>
@@ -505,14 +547,26 @@ export class DioramaScene {
   private villageUpdateSmoke: ((dt: number) => void) | null = null;
   private villageSetGfxQuality: ((gfx: 'high' | 'low') => void) | null = null;
   private readonly gpuMaxTextures: number;
-  private terrainTextureUnitsUsed = 15;
+  private readonly gpuRendererLabel: string;
+  private terrainTextureUnitsUsed = 14;
   private organicSinkPools: OrganicBlightSinkPool[] = [];
   private organicStainTex?: THREE.CanvasTexture;
   private natureMacroChunks: NatureMacroChunk[] = [];
   private biomeGroups: { z1Town: THREE.Group; z1Wild: THREE.Group; z2: THREE.Group; z3: THREE.Group } | null = null;
-  private biomeHeavyMeshes: Array<{ mesh: THREE.InstancedMesh; fullCount: number; lowCount: number }> = [];
+  private biomeHeavyMeshes: Array<{ mesh: THREE.InstancedMesh; fullCount: number; lowCount: number; lowVisible?: boolean }> = [];
   private biomeGrassTotal = 0;
   private lastActiveTreeCount = 0;
+  private highComposer: EffectComposer | null = null;
+  private highRenderPass: RenderPass | null = null;
+  private highBloomPass: UnrealBloomPass | null = null;
+  private highOutputPass: OutputPass | null = null;
+  private highGradePass: ShaderPass | null = null;
+  private highPostEnabled = true;
+  private highBloomEnabled = true;
+  private highVignetteEnabled = true;
+  private lastSceneCalls = 0;
+  private lastSceneTriangles = 0;
+  private lastComputedPitchDeg = CAMERA_PITCH_DEG;
   private ownedTextures: THREE.Texture[] = [];
   private terrainUniformShaders: Array<Record<string, { value: unknown }>> = [];
   private townUnitRoots = new Set<THREE.Object3D>();
@@ -725,11 +779,21 @@ export class DioramaScene {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.gpuMaxTextures = this.renderer.capabilities.maxTextures;
+    this.gpuRendererLabel = (() => {
+      try {
+        const gl = this.renderer.getContext();
+        const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+        const unmasked = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null;
+        return String(unmasked || gl.getParameter(gl.RENDERER) || 'WebGL2');
+      } catch {
+        return 'WebGL2';
+      }
+    })();
     this.renderer.setPixelRatio(computeViewportPixelRatio(this.state.gfxQuality));
     this.renderer.setSize(w, h);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 0.90;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.style.display = 'block';
@@ -738,7 +802,7 @@ export class DioramaScene {
     parentEl.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    const initialFogHex = 0x9bb7c8;
+    const initialFogHex = 0x90a4b4;
     this.scene.background = new THREE.Color('#0e1218');
     this.sceneFog = new THREE.FogExp2(initialFogHex, BASE_FOG_DENSITY);
     this.scene.fog = this.sceneFog;
@@ -752,7 +816,7 @@ export class DioramaScene {
     this.scene.environment = this.pmremRenderTarget.texture;
     this.scene.environmentIntensity = 0.65;
 
-    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 650);
+    this.camera = new THREE.PerspectiveCamera(OVERWORLD_FOV_DEG, w / h, OVERWORLD_CAMERA_NEAR, OVERWORLD_CAMERA_FAR);
     this.fogCtrl = new FogOfWarController(initialFogHex);
     this.audio = new AudioManager(state);
     this.barkSystem = new BarkSystem(state.seenBarkIds);
@@ -820,8 +884,10 @@ export class DioramaScene {
 
     const waterObstacles = computeRiverWaterObstacles(this.state.map);
     this.waterObj = createBeerLambertWater(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY, waterObstacles);
+    this.waterObj.material.uniforms.uSimpleWater.value = this.state.gfxQuality === 'low' ? 1.0 : 0.0;
     this.scene.add(this.waterObj.mesh);
     this.swampWaterObj = createSwampWaterPool(this.state.map, this.fogCtrl.uniforms, BASE_FOG_DENSITY);
+    this.swampWaterObj.material.uniforms.uSimpleWater.value = this.state.gfxQuality === 'low' ? 1.0 : 0.0;
     this.scene.add(this.swampWaterObj.mesh);
     this.buildDecalRingBuffer();
     this.buildStaticGroundContactAo(this.softContactAoTex);
@@ -843,26 +909,26 @@ export class DioramaScene {
   }
 
   private setupLighting(): void {
-    this.hemiLight = new THREE.HemisphereLight(0xb8d2f0, 0x5c5848, 1.08);
+    this.hemiLight = new THREE.HemisphereLight(0x9ab0c8, 0x453e34, 0.86);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffebd2, 1.75);
+    this.sunLight = new THREE.DirectionalLight(0xffe2bc, 2.25);
     this.sunLight.castShadow = true;
     const initShadowSize = this.state.gfxQuality === 'high' ? 2048 : 1024;
     this.sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 110;
-    const halfFrustum = 34.0; // ±34m tight texel-snapped frustum for crisp 2048px gate & forecourt shadows
+    this.sunLight.shadow.camera.far = 135;
+    const halfFrustum = 38.0; // ±38m refit texel-snapped frustum matching 45° Overworld camera look-ahead
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
     this.sunLight.shadow.camera.bottom = -halfFrustum;
-    this.sunLight.shadow.bias = -0.0001;
-    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.bias = -0.00012;
+    this.sunLight.shadow.normalBias = 0.028;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // 1 party torch + 6 nearest shadowless warm PointLights (castShadow = false strictly!)
+    // 1 party torch + pooled unshadowed warm PointLights (castShadow = false strictly!)
     this.partyLight = new THREE.PointLight(0xffa447, 2.4, 28, 1.6);
     this.partyLight.castShadow = false;
     this.scene.add(this.partyLight);
@@ -875,14 +941,82 @@ export class DioramaScene {
     }
   }
 
+  private disposeHighPostComposer(): void {
+    this.highBloomPass?.dispose();
+    this.highBloomPass = null;
+    this.highOutputPass?.dispose();
+    this.highOutputPass = null;
+    this.highGradePass?.dispose();
+    this.highGradePass = null;
+    this.highRenderPass?.dispose();
+    this.highRenderPass = null;
+    this.highComposer?.dispose();
+    this.highComposer = null;
+  }
+
+  private initHighPostComposer(): void {
+    this.disposeHighPostComposer();
+    if (this.state.gfxQuality !== 'high' || !this.highPostEnabled) return;
+    const w = this.parentEl.clientWidth || window.innerWidth || 1280;
+    const h = this.parentEl.clientHeight || window.innerHeight || 720;
+    const pr = this.renderer.getPixelRatio();
+
+    const composer = new EffectComposer(this.renderer);
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+
+    const renderPass = new RenderPass(this.scene, this.camera);
+    const origRender = renderPass.render.bind(renderPass);
+    renderPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      origRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+      this.lastSceneCalls = renderer.info.render.calls;
+      this.lastSceneTriangles = renderer.info.render.triangles;
+    };
+    composer.addPass(renderPass);
+
+    // Restrained high-threshold UnrealBloomPass targeting ONLY hot emissives (campfires, torches, spores, fissures)
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5))),
+      0.22,
+      0.32,
+      1.08
+    );
+    bloomPass.enabled = this.highBloomEnabled;
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    const gradePass = new ShaderPass(VignetteGradeShader);
+    gradePass.enabled = this.highVignetteEnabled;
+    composer.addPass(gradePass);
+
+    this.highRenderPass = renderPass;
+    this.highBloomPass = bloomPass;
+    this.highOutputPass = outputPass;
+    this.highGradePass = gradePass;
+    this.highComposer = composer;
+  }
+
+  private renderOverworldFrame(): void {
+    if (this.state.gfxQuality === 'high' && this.highPostEnabled && this.highComposer) {
+      this.highComposer.render();
+      return;
+    }
+    this.renderer.render(this.scene, this.camera);
+    this.lastSceneCalls = this.renderer.info.render.calls;
+    this.lastSceneTriangles = this.renderer.info.render.triangles;
+  }
+
   private applyGfxQuality(gfx: 'high' | 'low', initial = false): void {
+    const profile = GFX_PROFILES[gfx];
     const shadowSize = gfx === 'high' ? 2048 : 1024;
-    const halfFrustum = 34.0;
+    const halfFrustum = 38.0;
 
     this.renderer.setPixelRatio(computeViewportPixelRatio(gfx));
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 110;
+    this.sunLight.shadow.camera.far = 135;
     this.sunLight.shadow.camera.left = -halfFrustum;
     this.sunLight.shadow.camera.right = halfFrustum;
     this.sunLight.shadow.camera.top = halfFrustum;
@@ -893,14 +1027,28 @@ export class DioramaScene {
       if (s.uUseNormalMap) s.uUseNormalMap.value = gfx === 'high' ? 1.0 : 0.0;
     }
     for (const bh of this.biomeHeavyMeshes) {
+      const show = gfx === 'high' || bh.lowVisible !== false;
+      bh.mesh.visible = show;
       bh.mesh.count = gfx === 'high' ? bh.fullCount : bh.lowCount;
+    }
+    if (this.waterObj?.material.uniforms.uSimpleWater) {
+      this.waterObj.material.uniforms.uSimpleWater.value = profile.waterAnimatedNormals ? 0.0 : 1.0;
+    }
+    if (this.swampWaterObj?.material.uniforms.uSimpleWater) {
+      this.swampWaterObj.material.uniforms.uSimpleWater.value = profile.waterAnimatedNormals ? 0.0 : 1.0;
     }
     this.villageSetGfxQuality?.(gfx);
     if (this.biomeParticlesPoints) {
       this.biomeParticlesPoints.geometry.setDrawRange(
         0,
-        gfx === 'high' ? this.biomeParticlesMaxCount : Math.round(this.biomeParticlesMaxCount * 0.5)
+        Math.max(1, Math.round(this.biomeParticlesMaxCount * profile.particleCountRatio))
       );
+    }
+
+    if (gfx === 'high' && this.highPostEnabled) {
+      this.initHighPostComposer();
+    } else {
+      this.disposeHighPostComposer();
     }
 
     // Critical Three.js live shadow reallocation fix
@@ -924,7 +1072,9 @@ export class DioramaScene {
     this.skyDomeMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
+      depthTest: false,
       fog: false,
+      toneMapped: true,
       uniforms: {
         uZenithColor: { value: zenith },
         uHorizonColor: { value: horizon },
@@ -944,18 +1094,19 @@ export class DioramaScene {
         varying vec3 vLocalDir;
         void main() {
           float y = vLocalDir.y;
-          vec3 skyCol = mix(uHorizonColor, uZenithColor, pow(clamp(y, 0.0, 1.0), 0.58));
-          vec3 col = mix(uGroundColor, skyCol, smoothstep(-0.08, 0.04, y));
+          vec3 skyCol = mix(uHorizonColor, uZenithColor, pow(clamp(y, 0.0, 1.0), 0.56));
+          vec3 col = mix(uGroundColor, skyCol, smoothstep(-0.08, 0.03, y));
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
       `,
     });
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 24, 14), this.skyDomeMat);
-    skyDome.position.set(WORLD_WIDTH * 0.5, 0, WORLD_DEPTH * 0.5);
-    skyDome.renderOrder = -10;
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(SKY_DOME_RADIUS, 24, 14), this.skyDomeMat);
+    skyDome.position.copy(this.camera.position);
+    skyDome.renderOrder = -1000;
     skyDome.frustumCulled = false;
+    skyDome.castShadow = false;
     this.skyDomeMesh = skyDome;
     this.scene.add(skyDome);
   }
@@ -2652,6 +2803,16 @@ export class DioramaScene {
       metalness: 0.0,
       envMapIntensity: 0.34,
     });
+    const bridgeRepairOakPaleMat = new THREE.MeshStandardMaterial({
+      map: woodAlbedo,
+      normalMap: woodNor,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: woodRough,
+      color: 0xc2ab8e,
+      roughness: 0.90,
+      metalness: 0.0,
+      envMapIntensity: 0.28,
+    });
     const bridgeStringerTimberMat = new THREE.MeshStandardMaterial({
       map: woodAlbedo,
       normalMap: woodNor,
@@ -2857,27 +3018,33 @@ export class DioramaScene {
         for (const bx of [-2.08, -0.70, 0.70, 2.08]) {
           addBridgeBox(bStatic, bridgeStringerTimberMat, 0.28, 0.30, 7.35, bx, evalBridgeDeckY(b, 0) - 0.25, 0, 0, 0, 0, 0.5);
         }
-        const plankSpecs: ReadonlyArray<[number, number, number, number, boolean]> = [
-          // [zOff, widthZ, lengthX, jX, isLightOak]
-          [-3.02, 0.44, 5.45, -0.08, false],
-          [-2.38, 0.38, 5.10, 0.14, true],
-          [-1.76, 0.48, 5.65, -0.05, false],
-          [-1.10, 0.35, 4.92, 0.11, true],
-          [-0.48, 0.46, 5.55, -0.12, true],
-          [0.16, 0.40, 5.20, 0.07, false],
-          [0.78, 0.50, 5.72, -0.04, true],
-          [1.46, 0.36, 4.88, 0.16, false],
-          [2.08, 0.45, 5.50, -0.09, true],
-          [2.78, 0.42, 5.34, 0.06, false],
+        const plankSpecs: ReadonlyArray<[number, number, number, number, 0 | 1 | 2]> = [
+          // [zOff, widthZ, lengthX, jX, oakTone (0 dark, 1 warm oak, 2 sun-bleached pale oak)]
+          [-3.04, 0.46, 5.45, -0.09, 0],
+          [-2.38, 0.34, 4.88, 0.14, 1],
+          [-1.76, 0.50, 5.68, -0.05, 2],
+          [-1.10, 0.33, 4.78, 0.11, 1],
+          [-0.48, 0.44, 5.52, -0.12, 0],
+          [0.16, 0.39, 5.12, 0.08, 2],
+          [0.78, 0.52, 5.74, -0.04, 1],
+          [1.46, 0.35, 4.82, 0.15, 0],
+          [2.08, 0.46, 5.48, -0.08, 2],
+          [2.78, 0.40, 5.28, 0.06, 1],
         ];
         for (let pi = 0; pi < plankSpecs.length; pi++) {
-          const [pz, pWidthZ, pLength, jX, isLightOak] = plankSpecs[pi];
-          const pyTop = evalBridgeDeckY(b, pz) + (((pi * 23) % 5) - 2) * 0.011;
-          const jYaw = (((pi * 17) % 7) - 3) * 0.022;
-          const tiltZ = ((pi % 3) - 1) * 0.010;
+          const [pz, pWidthZ, pLength, jX, oakTone] = plankSpecs[pi];
+          const pyTop = evalBridgeDeckY(b, pz) + (((pi * 23) % 5) - 2) * 0.008;
+          const jYaw = (((pi * 17) % 7) - 3) * 0.020;
+          const tiltZ = ((pi % 3) - 1) * 0.008;
+          const pMat =
+            oakTone === 2
+              ? bridgeRepairOakPaleMat
+              : oakTone === 1
+                ? bridgeRepairOakLightMat
+                : bridgeRepairTimberMat;
           addBridgeBox(
             bStatic,
-            isLightOak ? bridgeRepairOakLightMat : bridgeRepairTimberMat,
+            pMat,
             pLength,
             0.14,
             pWidthZ,
@@ -3034,6 +3201,10 @@ export class DioramaScene {
     this.cullableLandmarks.push({ obj: capGroup, x: CAPITAL_BARRICADE_POS.x, z: CAPITAL_BARRICADE_POS.z, maxDistSq: 130 * 130 });
 
     // 3B. Exact 12 MIT biome_treegen Assets (lichen-reindeer removed; proportional caps, castShadow=false on groundcover)
+    const wetGrassGeo = createWetlandGrassTuftGeometry();
+    const riverReedGeo = createRiverReedClusterGeometry();
+    const cattailGeo = createCattailClumpGeometry();
+    const woodlandGrassGeo = createWoodlandGrassClumpGeometry();
     const addBiomeZoneGroups = () => {
       const map = this.state.map;
       const rng = (seed: number) => {
@@ -3399,7 +3570,7 @@ export class DioramaScene {
               if (!isClearOfBridgeOrRoad(rx, rz, 6.2)) continue;
               const sc = 0.70 + bioRand() * 0.78;
               const gy = Math.max(WATER_LEVEL - 0.18, map.getHeight(rx, rz));
-              pushRock(tgt, k + (side > 0 ? 1 : 0), rx, gy - 0.36, rz, bioRand() * Math.PI * 2, sc, (bioRand() - 0.5) * 0.20, (bioRand() - 0.5) * 0.20);
+              pushRock(tgt, k + (side > 0 ? 1 : 0), rx, gy - 0.50, rz, bioRand() * Math.PI * 2, sc, (bioRand() - 0.5) * 0.20, (bioRand() - 0.5) * 0.20);
             }
           }
         }
@@ -3584,38 +3755,104 @@ export class DioramaScene {
         }
       }
 
+      // Dense clustered woodland grass understory across Z1 & Z2 (blue-noise jittered around tree collars, cliff bases & road shoulders)
+      const z1WoodlandGrassMats: THREE.Matrix4[] = [];
+      const z2WoodlandGrassMats: THREE.Matrix4[] = [];
+      const pushWoodlandCollar = (
+        arr: THREE.Matrix4[],
+        cap: number,
+        cx: number,
+        cz: number,
+        count: number,
+        minR: number,
+        maxR: number,
+        scMin: number,
+        scMax: number
+      ) => {
+        for (let k = 0; k < count && arr.length < cap; k++) {
+          const ang = bioRand() * Math.PI * 2;
+          const r = minR + Math.sqrt(bioRand()) * (maxR - minR);
+          const gx = cx + Math.cos(ang) * r;
+          const gz = cz + Math.sin(ang) * r;
+          if (!isGoodGround(gx, gz, true)) continue;
+          if (Math.hypot(gx - SWAMP_BASIN_CENTER.x, gz - SWAMP_BASIN_CENTER.z) < 24) continue;
+          const gy = map.getHeight(gx, gz);
+          if (gy < WATER_LEVEL + 0.08) continue;
+          arr.push(mkMatrix(gx, gy - 0.04, gz, bioRand() * Math.PI * 2, scMin + bioRand() * (scMax - scMin)));
+        }
+      };
+
+      for (const t of map.trees) {
+        if (t.x < 24 || t.x > WORLD_WIDTH - 24 || t.z < 24 || t.z > WORLD_DEPTH - 24) continue;
+        if (t.zone === 1 && z1WoodlandGrassMats.length < 4400 && bioRand() < 0.72) {
+          pushWoodlandCollar(z1WoodlandGrassMats, 4400, t.x, t.z, 3 + Math.floor(bioRand() * 4), 0.7, 3.4, 0.92, 1.38);
+        } else if (t.zone === 2 && z2WoodlandGrassMats.length < 2200 && bioRand() < 0.58) {
+          pushWoodlandCollar(z2WoodlandGrassMats, 2200, t.x, t.z, 2 + Math.floor(bioRand() * 3), 0.8, 3.2, 0.86, 1.26);
+        }
+      }
+      for (const poly of getMainRoadPolylines()) {
+        for (let pi = 0; pi < poly.length - 1; pi++) {
+          const p0 = poly[pi];
+          const p1 = poly[pi + 1];
+          const dx = p1[0] - p0[0];
+          const dz = p1[1] - p0[1];
+          const len = Math.hypot(dx, dz);
+          if (len < 1) continue;
+          const nx = -dz / len;
+          const nz = dx / len;
+          const step = Math.max(1, Math.floor(len / 4.5));
+          for (let s = 0; s < step; s++) {
+            const t = (s + bioRand() * 0.85) / step;
+            const rx = p0[0] + dx * t;
+            const rz = p0[1] + dz * t;
+            if (rz > ASHENFORD_BOUNDS.minZ - 3 || rz < ZONE_2_MIN_Z) continue;
+            for (const side of [-1, 1]) {
+              const off = 3.0 + bioRand() * 2.6;
+              const cx = rx + nx * side * off;
+              const cz = rz + nz * side * off;
+              if (rz >= ZONE_1_MIN_Z) {
+                pushWoodlandCollar(z1WoodlandGrassMats, 5200, cx, cz, 2, 0.1, 1.2, 0.88, 1.28);
+              } else {
+                pushWoodlandCollar(z2WoodlandGrassMats, 2700, cx, cz, 2, 0.1, 1.2, 0.82, 1.20);
+              }
+            }
+          }
+        }
+      }
+
       const addWetlandInst = (
         targetGroup: THREE.Group,
         geom: THREE.BufferGeometry,
         mats: readonly THREE.Matrix4[],
         windAmp: number,
-        heavyLowRatio = 0.45
+        heavyLowRatio = 0.30,
+        lowVisible = true
       ) => {
         if (mats.length === 0) return;
         const mat = createWetlandFoliageMaterial(this.fogCtrl.uniforms, this.windUniforms, windAmp, 1.42);
-        const im = new THREE.InstancedMesh(geom, mat, mats.length);
-        for (let i = 0; i < mats.length; i++) im.setMatrixAt(i, mats[i]);
-        im.instanceMatrix.needsUpdate = true;
-        im.castShadow = false;
-        im.receiveShadow = false;
-        im.frustumCulled = true;
-        im.computeBoundingBox();
-        im.computeBoundingSphere();
-        const lowCount = Math.max(1, Math.round(mats.length * heavyLowRatio));
-        this.biomeHeavyMeshes.push({ mesh: im, fullCount: mats.length, lowCount });
-        if (this.state.gfxQuality === 'low') im.count = lowCount;
-        targetGroup.add(im);
+        const built = buildSpatialFoliageCells(geom, mat, mats, {
+          cellSize: 48,
+          lowKeepRatio: heavyLowRatio,
+          lowVisible,
+        });
+        for (const entry of built.entries) {
+          this.biomeHeavyMeshes.push(entry);
+          if (this.state.gfxQuality === 'low') {
+            entry.mesh.visible = entry.lowVisible;
+            entry.mesh.count = entry.lowCount;
+          }
+        }
+        targetGroup.add(built.group);
       };
 
-      const wetGrassGeo = createWetlandGrassTuftGeometry();
-      const riverReedGeo = createRiverReedClusterGeometry();
-      const cattailGeo = createCattailClumpGeometry();
-      addWetlandInst(z1WildGroup, wetGrassGeo, z1WetGrassMats, 0.065, 0.36);
-      addWetlandInst(z1WildGroup, riverReedGeo, z1WetReedMats, 0.095, 0.36);
-      addWetlandInst(z1WildGroup, cattailGeo, z1CattailMats, 0.105, 0.36);
-      addWetlandInst(z2Group, wetGrassGeo, z2WetGrassMats, 0.065, 0.32);
-      addWetlandInst(z2Group, riverReedGeo, z2WetReedMats, 0.095, 0.32);
-      addWetlandInst(z2Group, cattailGeo, z2CattailMats, 0.105, 0.32);
+      addWetlandInst(z1WildGroup, wetGrassGeo, z1WetGrassMats, 0.065, 0.30, true);
+      addWetlandInst(z1WildGroup, riverReedGeo, z1WetReedMats, 0.095, 0.28, true);
+      addWetlandInst(z1WildGroup, cattailGeo, z1CattailMats, 0.105, 0.28, true);
+      addWetlandInst(z1WildGroup, woodlandGrassGeo, z1WoodlandGrassMats, 0.075, 0.18, false);
+      addWetlandInst(z2Group, wetGrassGeo, z2WetGrassMats, 0.065, 0.28, true);
+      addWetlandInst(z2Group, riverReedGeo, z2WetReedMats, 0.095, 0.26, true);
+      addWetlandInst(z2Group, cattailGeo, z2CattailMats, 0.105, 0.26, true);
+      addWetlandInst(z2Group, woodlandGrassGeo, z2WoodlandGrassMats, 0.070, 0.18, false);
 
       for (const [bx, bz, sc] of [
         [493, 932, 0.92],
@@ -3794,23 +4031,85 @@ export class DioramaScene {
     );
     const talusRocksShared = [gate56b.rock_moss_01.scene, gate56b.rock_moss_03.scene, gate56b.rock_moss_05.scene] as const;
 
+    const SECONDARY_ECO_KEYS = new Set<Gate57NatureKey>(['pebble_01', 'grass_tall', 'grass_wispy', 'bush_common']);
     const commitEcoRegion = (
       collector: EcologicalInstanceCollector,
       cx: number,
       cz: number,
       maxDistSq: number,
-      requireExplored = false
+      requireExplored = false,
+      extraMeshes: Array<{ geom: THREE.BufferGeometry; mats: THREE.Matrix4[]; tintHex?: number; wind?: boolean }> = []
     ) => {
-      const built = collector.build(natureSceneMap, this.fogCtrl.uniforms, this.windUniforms, 'high');
-      for (const im of built.meshes) {
-        if (im.count >= 2) {
-          const lowCount = Math.max(1, Math.round(im.count * 0.36));
-          this.biomeHeavyMeshes.push({ mesh: im, fullCount: im.count, lowCount });
-          if (this.state.gfxQuality === 'low') im.count = lowCount;
+      const built = collector.buildSpatialCells(natureSceneMap, this.fogCtrl.uniforms, this.windUniforms, {
+        cellSize: 48,
+        secondaryKeys: SECONDARY_ECO_KEYS,
+        lowKeepRatio: 0.32,
+      });
+      for (const entry of built.entries) {
+        this.biomeHeavyMeshes.push(entry);
+        if (this.state.gfxQuality === 'low') {
+          entry.mesh.visible = entry.lowVisible;
+          entry.mesh.count = entry.lowCount;
         }
+      }
+      for (const em of extraMeshes) {
+        if (em.mats.length === 0) continue;
+        const m = createWetlandFoliageMaterial(this.fogCtrl.uniforms, this.windUniforms, 0.075, 1.48);
+        const fBuilt = buildSpatialFoliageCells(em.geom, m, em.mats, { cellSize: 48, lowKeepRatio: 0.32, lowVisible: true });
+        for (const entry of fBuilt.entries) {
+          this.biomeHeavyMeshes.push(entry);
+          if (this.state.gfxQuality === 'low') {
+            entry.mesh.visible = entry.lowVisible;
+            entry.mesh.count = entry.lowCount;
+          }
+        }
+        built.group.add(fBuilt.group);
       }
       this.scene.add(built.group);
       this.cullableLandmarks.push({ obj: built.group, x: cx, z: cz, maxDistSq, requireExplored });
+    };
+
+    const fernHeroGeomTemplate = bioFernDeerGltf.scene;
+    const addHeroFernsInto = (
+      fernMats: readonly THREE.Matrix4[],
+      cx: number,
+      cz: number,
+      maxDistSq: number,
+      requireExplored = false
+    ) => {
+      if (fernMats.length === 0) return;
+      const fGroup = new THREE.Group();
+      const clonedFern = fernHeroGeomTemplate.clone();
+      clonedFern.traverse((o) => {
+        const msh = o as THREE.Mesh;
+        if (!msh.isMesh || !msh.material) return;
+        const arr = Array.isArray(msh.material) ? msh.material : [msh.material];
+        for (const mm of arr) {
+          if (mm instanceof THREE.MeshStandardMaterial) {
+            mm.side = THREE.DoubleSide;
+            mm.alphaTest = 0.42;
+            mm.transparent = false;
+            mm.roughness = 0.92;
+            mm.metalness = 0.0;
+          }
+        }
+      });
+      for (const im of createInstancedAsset(clonedFern, [...fernMats], this.fogCtrl.uniforms, {
+        castShadow: false,
+        receiveShadow: false,
+        windUniforms: this.windUniforms,
+        windAmp: 0.08,
+        windFreq: 1.55,
+      })) {
+        im.computeBoundingBox();
+        im.computeBoundingSphere();
+        const lowCount = Math.max(1, Math.round(fernMats.length * 0.35));
+        this.biomeHeavyMeshes.push({ mesh: im, fullCount: fernMats.length, lowCount, lowVisible: true });
+        if (this.state.gfxQuality === 'low') im.count = lowCount;
+        fGroup.add(im);
+      }
+      this.scene.add(fGroup);
+      this.cullableLandmarks.push({ obj: fGroup, x: cx, z: cz, maxDistSq, requireExplored });
     };
 
     const isClearEcoSpot = (x: number, z: number, minRoadDist = 6.2): boolean => {
@@ -3820,10 +4119,12 @@ export class DioramaScene {
       return true;
     };
 
-    // Gate 5.7A Broken Bridge 3-layer ecological bank framing + hero shoreline deadwood
+    // Gate 5.7A-2 Broken Bridge 3-layer ecological bank framing (zero black-star fern rosettes!)
     {
       const bb = BROKEN_BRIDGE_POS;
       const bbEco = new EcologicalInstanceCollector();
+      const bbFerns: THREE.Matrix4[] = [];
+      const bbDummy = new THREE.Object3D();
       const bbStatic = new THREE.Group();
       const cY = Math.cos(-this.state.map.river1Slope(bb.x));
       const sY = Math.sin(-this.state.map.river1Slope(bb.x));
@@ -3846,7 +4147,7 @@ export class DioramaScene {
 
       const bbMerged = mergeStaticByMaterial(bbStatic, this.fogCtrl.uniforms, { castShadow: false, receiveShadow: true, frustumCulled: true });
       this.scene.add(bbMerged);
-      this.cullableLandmarks.push({ obj: bbMerged, x: bb.x, z: bb.z, maxDistSq: 105 * 105 });
+      this.cullableLandmarks.push({ obj: bbMerged, x: bb.x, z: bb.z, maxDistSq: 120 * 120 });
 
       const canopySpots: Array<[number, number, 'pine_01' | 'pine_02' | 'common_tree_01', number]> = [
         [-14.5, 9.5, 'pine_01', 1.05],
@@ -3861,23 +4162,36 @@ export class DioramaScene {
         const py = this.state.map.getHeight(px, pz);
         if (py < WATER_LEVEL + 0.15) continue;
         bbEco.add(sp, px, py - 0.16, pz, px * 0.4, sc);
-        bbEco.add('bush_common', px + (dx > 0 ? -1.4 : 1.4), py - 0.06, pz + 0.9, pz * 0.5, 0.92);
-        bbEco.add('fern_01', px - (dx > 0 ? 1.1 : -1.1), py - 0.03, pz - 0.8, px * 0.9, 1.08);
+        bbEco.add('bush_common', px + (dx > 0 ? -1.4 : 1.4), py - 0.06, pz + 0.9, pz * 0.5, 0.94);
+        bbDummy.position.set(px - (dx > 0 ? 1.1 : -1.1), py - 0.03, pz - 0.8);
+        bbDummy.rotation.set(0, px * 0.9, 0);
+        bbDummy.scale.setScalar(1.06);
+        bbDummy.updateMatrix();
+        bbFerns.push(bbDummy.matrix.clone());
       }
-      for (let i = 0; i < 16; i++) {
+      for (let i = 0; i < 20; i++) {
         const sideX = i % 2 === 0 ? -1 : 1;
         const endZ = i % 4 < 2 ? -1 : 1;
-        const rx = bb.x + sideX * (7.8 + (i % 3) * 2.4) * cY + endZ * (8.5 + (i % 5) * 2.2) * sY;
-        const rz = bb.z - sideX * (7.8 + (i % 3) * 2.4) * sY + endZ * (8.5 + (i % 5) * 2.2) * cY;
+        const rx = bb.x + sideX * (7.6 + (i % 3) * 2.4) * cY + endZ * (8.2 + (i % 5) * 2.2) * sY;
+        const rz = bb.z - sideX * (7.6 + (i % 3) * 2.4) * sY + endZ * (8.2 + (i % 5) * 2.2) * cY;
         if (!isClearEcoSpot(rx, rz, 6.0)) continue;
         const ry = this.state.map.getHeight(rx, rz);
         if (ry < WATER_LEVEL + 0.04) continue;
-        bbEco.add(i % 3 === 0 ? 'fern_01' : 'grass_tall', rx, ry - 0.04, rz, i * 1.1, 0.95 + (i % 3) * 0.14);
+        if (i % 3 === 0) {
+          bbDummy.position.set(rx, ry - 0.03, rz);
+          bbDummy.rotation.set(0, i * 1.1, 0);
+          bbDummy.scale.setScalar(0.95 + (i % 3) * 0.14);
+          bbDummy.updateMatrix();
+          bbFerns.push(bbDummy.matrix.clone());
+        } else {
+          bbEco.add('grass_tall', rx, ry - 0.04, rz, i * 1.1, 0.98 + (i % 3) * 0.14);
+        }
         if (i % 3 === 1) {
-          bbEco.add('pebble_01', rx + 0.5, ry - 0.03, rz - 0.4, i * 0.7, 0.92);
+          bbEco.add('pebble_01', rx + 0.5, ry - 0.04, rz - 0.4, i * 0.7, 0.92);
         }
       }
-      commitEcoRegion(bbEco, bb.x, bb.z, 105 * 105, false);
+      commitEcoRegion(bbEco, bb.x, bb.z, 120 * 120, false);
+      addHeroFernsInto(bbFerns, bb.x, bb.z, 120 * 120, false);
     }
 
     const darkWetRootMat = new THREE.MeshStandardMaterial({
@@ -3906,7 +4220,7 @@ export class DioramaScene {
       });
     };
 
-    // Helper: Grounded wetland duckboard section with 2 sunken longitudinal stringers & cross planks
+    // Helper: Grounded wetland duckboard section with 2 sunken longitudinal stringers, peat pilings & cross planks
     const addGroundedDuckboardRun = (
       parent: THREE.Group,
       x0: number,
@@ -3924,22 +4238,38 @@ export class DioramaScene {
       const yaw = Math.atan2(dx, dz);
       const perpX = Math.cos(yaw);
       const perpZ = -Math.sin(yaw);
+      const y0 = Math.max(SWAMP_WATER_LEVEL + 0.08, this.state.map.getHeight(x0, z0));
+      const y1 = Math.max(SWAMP_WATER_LEVEL + 0.08, this.state.map.getHeight(x1, z1));
       const midX = (x0 + x1) * 0.5;
       const midZ = (z0 + z1) * 0.5;
-      const midY = (this.state.map.getHeight(x0, z0) + this.state.map.getHeight(x1, z1)) * 0.5;
+      const midY = (y0 + y1) * 0.5;
+      const pitchSlope = -Math.atan2(y1 - y0, runLen);
       for (const sSign of [-1, 1]) {
-        const strMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, runLen + 0.2), palWallMat);
-        strMesh.position.set(midX + perpX * sSign * (widthM * 0.34), midY + yOffset - 0.02, midZ + perpZ * sSign * (widthM * 0.34));
+        const strMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, runLen + 0.35), palWallMat);
+        strMesh.position.set(midX + perpX * sSign * (widthM * 0.36), midY + yOffset - 0.02, midZ + perpZ * sSign * (widthM * 0.36));
+        strMesh.rotation.order = 'YXZ';
         strMesh.rotation.y = yaw;
+        strMesh.rotation.x = pitchSlope;
         parent.add(strMesh);
+      }
+      // Corner & mid-span vertical peat pilings seated below swamp waterline
+      for (const pT of [0.05, 0.5, 0.95]) {
+        const bx = x0 + dx * pT;
+        const bz = z0 + dz * pT;
+        const pyTop = y0 + (y1 - y0) * pT + yOffset;
+        for (const sSign of [-1, 1]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.95, 0.15), palWallMat);
+          post.position.set(bx + perpX * sSign * (widthM * 0.44), pyTop - 0.36, bz + perpZ * sSign * (widthM * 0.44));
+          parent.add(post);
+        }
       }
       for (let pi = 0; pi < plankCount; pi++) {
         const t = plankCount === 1 ? 0.5 : pi / (plankCount - 1);
         const px = x0 + dx * t;
         const pz = z0 + dz * t;
-        const py = Math.max(WATER_LEVEL + 0.02, this.state.map.getHeight(px, pz));
-        const plank = new THREE.Mesh(new THREE.BoxGeometry(widthM + ((pi % 2) * 0.10 - 0.05), 0.08, 0.38), palWallMat);
-        plank.position.set(px + perpX * (((pi % 3) - 1) * 0.04), py + yOffset + 0.03, pz + perpZ * (((pi % 3) - 1) * 0.04));
+        const py = Math.max(y0 + (y1 - y0) * t, this.state.map.getHeight(px, pz));
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(widthM + ((pi % 2) * 0.10 - 0.05), 0.09, 0.42), palWallMat);
+        plank.position.set(px + perpX * (((pi % 3) - 1) * 0.04), py + yOffset + 0.04, pz + perpZ * (((pi % 3) - 1) * 0.04));
         plank.rotation.y = yaw + (((pi * 7) % 5) - 2) * 0.018;
         parent.add(plank);
       }
@@ -3953,7 +4283,7 @@ export class DioramaScene {
       const passEco = new EcologicalInstanceCollector();
 
       if (!isGk2) {
-        // Gatekeeper 1 (Z1 -> Z2 Natural Woodland Canyon Pass): asymmetric mossy rock_face_01/02 cliffs + talus scree + fallen dead_tree_trunk + woodland->mire transition
+        // Gatekeeper 1 (Z1 -> Z2 Natural Woodland Canyon Pass): asymmetric mossy rock_face_01/02 cliffs + talus scree + fallen dead_tree_trunk + multi-layer transition
         placeCanyonCliffCluster({
           targetGroup: passGroup,
           centerX: cp.x,
@@ -3964,12 +4294,12 @@ export class DioramaScene {
           cliffMat: cliffZ1Mat,
           getHeight: (x, z) => this.state.map.getHeight(x, z),
           modules: [
-            { dx: -9.8, dz: 7.4, model: 'rock_face_02', yaw: 1.52, sx: 1.22, sy: 1.32, sz: 1.18, buryY: 1.5 },
-            { dx: -10.4, dz: 0.6, model: 'rock_face_01', yaw: 1.38, sx: 1.30, sy: 1.44, sz: 1.24, buryY: 1.5 },
-            { dx: -11.6, dz: -6.8, model: 'rock_face_02', yaw: 1.12, sx: 1.35, sy: 1.48, sz: 1.28, buryY: 1.6 },
-            { dx: 9.8, dz: 6.8, model: 'rock_face_01', yaw: -1.48, sx: 1.22, sy: 1.30, sz: 1.18, buryY: 1.5 },
-            { dx: 10.6, dz: -0.4, model: 'rock_face_02', yaw: -1.62, sx: 1.32, sy: 1.44, sz: 1.25, buryY: 1.5 },
-            { dx: 11.8, dz: -7.2, model: 'rock_face_01', yaw: -1.25, sx: 1.28, sy: 1.36, sz: 1.20, buryY: 1.5 },
+            { dx: -9.4, dz: 7.8, model: 'rock_face_02', yaw: 1.56, sx: 1.18, sy: 1.24, sz: 1.16, buryY: 1.5 },
+            { dx: -10.8, dz: 0.2, model: 'rock_face_01', yaw: 1.32, sx: 1.36, sy: 1.58, sz: 1.26, buryY: 1.5 },
+            { dx: -12.4, dz: -7.4, model: 'rock_face_02', yaw: 1.06, sx: 1.32, sy: 1.42, sz: 1.28, buryY: 1.6 },
+            { dx: 10.6, dz: 5.9, model: 'rock_face_01', yaw: -1.42, sx: 1.26, sy: 1.38, sz: 1.22, buryY: 1.5 },
+            { dx: 10.2, dz: -1.6, model: 'rock_face_02', yaw: -1.68, sx: 1.28, sy: 1.28, sz: 1.20, buryY: 1.5 },
+            { dx: 12.2, dz: -8.2, model: 'rock_face_01', yaw: -1.18, sx: 1.34, sy: 1.54, sz: 1.24, buryY: 1.5 },
           ],
           seedOffset: 1,
         });
@@ -4000,29 +4330,43 @@ export class DioramaScene {
           passStatic.add(rClone);
         }
 
-        // 3-layer woodland -> damp mire vegetation transition (4 compact species -> strictly <= 116dc High!)
+        // 3-layer woodland -> damp mire vegetation transition (clear hero cliff silhouette, desaturated canopy, zero black-star fern rosettes!)
         for (const [dx, dz, sp, sc] of [
-          [-15.2, 9.6, 'pine_01', 1.10],
-          [14.8, 10.4, 'common_tree_01', 1.02],
-          [-16.4, -12.5, 'dead_tree_01', 0.98],
-          [15.6, -13.2, 'dead_tree_01', 0.95],
+          [-16.4, 10.6, 'pine_01', 1.12],
+          [17.8, 13.6, 'pine_02', 1.06],
+          [20.2, 8.8, 'common_tree_01', 0.96],
+          [-17.2, -12.8, 'dead_tree_01', 0.98],
+          [16.8, -13.6, 'dead_tree_01', 0.95],
         ] as const) {
           const px = cp.x + dx;
           const pz = cp.z + dz;
           passEco.add(sp, px, this.state.map.getHeight(px, pz) - 0.25, pz, dx * 0.4, sc);
         }
-        for (let i = 0; i < 10; i++) {
+        const gk1Ferns: THREE.Matrix4[] = [];
+        const gk1Dummy = new THREE.Object3D();
+        for (let i = 0; i < 14; i++) {
           const sideSign = i % 2 === 0 ? -1 : 1;
-          const zOff = -8.5 + i * 1.95;
-          const px = cp.x + sideSign * (6.8 + (i % 3) * 1.35);
+          const zOff = -9.5 + i * 1.65;
+          const px = cp.x + sideSign * (6.9 + (i % 3) * 1.35);
           const pz = cp.z + zOff;
           if (Math.abs(px - cp.x) < 6.4) continue;
           const py = this.state.map.getHeight(px, pz);
-          passEco.add('fern_01', px, py - 0.06, pz, i * 1.1, 0.92 + (i % 2) * 0.14);
+          gk1Dummy.position.set(px, py - 0.04, pz);
+          gk1Dummy.rotation.set(0, i * 1.1, 0);
+          gk1Dummy.scale.setScalar(0.95 + (i % 2) * 0.16);
+          gk1Dummy.updateMatrix();
+          gk1Ferns.push(gk1Dummy.matrix.clone());
+          if (i % 2 === 0) {
+            passEco.add('grass_tall', px + sideSign * 0.7, py - 0.04, pz + 0.5, i * 0.8, 1.05);
+          }
+          if (i % 4 === 1) {
+            passEco.add('bush_common', px + sideSign * 1.1, py - 0.08, pz - 0.4, i * 1.4, 0.85);
+          }
         }
-        commitEcoRegion(passEco, cp.x, cp.z, 100 * 100, false);
+        commitEcoRegion(passEco, cp.x, cp.z, 125 * 125, false);
+        addHeroFernsInto(gk1Ferns, cp.x, cp.z, 125 * 125, false);
       } else {
-        // Gatekeeper 2 (Z2 -> Z3 Natural Volcanic Gorge Pass): dark basalt rock_face_01/02 cliffs + scree + charred dead trees & skeletal roots + magma-crevice glow
+        // Gatekeeper 2 (Z2 -> Z3 Natural Volcanic Gorge Pass): matte dark basalt rock_face_01/02 + matched basalt talus + charred roots + HDR ember fissures
         placeCanyonCliffCluster({
           targetGroup: passGroup,
           centerX: cp.x,
@@ -4034,33 +4378,34 @@ export class DioramaScene {
           getHeight: (x, z) => this.state.map.getHeight(x, z),
           modules: [
             { dx: -9.8, dz: 7.4, model: 'rock_face_01', yaw: 1.50, sx: 1.26, sy: 1.38, sz: 1.22, buryY: 1.5 },
-            { dx: -10.6, dz: 0.8, model: 'rock_face_02', yaw: 1.55, sx: 1.34, sy: 1.52, sz: 1.28, buryY: 1.5 },
-            { dx: -11.8, dz: -6.8, model: 'rock_face_01', yaw: 1.22, sx: 1.32, sy: 1.48, sz: 1.24, buryY: 1.6 },
-            { dx: 9.8, dz: 6.8, model: 'rock_face_02', yaw: -1.45, sx: 1.26, sy: 1.36, sz: 1.20, buryY: 1.5 },
-            { dx: 10.8, dz: -0.6, model: 'rock_face_01', yaw: -1.48, sx: 1.32, sy: 1.50, sz: 1.26, buryY: 1.5 },
-            { dx: 11.8, dz: -7.0, model: 'rock_face_02', yaw: -1.20, sx: 1.28, sy: 1.44, sz: 1.22, buryY: 1.5 },
+            { dx: -10.8, dz: 0.6, model: 'rock_face_02', yaw: 1.55, sx: 1.36, sy: 1.54, sz: 1.28, buryY: 1.5 },
+            { dx: -12.0, dz: -7.0, model: 'rock_face_01', yaw: 1.22, sx: 1.32, sy: 1.48, sz: 1.24, buryY: 1.6 },
+            { dx: 10.2, dz: 6.6, model: 'rock_face_02', yaw: -1.45, sx: 1.26, sy: 1.36, sz: 1.20, buryY: 1.5 },
+            { dx: 10.8, dz: -0.8, model: 'rock_face_01', yaw: -1.48, sx: 1.34, sy: 1.50, sz: 1.26, buryY: 1.5 },
+            { dx: 12.2, dz: -7.4, model: 'rock_face_02', yaw: -1.20, sx: 1.28, sy: 1.44, sz: 1.22, buryY: 1.5 },
           ],
           seedOffset: 2,
+          overrideTalusMaterial: true,
         });
 
-        // Dark wet charred/peat roots bursting from volcanic cliff scree (NEVER white roots!)
+        // Grounded dark charred roots flattened into volcanic scree (NEVER glossy or pale!)
         for (const [rxo, rzo, rYaw, rSc] of [
-          [-7.6, -2.4, 0.9, 1.32],
-          [7.8, 2.6, -1.3, 1.25],
-          [-8.2, 5.4, 1.85, 1.15],
-          [8.0, -5.8, -2.1, 1.18],
+          [-7.8, -2.4, 0.9, 1.26],
+          [8.0, 2.6, -1.3, 1.20],
+          [-8.4, 5.4, 1.85, 1.12],
+          [8.2, -5.8, -2.1, 1.15],
         ] as const) {
           const rrx = cp.x + rxo;
           const rrz = cp.z + rzo;
           const rInst = bioDebrisRootGltf.scene.clone();
           applyPalisadeTimberMat(rInst, darkWetRootMat);
-          rInst.position.set(rrx, this.state.map.getHeight(rrx, rrz) - 0.12, rrz);
-          rInst.rotation.set(0.12, rYaw, (rxo > 0 ? 1 : -1) * 0.14);
+          rInst.position.set(rrx, this.state.map.getHeight(rrx, rrz) - 0.14, rrz);
+          rInst.rotation.set(0.08, rYaw, (rxo > 0 ? 1 : -1) * 0.10);
           rInst.scale.setScalar(rSc);
           passStatic.add(rInst);
         }
 
-        // Fallen charred dead trunk & irregular soot ground stain blend into Ash Scar (ZERO round circle!)
+        // Fallen charred dead trunk & irregular progressive ash ground stain leading North into Z3 (ZERO round circle!)
         const gk2Trunk = gate57.dead_tree_trunk.scene.clone();
         applyPalisadeTimberMat(gk2Trunk, darkWetRootMat);
         gk2Trunk.position.set(cp.x + 8.8, this.state.map.getHeight(cp.x + 8.8, cp.z - 4.4) - 0.18, cp.z - 4.4);
@@ -4073,18 +4418,18 @@ export class DioramaScene {
             stainTex: this.organicStainTex,
             fogUniforms: this.fogCtrl.uniforms,
             x: cp.x,
-            z: cp.z - 1.5,
+            z: cp.z - 3.0,
             getHeight: (x, z) => this.state.map.getHeight(x, z),
-            baseRadius: 7.2,
-            colorHex: 0x1b1619,
-            opacity: 0.68,
+            baseRadius: 8.6,
+            colorHex: 0x1a1518,
+            opacity: 0.72,
             seed: 4,
           })
         );
 
-        // Natural glowing volcanic ember fissures tucked into cliff-base rock crevices (ZERO artificial braziers!)
+        // Natural glowing volcanic ember fissures tucked into cliff-base rock crevices (HDR tint catches High bloom!)
         const fissureMat = applyFogOfWar(
-          new THREE.MeshBasicMaterial({ color: 0xe66a2a, transparent: true, opacity: 0.84 }),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.72, 0.22), transparent: true, opacity: 0.88 }),
           this.fogCtrl.uniforms
         );
         for (const side of [-1, 1]) {
@@ -4109,7 +4454,7 @@ export class DioramaScene {
           const pz = cp.z + dz;
           passEco.add(sp, px, this.state.map.getHeight(px, pz) - 0.25, pz, dx * 0.5, sc);
         }
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < 16; i++) {
           const sideSign = i % 2 === 0 ? -1 : 1;
           const px = cp.x + sideSign * (7.2 + (i % 3) * 1.4);
           const pz = cp.z - 9.5 + i * 1.45;
@@ -4118,7 +4463,7 @@ export class DioramaScene {
           passEco.add(i % 2 === 0 ? 'rock_med_01' : 'grass_wispy', px, py - 0.08, pz, i * 1.3, 0.95);
           if (i % 3 === 0) passEco.add('pebble_01', px + sideSign * 0.6, py - 0.03, pz + 0.4, i * 0.6, 1.05);
         }
-        commitEcoRegion(passEco, cp.x, cp.z, 100 * 100, false);
+        commitEcoRegion(passEco, cp.x, cp.z, 125 * 125, false);
       }
 
       passGroup.add(
@@ -4543,40 +4888,52 @@ export class DioramaScene {
         placeStaticIn(poiStatic, gate56b.fp_potion_1.scene, basinX - 0.62, basinY + 0.02, basinZ - 0.35, -0.8, 1.08, 1.18);
         placeStaticIn(poiStatic, gate56b.fp_small_bottles.scene, basinX + 0.12, basinY + 0.41, basinZ - 0.05, 0.3, 1.0);
 
-        // Compact 3-layer ecological framing strictly OUTSIDE Tamsin palisade yard (<= 116dc High, castShadow=false on shrubs/ferns)
+        // Outpost exterior ecology outside Tamsin palisade yard (zero black-star fern rosettes!)
         const outEco = new EcologicalInstanceCollector();
+        const outFerns: THREE.Matrix4[] = [];
+        const outDummy = new THREE.Object3D();
         for (const [dx, dz, sc] of [[-19.5, -13.5, 1.0], [-21.0, 6.5, 0.95], [33.0, -14.5, 1.02]] as const) {
           const px = SWAMP_BASIN_CENTER.x + dx;
           const pz = SWAMP_BASIN_CENTER.z + dz;
           outEco.add('dead_tree_01', px, this.state.map.getHeight(px, pz) - 0.22, pz, dx * 0.4, sc);
         }
         for (const [dx, dz, sp, sc] of [
-          [-21.0, -3.5, 'fern_01', 1.15],
-          [-22.5, 8.5, 'fern_01', 1.25],
+          [-21.0, -3.5, 'bush_common', 0.95],
+          [-22.5, 8.5, 'bush_common', 1.02],
           [-10.0, 21.5, 'grass_wispy', 1.18],
           [7.5, 20.5, 'grass_wispy', 1.12],
-          [11.8, -10.5, 'fern_01', 1.10],
+          [11.8, -10.5, 'bush_common', 0.92],
         ] as const) {
           const px = SWAMP_BASIN_CENTER.x + dx;
           const pz = SWAMP_BASIN_CENTER.z + dz;
           outEco.add(sp, px, Math.max(SWAMP_WATER_LEVEL + 0.02, this.state.map.getHeight(px, pz)) - 0.06, pz, dx, sc);
         }
-        commitEcoRegion(outEco, SWAMP_BASIN_CENTER.x, SWAMP_BASIN_CENTER.z, 105 * 105, false);
+        for (const [fxo, fzo, fsc] of [[-21.4, -2.2, 1.05], [-21.8, 9.6, 1.12], [11.2, -9.2, 1.02], [17.4, 8.2, 1.04]] as const) {
+          const px = SWAMP_BASIN_CENTER.x + fxo;
+          const pz = SWAMP_BASIN_CENTER.z + fzo;
+          outDummy.position.set(px, Math.max(SWAMP_WATER_LEVEL + 0.04, this.state.map.getHeight(px, pz)) - 0.04, pz);
+          outDummy.rotation.set(0, fxo, 0);
+          outDummy.scale.setScalar(fsc);
+          outDummy.updateMatrix();
+          outFerns.push(outDummy.matrix.clone());
+        }
+        commitEcoRegion(outEco, SWAMP_BASIN_CENTER.x, SWAMP_BASIN_CENTER.z, 125 * 125, false);
+        addHeroFernsInto(outFerns, SWAMP_BASIN_CENTER.x, SWAMP_BASIN_CENTER.z, 125 * 125, false);
 
-        // Restrained cool-moonlight architectural rim anchors illuminating single tower ruin & palisade silhouettes at 22:30 Night without over-brightening marsh
+        // Restrained cool-moonlight architectural rim anchors illuminating single tower ruin & palisade silhouettes clearly at 22:30 Night
         this.lightAnchors.push({
-          pos: new THREE.Vector3(SWAMP_BASIN_CENTER.x + 4.8, SWAMP_WATER_LEVEL + 6.4, SWAMP_BASIN_CENTER.z - 4.4),
-          color: 0x7fa2cc,
-          intensity: 2.3,
-          distance: 28,
+          pos: new THREE.Vector3(SWAMP_BASIN_CENTER.x + 4.2, SWAMP_WATER_LEVEL + 7.2, SWAMP_BASIN_CENTER.z - 4.0),
+          color: 0x89add8,
+          intensity: 3.4,
+          distance: 32,
           nightOnly: true,
           requireExplored: true,
         });
         this.lightAnchors.push({
-          pos: new THREE.Vector3(SWAMP_BASIN_CENTER.x + 14.2, SWAMP_WATER_LEVEL + 5.8, SWAMP_BASIN_CENTER.z - 1.5),
-          color: 0x7fa2cc,
-          intensity: 1.9,
-          distance: 26,
+          pos: new THREE.Vector3(SWAMP_BASIN_CENTER.x + 14.5, SWAMP_WATER_LEVEL + 6.2, SWAMP_BASIN_CENTER.z - 1.5),
+          color: 0x89add8,
+          intensity: 2.6,
+          distance: 28,
           nightOnly: true,
           requireExplored: true,
         });
@@ -4936,8 +5293,8 @@ export class DioramaScene {
     this.syncPartyFollowers();
 
     // Stationary Recruitable Specialists (Pip at Z1 Watchtower, Tamsin in Three-Anchor Sunken Outpost Compound)
-    const recruitEmberMat = new THREE.MeshBasicMaterial({ color: 0xff7b24 });
-    const recruitFlameMat = new THREE.MeshBasicMaterial({ color: 0xffcf6b });
+    const recruitEmberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.85, 0.72, 0.22) });
+    const recruitFlameMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.35, 1.38, 0.42) });
     const recruitSmokeMat = new THREE.MeshBasicMaterial({ color: 0x9aa0a2, transparent: true, opacity: 0.24, depthWrite: false });
     const palLogTemplate = palisadeLog55Gltf.scene.clone();
     calibrateDarkWoodTemplate(palLogTemplate, 0x3b2d21, 0.22);
@@ -5108,11 +5465,13 @@ export class DioramaScene {
           palStatic.add(st);
         }
 
-        // Grounded duckboard entrance walkway with sunken stringers + connecting wetland boardwalk from gate to Collapsed Alchemical Ruin arch
-        addGroundedDuckboardRun(palStatic, 466.3, 542.4, 466.3, 546.8, 2.55, 8, 0.03);
-        addGroundedDuckboardRun(palStatic, 464.5, 545.6, 456.4, 550.2, 1.85, 11, 0.03);
-        for (const [rx, rz, rotY] of [[455.1, 550.9, 0.45], [453.7, 551.8, -0.35]] as const) {
-          addBridgeBox(palStatic, bridgeMossStoneMat, 1.15, 0.22, 0.95, rx, Math.max(SWAMP_WATER_LEVEL - 0.02, this.state.map.getHeight(rx, rz)), rz, 0, rotY, 0, 0.28);
+        // ONE continuous multi-segment grounded boardwalk with sunken pilings linking South Gate directly to Collapsed Alchemical Tower Ruin foot
+        addGroundedDuckboardRun(palStatic, 466.3, 542.4, 466.0, 545.2, 2.50, 7, 0.03);
+        addGroundedDuckboardRun(palStatic, 466.0, 545.2, 461.5, 547.0, 1.95, 10, 0.03);
+        addGroundedDuckboardRun(palStatic, 461.5, 547.0, 456.8, 547.9, 1.85, 10, 0.03);
+        addGroundedDuckboardRun(palStatic, 456.8, 547.9, 452.8, 547.2, 1.75, 8, 0.03);
+        for (const [rx, rz, rotY] of [[452.0, 547.4, 0.35], [450.8, 548.2, -0.25]] as const) {
+          addBridgeBox(palStatic, bridgeMossStoneMat, 1.25, 0.24, 1.05, rx, Math.max(SWAMP_WATER_LEVEL + 0.02, this.state.map.getHeight(rx, rz)), rz, 0, rotY, 0, 0.28);
         }
 
         const campPalisade = mergeStaticByMaterial(palStatic, this.fogCtrl.uniforms, {
@@ -5411,9 +5770,9 @@ export class DioramaScene {
     this.ownedTextures.push(lairSporeTex);
     const lairZ1PodMat = applyFogOfWar(
       new THREE.MeshStandardMaterial({
-        color: 0x6e7b3a,
-        emissive: 0x3b4818,
-        emissiveIntensity: 0.45,
+        color: 0x73843c,
+        emissive: 0x5c7620,
+        emissiveIntensity: 1.45,
         roughness: 0.56,
         metalness: 0.0,
       }),
@@ -5421,11 +5780,23 @@ export class DioramaScene {
     );
     const lairZ2PodMat = applyFogOfWar(
       new THREE.MeshStandardMaterial({
-        color: 0x64385f,
-        emissive: 0x52224e,
-        emissiveIntensity: 0.68,
+        color: 0x6c3a67,
+        emissive: 0x7e2d7b,
+        emissiveIntensity: 1.55,
         roughness: 0.46,
         metalness: 0.0,
+      }),
+      this.fogCtrl.uniforms
+    );
+    const lairUmberRootMat = applyFogOfWar(
+      new THREE.MeshStandardMaterial({
+        map: woodAlbedo,
+        normalMap: woodNor,
+        roughnessMap: woodRough,
+        color: 0x4b3b2c,
+        roughness: 0.92,
+        metalness: 0.0,
+        envMapIntensity: 0.22,
       }),
       this.fogCtrl.uniforms
     );
@@ -5435,7 +5806,7 @@ export class DioramaScene {
       const activeGroup = new THREE.Group();
 
       if (lair.zone === 1) {
-        // B11 Zone 1 Early Woodland Corruption Nest: overlapping multi-lobe stained earth + hero tree_stump_01 + arching dark roots + mossy olive nodules + shelf fungi + 3-layer saplings
+        // B11 Zone 1 Early Woodland Corruption Nest — active infection: enlarged core stump + thick grounded umber roots plunging into soil + stain & creeping root link to nearby dead tree (zero black-star fern rosettes!)
         activeGroup.add(
           createOrganicStainCluster({
             stainTex: this.organicStainTex,
@@ -5443,52 +5814,76 @@ export class DioramaScene {
             x: lair.x,
             z: lair.z,
             getHeight: (x, z) => this.state.map.getHeight(x, z),
-            baseRadius: 4.8,
-            colorHex: 0x262118,
-            opacity: 0.80,
+            baseRadius: 5.4,
+            colorHex: 0x2a2319,
+            opacity: 0.82,
             seed: lair.x * 0.1,
           })
         );
+        // Soil infection lobe creeping north-west directly under nearby dead_tree_01
+        activeGroup.add(
+          createOrganicStainCluster({
+            stainTex: this.organicStainTex,
+            fogUniforms: this.fogCtrl.uniforms,
+            x: lair.x - 3.6,
+            z: lair.z - 2.9,
+            getHeight: (x, z) => this.state.map.getHeight(x, z),
+            baseRadius: 3.4,
+            colorHex: 0x282117,
+            opacity: 0.72,
+            seed: lair.z * 0.2,
+          })
+        );
 
-        const stumpObj = tintStaticRootClone(gate57.tree_stump_01.scene.clone(), this.fogCtrl.uniforms, 0x3b3126, 0.42);
-        stumpObj.position.set(lair.x, ly - 0.14, lair.z);
+        const stumpObj = tintStaticRootClone(gate57.tree_stump_01.scene.clone(), this.fogCtrl.uniforms, 0x453729, 0.36);
+        stumpObj.position.set(lair.x, ly - 0.16, lair.z);
         stumpObj.rotation.set(0, 0.4, 0);
-        stumpObj.scale.setScalar(1.36);
+        stumpObj.scale.setScalar(1.56);
         moundStatic.add(stumpObj);
 
-        const fallenBranch = tintStaticRootClone(gate57.dead_tree_trunk.scene.clone(), this.fogCtrl.uniforms, 0x342a20, 0.52);
-        fallenBranch.position.set(lair.x + 2.3, this.state.map.getHeight(lair.x + 2.3, lair.z + 1.5) - 0.14, lair.z + 1.5);
-        fallenBranch.rotation.set(0.08, -0.75, -0.10);
-        fallenBranch.scale.setScalar(0.60);
+        const fallenBranch = tintStaticRootClone(gate57.dead_tree_trunk.scene.clone(), this.fogCtrl.uniforms, 0x3b2f24, 0.44);
+        fallenBranch.position.set(lair.x + 2.3, this.state.map.getHeight(lair.x + 2.3, lair.z + 1.5) - 0.16, lair.z + 1.5);
+        fallenBranch.rotation.set(0.06, -0.75, -0.08);
+        fallenBranch.scale.setScalar(0.66);
         moundStatic.add(fallenBranch);
 
-        for (const [ox, oz, sc, ry] of [[-1.7, -1.2, 1.05, 0.4], [1.8, -1.0, 0.95, -0.8], [-0.6, 1.7, 0.92, 1.6]] as const) {
+        // Creeping surface roots linking core stump directly into adjacent dead_tree_01 at (-5.6, -4.4)
+        for (const [cxo, czo, yaw, sc] of [[-2.4, -1.9, 0.68, 0.56], [-4.1, -3.3, 0.72, 0.48]] as const) {
+          const creep = tintStaticRootClone(gate57.dead_tree_trunk.scene.clone(), this.fogCtrl.uniforms, 0x3c2e22, 0.48);
+          creep.position.set(lair.x + cxo, this.state.map.getHeight(lair.x + cxo, lair.z + czo) - 0.22, lair.z + czo);
+          creep.rotation.set(0.04, yaw, 0.03);
+          creep.scale.setScalar(sc);
+          moundStatic.add(creep);
+        }
+
+        for (const [ox, oz, sc, ry] of [[-1.9, -1.3, 1.08, 0.4], [1.9, -1.1, 0.98, -0.8], [-0.7, 1.8, 0.95, 1.6]] as const) {
           const rx = lair.x + ox;
           const rz = lair.z + oz;
-          placeStaticIn(moundStatic, gate56b.rock_moss_01.scene, rx, this.state.map.getHeight(rx, rz) - 0.26, rz, ry, sc);
+          placeStaticIn(moundStatic, gate56b.rock_moss_01.scene, rx, this.state.map.getHeight(rx, rz) - 0.30, rz, ry, sc);
         }
-        for (const [rxo, rzo, ry, sc] of [[-2.0, -0.5, 0.7, 1.15], [2.1, 0.8, -1.1, 1.1], [-0.7, -2.1, 2.3, 1.05], [1.0, 2.0, -2.5, 1.0]] as const) {
+        // Thick weathered umber roots buried low so ends plunge cleanly into soil (zero vertical spider spikes!)
+        for (const [rxo, rzo, ry, sc] of [[-1.9, -0.6, 0.7, 1.10], [2.0, 0.8, -1.1, 1.05], [-0.8, -2.0, 2.3, 1.02], [1.1, 1.9, -2.5, 0.98]] as const) {
           const rx = lair.x + rxo;
           const rz = lair.z + rzo;
           const rt = bioDebrisRootGltf.scene.clone();
-          applyPalisadeTimberMat(rt, darkWetRootMat);
-          rt.position.set(rx, this.state.map.getHeight(rx, rz) - 0.08, rz);
-          rt.rotation.set(0.08, ry, -0.06);
-          rt.scale.setScalar(sc);
+          applyPalisadeTimberMat(rt, lairUmberRootMat);
+          rt.position.set(rx, this.state.map.getHeight(rx, rz) - 0.18, rz);
+          rt.rotation.set(0.04, ry, -0.04);
+          rt.scale.set(sc, sc * 0.72, sc);
           moundStatic.add(rt);
         }
-        for (const [fx, fz, ry, sc] of [[-1.1, 1.1, 0.4, 1.2], [1.3, -1.2, -0.8, 1.15]] as const) {
+        for (const [fx, fz, ry, sc] of [[-1.1, 1.1, 0.4, 1.25], [1.3, -1.2, -0.8, 1.20], [-0.5, -1.3, 1.9, 1.08]] as const) {
           placeStaticIn(moundStatic, gate57Nature.fungus_shelf.scene, lair.x + fx, this.state.map.getHeight(lair.x + fx, lair.z + fz) - 0.02, lair.z + fz, ry, sc);
         }
 
-        // Tight uneven cluster of sickly pale-olive/mossy organic blight nodules recessed deep in root crevices
+        // Tight uneven cluster of sickly pale-olive organic blight nodules recessed deep in root crevices
         for (const [pxo, pyo, pzo, rad] of [
-          [0.36, 0.22, 0.56, 0.19],
-          [-0.28, 0.19, 0.52, 0.16],
-          [0.08, 0.28, 0.44, 0.14],
+          [0.36, 0.22, 0.56, 0.20],
+          [-0.28, 0.19, 0.52, 0.17],
+          [0.08, 0.28, 0.44, 0.15],
           [0.14, 0.24, -0.46, 0.18],
           [-0.58, 0.18, -0.14, 0.16],
-          [0.62, 0.17, 0.10, 0.15],
+          [0.62, 0.17, 0.10, 0.16],
         ] as const) {
           const pod = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), lairZ1PodMat);
           pod.position.set(lair.x + pxo, ly + pyo, lair.z + pzo);
@@ -5498,21 +5893,43 @@ export class DioramaScene {
         }
 
         const z1Eco = new EcologicalInstanceCollector();
+        const z1Ferns: THREE.Matrix4[] = [];
+        const z1Dummy = new THREE.Object3D();
         for (const [dx, dz, sp, sc] of [
-          [-5.6, -4.4, 'dead_tree_01', 0.85],
-          [6.2, -3.8, 'pine_02', 0.88],
-          [-4.8, 4.9, 'bush_common', 0.92],
-          [4.6, 4.5, 'fern_01', 1.12],
-          [-2.8, 4.2, 'fern_01', 1.05],
+          [-5.6, -4.4, 'dead_tree_01', 0.88],
+          [6.2, -3.8, 'pine_02', 0.90],
+          [-4.8, 4.9, 'bush_common', 0.94],
           [3.6, -4.6, 'bush_common', 0.88],
         ] as const) {
           const px = lair.x + dx;
           const pz = lair.z + dz;
           z1Eco.add(sp, px, this.state.map.getHeight(px, pz) - 0.12, pz, dx * 0.7, sc);
         }
-        commitEcoRegion(z1Eco, lair.x, lair.z, 88 * 88, true);
+        for (const [fxo, fzo, sc] of [[4.6, 4.5, 1.12], [-2.8, 4.2, 1.05], [3.2, 2.9, 1.0], [-4.2, -1.8, 0.98]] as const) {
+          const px = lair.x + fxo;
+          const pz = lair.z + fzo;
+          z1Dummy.position.set(px, this.state.map.getHeight(px, pz) - 0.03, pz);
+          z1Dummy.rotation.set(0, fxo, 0);
+          z1Dummy.scale.setScalar(sc);
+          z1Dummy.updateMatrix();
+          z1Ferns.push(z1Dummy.matrix.clone());
+        }
+        const z1GrassClumps: THREE.Matrix4[] = [];
+        for (let gi = 0; gi < 26; gi++) {
+          const ang = gi * 2.39996;
+          const r = 2.8 + (gi % 6) * 0.72;
+          const gx = lair.x + Math.cos(ang) * r;
+          const gz = lair.z + Math.sin(ang) * r;
+          z1Dummy.position.set(gx, this.state.map.getHeight(gx, gz) - 0.04, gz);
+          z1Dummy.rotation.set(0, gi * 1.1, 0);
+          z1Dummy.scale.setScalar(0.95 + (gi % 3) * 0.15);
+          z1Dummy.updateMatrix();
+          z1GrassClumps.push(z1Dummy.matrix.clone());
+        }
+        commitEcoRegion(z1Eco, lair.x, lair.z, 105 * 105, true, [{ geom: woodlandGrassGeo, mats: z1GrassClumps }]);
+        addHeroFernsInto(z1Ferns, lair.x, lair.z, 105 * 105, true);
       } else if (lair.zone === 2) {
-        // B12 Zone 2 Wetland Mire Corruption Sink: uneven organic dark peat-water pool (ZERO black circle plate!) + blighted stump + dark wet skeletal roots + muted violet pods
+        // B12 Zone 2 Wetland Mire Corruption Sink — recessed <=0.12 Fresnel dark bog pool, dominant central organism, asymmetric shoreline clusters (zero radial ring)
         const sinkPool = createOrganicBlightSinkPool({
           x: lair.x,
           z: lair.z,
@@ -5531,84 +5948,107 @@ export class DioramaScene {
             x: lair.x,
             z: lair.z,
             getHeight: (x, z) => this.state.map.getHeight(x, z),
-            baseRadius: 5.6,
-            colorHex: 0x221a1e,
-            opacity: 0.76,
+            baseRadius: 5.8,
+            colorHex: 0x20181b,
+            opacity: 0.78,
             seed: lair.z * 0.08,
           })
         );
 
-        const sinkStump = tintStaticRootClone(gate57.tree_stump_01.scene.clone(), this.fogCtrl.uniforms, 0x30241b, 0.56);
-        sinkStump.position.set(lair.x, ly - 0.12, lair.z);
+        const sinkStump = tintStaticRootClone(gate57.tree_stump_01.scene.clone(), this.fogCtrl.uniforms, 0x382a20, 0.48);
+        sinkStump.position.set(lair.x, ly - 0.14, lair.z);
         sinkStump.rotation.set(0, 0.9, 0);
-        sinkStump.scale.setScalar(1.56);
+        sinkStump.scale.setScalar(1.92);
         moundStatic.add(sinkStump);
 
-        const drownedLimb = tintStaticRootClone(gate57.dead_tree_trunk.scene.clone(), this.fogCtrl.uniforms, 0x2d2219, 0.62);
-        drownedLimb.position.set(lair.x - 2.6, this.state.map.getHeight(lair.x - 2.6, lair.z - 1.2) - 0.16, lair.z - 1.2);
-        drownedLimb.rotation.set(0.12, 0.95, 0.14);
-        drownedLimb.scale.setScalar(0.72);
+        const drownedLimb = tintStaticRootClone(gate57.dead_tree_trunk.scene.clone(), this.fogCtrl.uniforms, 0x33261d, 0.56);
+        drownedLimb.position.set(lair.x - 2.9, this.state.map.getHeight(lair.x - 2.9, lair.z - 1.4) - 0.16, lair.z - 1.4);
+        drownedLimb.rotation.set(0.10, 0.95, 0.12);
+        drownedLimb.scale.setScalar(0.88);
         moundStatic.add(drownedLimb);
 
-        for (const [ox, oz, sc, ry] of [[-1.3, -1.0, 1.22, 0.3], [1.4, -0.7, 1.12, -1.1], [0.3, 1.3, 1.08, 1.8]] as const) {
+        for (const [ox, oz, sc, ry] of [[-1.5, -1.1, 1.32, 0.3], [1.6, -0.8, 1.18, -1.1], [0.4, 1.5, 1.14, 1.8]] as const) {
           const rx = lair.x + ox;
           const rz = lair.z + oz;
           placeStaticIn(moundStatic, gate56b.rock_moss_05.scene, rx, this.state.map.getHeight(rx, rz) - 0.28, rz, ry, sc);
         }
 
-        // Sprawling dark wet charred/peat roots clutching the irregular mire pool rim (NEVER white!)
-        for (let rIdx = 0; rIdx < 6; rIdx++) {
-          const ang = (rIdx / 6) * Math.PI * 2 + 0.25;
-          const dist = 3.2 + (rIdx % 2) * 0.9;
-          const rx = lair.x + Math.cos(ang) * dist;
-          const rz = lair.z + Math.sin(ang) * dist;
+        // Asymmetric organic clusters of submerged/shoreline weathered roots (ZERO radial spider ring!)
+        for (const [rxo, rzo, ry, sc] of [
+          [-2.8, -1.8, 0.95, 1.18],
+          [-4.1, 0.9, 0.35, 1.10],
+          [3.6, -2.2, -1.85, 1.24],
+          [1.8, 3.8, -0.55, 1.06],
+        ] as const) {
+          const rx = lair.x + rxo;
+          const rz = lair.z + rzo;
           const rObj = bioDebrisRootGltf.scene.clone();
-          applyPalisadeTimberMat(rObj, darkWetRootMat);
-          rObj.position.set(rx, this.state.map.getHeight(rx, rz) - 0.12, rz);
-          rObj.rotation.set(0.14, ang + Math.PI, -0.10);
-          rObj.scale.setScalar(1.22 + (rIdx % 2) * 0.24);
+          applyPalisadeTimberMat(rObj, lairUmberRootMat);
+          rObj.position.set(rx, this.state.map.getHeight(rx, rz) - 0.18, rz);
+          rObj.rotation.set(0.06, ry, -0.05);
+          rObj.scale.set(sc, sc * 0.72, sc);
           moundStatic.add(rObj);
         }
-        // Tight cluster of muted violet-magenta organic blight pods tucked under corrupted stump roots
+        // Dense muted violet-magenta organic blight pods nestled inside dominant central organism roots
         for (const [pxo, pyo, pzo, rad] of [
-          [0.42, 0.26, 0.62, 0.22],
-          [-0.36, 0.22, 0.54, 0.18],
-          [0.14, 0.34, 0.48, 0.15],
-          [0.18, 0.28, -0.48, 0.20],
-          [-0.68, 0.20, -0.18, 0.17],
-          [0.72, 0.19, 0.16, 0.18],
-          [-0.08, 0.20, 0.82, 0.16],
+          [0.48, 0.30, 0.68, 0.26],
+          [-0.42, 0.26, 0.62, 0.22],
+          [0.14, 0.40, 0.56, 0.18],
+          [0.24, 0.34, -0.54, 0.24],
+          [-0.78, 0.24, -0.22, 0.20],
+          [0.82, 0.22, 0.20, 0.22],
+          [-0.10, 0.24, 0.92, 0.19],
+          [-0.64, 0.28, 0.48, 0.18],
         ] as const) {
           const pod = new THREE.Mesh(new THREE.DodecahedronGeometry(rad, 1), lairZ2PodMat);
           pod.position.set(lair.x + pxo, ly + pyo, lair.z + pzo);
           pod.rotation.set(pxo * 2.4, pzo * 2.8, pyo);
-          pod.scale.set(1.24, 0.82, 1.14);
+          pod.scale.set(1.24, 0.84, 1.14);
           moundStatic.add(pod);
         }
-        for (const [fxo, fzo, sc] of [[-2.7, 2.1, 1.35], [2.9, 1.7, 1.45], [2.3, -2.7, 1.28]] as const) {
+        for (const [fxo, fzo, sc] of [[-2.4, 2.2, 1.40], [2.6, 1.8, 1.50], [2.1, -2.5, 1.32]] as const) {
           const fx = lair.x + fxo;
           const fz = lair.z + fzo;
           placeStaticIn(moundStatic, gate57Nature.fungus_shelf.scene, fx, this.state.map.getHeight(fx, fz) - 0.04, fz, fxo, sc);
         }
-        for (const [rxo, rzo, sc] of [[-4.9, 0.9, 1.15], [4.7, -1.0, 1.2], [-1.3, 4.9, 1.05], [1.5, -4.8, 1.1]] as const) {
+        // Asymmetric bankside mossy boulders on two edges only (never a 4-point compass ring)
+        for (const [rxo, rzo, sc] of [[-5.1, 1.8, 1.20], [-4.2, 3.1, 0.95], [4.9, -1.6, 1.18]] as const) {
           const rx = lair.x + rxo;
           const rz = lair.z + rzo;
-          placeStaticIn(moundStatic, gate56b.rock_moss_03.scene, rx, this.state.map.getHeight(rx, rz) - 0.26, rz, rxo, sc);
+          placeStaticIn(moundStatic, gate56b.rock_moss_03.scene, rx, this.state.map.getHeight(rx, rz) - 0.30, rz, rxo, sc);
         }
 
         const z2Eco = new EcologicalInstanceCollector();
         for (const [dx, dz, sp, sc] of [
-          [-6.8, -4.2, 'dead_tree_02', 0.90],
-          [6.5, -4.8, 'twisted_tree_01', 0.85],
-          [-5.4, 5.2, 'grass_wispy', 1.25],
-          [5.2, 4.9, 'grass_wispy', 1.20],
+          [-6.8, -4.2, 'dead_tree_02', 0.92],
+          [6.5, -4.8, 'twisted_tree_01', 0.86],
+          [-5.6, 4.9, 'grass_wispy', 1.25],
+          [5.4, 4.2, 'grass_wispy', 1.20],
           [-4.2, -5.8, 'rock_med_01', 1.05],
         ] as const) {
           const px = lair.x + dx;
           const pz = lair.z + dz;
           z2Eco.add(sp, px, this.state.map.getHeight(px, pz) - 0.14, pz, dx * 0.5, sc);
         }
-        commitEcoRegion(z2Eco, lair.x, lair.z, 88 * 88, true);
+        const z2ShoreReeds: THREE.Matrix4[] = [];
+        const z2ShoreCattails: THREE.Matrix4[] = [];
+        const z2ShoreDummy = new THREE.Object3D();
+        for (const [cxo, czo, count] of [[-4.8, 2.2, 5], [4.6, -2.4, 4], [1.4, -5.2, 4]] as const) {
+          for (let ci = 0; ci < count; ci++) {
+            const px = lair.x + cxo + ((ci % 3) - 1) * 0.72;
+            const pz = lair.z + czo + (Math.floor(ci / 2) - 0.5) * 0.68;
+            z2ShoreDummy.position.set(px, this.state.map.getHeight(px, pz) - 0.04, pz);
+            z2ShoreDummy.rotation.set(0, ci * 1.4, 0);
+            z2ShoreDummy.scale.setScalar(0.92 + (ci % 3) * 0.14);
+            z2ShoreDummy.updateMatrix();
+            if (ci % 2 === 0) z2ShoreCattails.push(z2ShoreDummy.matrix.clone());
+            else z2ShoreReeds.push(z2ShoreDummy.matrix.clone());
+          }
+        }
+        commitEcoRegion(z2Eco, lair.x, lair.z, 105 * 105, true, [
+          { geom: riverReedGeo, mats: z2ShoreReeds },
+          { geom: cattailGeo, mats: z2ShoreCattails },
+        ]);
       } else {
         // Zone 3 Blight Lairs — left intact for Gate 5.7C
         for (const [ox, oz, sc, ry] of [[-1.6, -1.2, 1.35, 0.4], [1.7, -0.9, 1.2, -0.8], [-0.4, 1.5, 1.1, 1.6]] as const) {
@@ -5706,6 +6146,7 @@ export class DioramaScene {
 
     this.worldReady = true;
     this.snapFormationImmediately();
+
     EventBus.emit('loading:progress', { loaded: this.assetsTotalCount || 90, total: this.assetsTotalCount || 90, done: true });
     console.log(`[Perf] 800x1120m 1K Diorama built in ${(performance.now() - startTimeMs).toFixed(0)} ms`);
     await yieldToFrame();
@@ -5966,10 +6407,18 @@ export class DioramaScene {
     const onResize = () => {
       const w = this.parentEl.clientWidth || window.innerWidth || 1280;
       const h = this.parentEl.clientHeight || window.innerHeight || 720;
-      this.renderer.setPixelRatio(computeViewportPixelRatio(this.state.gfxQuality));
+      const pr = computeViewportPixelRatio(this.state.gfxQuality, w, h);
+      this.renderer.setPixelRatio(pr);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      if (this.highComposer) {
+        this.highComposer.setPixelRatio(pr);
+        this.highComposer.setSize(w, h);
+      }
+      if (this.highBloomPass) {
+        this.highBloomPass.resolution.set(Math.max(1, Math.floor(w * 0.5)), Math.max(1, Math.floor(h * 0.5)));
+      }
       this.activeCombatScene?.onResize(w, h);
     };
     window.addEventListener('resize', onResize);
@@ -6136,6 +6585,44 @@ export class DioramaScene {
       } else if (
         typeof window !== 'undefined' &&
         (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+        e.altKey &&
+        k === 'p'
+      ) {
+        e.preventDefault();
+        if (this.state.gfxQuality === 'high') {
+          if (this.highPostEnabled && this.highBloomEnabled) {
+            this.highBloomEnabled = false;
+            this.highVignetteEnabled = false;
+            if (this.highBloomPass) this.highBloomPass.enabled = false;
+            if (this.highGradePass) this.highGradePass.enabled = false;
+          } else if (this.highPostEnabled) {
+            this.highPostEnabled = false;
+            this.disposeHighPostComposer();
+          } else {
+            this.highPostEnabled = true;
+            this.highBloomEnabled = true;
+            this.highVignetteEnabled = true;
+            this.initHighPostComposer();
+          }
+          this.renderOverworldFrame();
+          this.fpsEmitAccumMs = 999;
+          this.trackFps(16.6);
+          const readout = document.getElementById('bb-qa-readout');
+          if (readout) {
+            readout.textContent = JSON.stringify({
+              postMode: !this.highPostEnabled ? 'direct_render' : this.highBloomEnabled ? 'composer_bloom' : 'composer_clean_output',
+              highPostEnabled: this.highPostEnabled,
+              highBloomEnabled: this.highBloomEnabled,
+              highVignetteEnabled: this.highVignetteEnabled,
+              composerActive: Boolean(this.highComposer),
+              drawCalls: this.lastSceneCalls || this.renderer.info.render.calls,
+              triangles: this.lastSceneTriangles || this.renderer.info.render.triangles,
+            });
+          }
+        }
+      } else if (
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
         (e.key === ']' || e.key === '[')
       ) {
         e.preventDefault();
@@ -6152,7 +6639,7 @@ export class DioramaScene {
             : (curIdx - 1 + presets.length) % presets.length;
           (window as unknown as { __BB_QA_IDX__?: number }).__BB_QA_IDX__ = nextIdx;
           const p = presets[nextIdx];
-          const tel = shotFn(p.x, p.z, { timeHours: p.timeHours, yaw: p.yaw, zoom: p.zoom, gfx: p.gfx });
+          const tel = shotFn(p.x, p.z, { sceneId: p.name, timeHours: p.timeHours, yaw: p.yaw, zoom: p.zoom, gfx: p.gfx });
           const readout = document.getElementById('bb-qa-readout');
           if (readout) {
             readout.textContent = JSON.stringify({ shot: p.name, idx: nextIdx + 1, ...tel });
@@ -6411,21 +6898,20 @@ export class DioramaScene {
       typeof window !== 'undefined' &&
       (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
     ) {
+      // Strictly bound to production 45deg Overworld camera presets (8 High + 4 Low comparison shots)
       const QA_SHOT_PRESETS = [
-        { name: '57A_01_broken_bridge_water', x: BROKEN_BRIDGE_POS.x, z: BROKEN_BRIDGE_POS.z + 3.5, timeHours: 10.5, yaw: 0.58, zoom: 25, gfx: 'high' as const },
-        { name: '57A_02_gatekeeper_1_natural', x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 2.0, timeHours: 10.5, yaw: 0.14, zoom: 33, gfx: 'high' as const },
-        { name: '57A_03_gatekeeper_2_natural', x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 2.0, timeHours: 10.5, yaw: -0.14, zoom: 33, gfx: 'high' as const },
-        { name: '57A_04_blight_lair_z1', x: 340, z: 817, timeHours: 10.5, yaw: 0.25, zoom: 24, gfx: 'high' as const },
-        { name: '57A_05_blight_lair_z2', x: 225, z: 522, timeHours: 10.5, yaw: 0.22, zoom: 25, gfx: 'high' as const },
-        { name: '57A_06_sunken_outpost_day', x: 459, z: 546, timeHours: 10.5, yaw: -0.30, zoom: 34, gfx: 'high' as const },
-        { name: '57A_07_sunken_outpost_night', x: 459, z: 546, timeHours: 22.5, yaw: -0.30, zoom: 34, gfx: 'high' as const },
-        { name: 'LOW_01_broken_bridge', x: BROKEN_BRIDGE_POS.x, z: BROKEN_BRIDGE_POS.z + 3.5, timeHours: 10.5, yaw: 0.58, zoom: 25, gfx: 'low' as const },
-        { name: 'LOW_02_gatekeeper_1', x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 2.0, timeHours: 10.5, yaw: 0.14, zoom: 33, gfx: 'low' as const },
-        { name: 'LOW_03_gatekeeper_2', x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 2.0, timeHours: 10.5, yaw: -0.14, zoom: 33, gfx: 'low' as const },
-        { name: 'LOW_04_blight_lair_z1', x: 340, z: 817, timeHours: 10.5, yaw: 0.25, zoom: 24, gfx: 'low' as const },
-        { name: 'LOW_05_blight_lair_z2', x: 225, z: 522, timeHours: 10.5, yaw: 0.22, zoom: 25, gfx: 'low' as const },
-        { name: 'LOW_06_sunken_outpost_day', x: 459, z: 546, timeHours: 10.5, yaw: -0.30, zoom: 34, gfx: 'low' as const },
-        { name: 'LOW_07_sunken_outpost_night', x: 459, z: 546, timeHours: 22.5, yaw: -0.30, zoom: 34, gfx: 'low' as const },
+        { name: '57A2_01_broken_bridge_water', x: BROKEN_BRIDGE_POS.x, z: BROKEN_BRIDGE_POS.z + 4.5, timeHours: 10.5, yaw: 0.55, zoom: 29, gfx: 'high' as const },
+        { name: '57A2_02_gatekeeper_1_natural', x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 5.0, timeHours: 10.5, yaw: 0.14, zoom: 35, gfx: 'high' as const },
+        { name: '57A2_03_gatekeeper_2_natural', x: CHOKEPOINT_2_POS.x, z: CHOKEPOINT_2_POS.z + 5.0, timeHours: 10.5, yaw: -0.14, zoom: 35, gfx: 'high' as const },
+        { name: '57A2_04_blight_lair_z1', x: 340, z: 820, timeHours: 10.5, yaw: 0.25, zoom: 28, gfx: 'high' as const },
+        { name: '57A2_05_blight_lair_z2', x: 225, z: 525, timeHours: 10.5, yaw: 0.22, zoom: 29, gfx: 'high' as const },
+        { name: '57A2_06_sunken_outpost_day', x: 461.5, z: 547.2, timeHours: 10.5, yaw: -0.32, zoom: 36, gfx: 'high' as const },
+        { name: '57A2_07_sunken_outpost_night', x: 461.5, z: 547.2, timeHours: 22.5, yaw: -0.32, zoom: 36, gfx: 'high' as const },
+        { name: '57A2_08_ashenford_gate_45deg_check', x: 400, z: 976, timeHours: 10.5, yaw: 0.0, zoom: 36, gfx: 'high' as const },
+        { name: '57A2_LOW_01_broken_bridge', x: BROKEN_BRIDGE_POS.x, z: BROKEN_BRIDGE_POS.z + 4.5, timeHours: 10.5, yaw: 0.55, zoom: 29, gfx: 'low' as const },
+        { name: '57A2_LOW_02_gatekeeper_1', x: CHOKEPOINT_1_POS.x, z: CHOKEPOINT_1_POS.z + 5.0, timeHours: 10.5, yaw: 0.14, zoom: 35, gfx: 'low' as const },
+        { name: '57A2_LOW_05_blight_lair_z2', x: 225, z: 525, timeHours: 10.5, yaw: 0.22, zoom: 29, gfx: 'low' as const },
+        { name: '57A2_LOW_07_sunken_outpost_night', x: 461.5, z: 547.2, timeHours: 22.5, yaw: -0.32, zoom: 36, gfx: 'low' as const },
       ];
       (window as unknown as Record<string, unknown>).__BB_QA_PRESETS__ = QA_SHOT_PRESETS;
       (window as unknown as Record<string, unknown>).__BB_QA_IDX__ = -1;
@@ -6448,12 +6934,32 @@ export class DioramaScene {
         readoutEl.remove();
         delete (window as unknown as Record<string, unknown>).__BB_QA_PRESETS__;
         delete (window as unknown as Record<string, unknown>).__BB_QA_IDX__;
+        delete (window as unknown as Record<string, unknown>).__BB_POST_CTRL__;
       });
+
+      (window as unknown as Record<string, unknown>).__BB_POST_CTRL__ = {
+        setBloom: (enabled: boolean) => {
+          this.highBloomEnabled = enabled;
+          if (this.highBloomPass) this.highBloomPass.enabled = enabled;
+          this.renderOverworldFrame();
+        },
+        setVignette: (enabled: boolean) => {
+          this.highVignetteEnabled = enabled;
+          if (this.highGradePass) this.highGradePass.enabled = enabled;
+          this.renderOverworldFrame();
+        },
+        setPost: (enabled: boolean) => {
+          this.highPostEnabled = enabled;
+          if (enabled && this.state.gfxQuality === 'high') this.initHighPostComposer();
+          else this.disposeHighPostComposer();
+          this.renderOverworldFrame();
+        },
+      };
 
       (window as unknown as Record<string, unknown>).__BB_QA_SHOT__ = (
         x: number,
         z: number,
-        opts?: { timeHours?: number; yaw?: number; zoom?: number; revealRadius?: number; gfx?: 'high' | 'low' }
+        opts?: { sceneId?: string; timeHours?: number; yaw?: number; zoom?: number; revealRadius?: number; gfx?: 'high' | 'low' }
       ) => {
         this.activeWaypoints = [];
         this.pendingRecruitClick = null;
@@ -6476,12 +6982,32 @@ export class DioramaScene {
         }
         this.state.partyX = x;
         this.state.partyZ = z;
-        this.fogCtrl.revealAt(x, z, opts?.revealRadius ?? 72, true);
+        this.fogCtrl.revealAt(x, z, opts?.revealRadius ?? 78, true);
         this.snapFormationImmediately();
-        this.renderer.render(this.scene, this.camera);
+        this.camera.updateMatrixWorld(true);
+        this.camera.getWorldDirection(this._vD);
+        this.lastComputedPitchDeg = Number((Math.asin(-this._vD.y) * (180 / Math.PI)).toFixed(2));
+        this.renderOverworldFrame();
         this.fpsEmitAccumMs = 999;
         this.trackFps(16.6);
-        return (window as unknown as Record<string, unknown>).__BB_QA_TELEMETRY__;
+        const tel = {
+          sceneId: opts?.sceneId ?? 'custom',
+          worldX: Number(x.toFixed(1)),
+          worldZ: Number(z.toFixed(1)),
+          actualPitchDeg: this.lastComputedPitchDeg,
+          fov: this.camera.fov,
+          near: this.camera.near,
+          far: this.camera.far,
+          zoom: Number(this.zoomDist.toFixed(1)),
+          dpr: Number(this.renderer.getPixelRatio().toFixed(2)),
+          composerActive: Boolean(this.highComposer),
+          highPostEnabled: this.highPostEnabled,
+          highBloomEnabled: this.highBloomEnabled,
+          gpuRenderer: this.gpuRendererLabel,
+          ...((window as unknown as Record<string, Record<string, unknown>>).__BB_QA_TELEMETRY__ ?? {}),
+        };
+        (window as unknown as Record<string, unknown>).__BB_QA_TELEMETRY__ = tel;
+        return tel;
       };
     }
   }
@@ -6696,19 +7222,19 @@ export class DioramaScene {
     this._camFwd.normalize();
     this._camRight.set(-this._camFwd.z, 0, this._camFwd.x);
 
-    // Tight North Chunk & Foliage Culling for 41° Oblique Camera (<= 550k High, <= 350k Low)
-    const terrFwd = isHigh ? 78 : 62;
-    const terrBack = isHigh ? 36 : 24;
-    const terrRight = isHigh ? 62 : 46;
-    const lmFwd = isHigh ? 80 : 64;
-    const lmBack = isHigh ? 38 : 24;
-    const lmRight = isHigh ? 68 : 48;
+    // Expanded North Chunk & Foliage Culling for 45° High tier vs lean Low legacy-laptop tier
+    const terrFwd = isHigh ? 130 : 78;
+    const terrBack = isHigh ? 44 : 26;
+    const terrRight = isHigh ? 92 : 58;
+    const lmFwd = isHigh ? 105 : 62;
+    const lmBack = isHigh ? 42 : 24;
+    const lmRight = isHigh ? 80 : 46;
 
-    const folFwd = isHigh ? 40 : 28;
-    const folBack = isHigh ? 18 : 12;
-    const folRight = isHigh ? 34 : 24;
-    const macroRad = isHigh ? 56 : 40;
-    const decorRad = isHigh ? 36 : 18;
+    const folFwd = isHigh ? 76 : 30;
+    const folBack = isHigh ? 26 : 12;
+    const folRight = isHigh ? 62 : 24;
+    const macroRad = isHigh ? 86 : 40;
+    const decorRad = isHigh ? 62 : 18;
 
     for (let i = 0; i < this.terrainChunks.length; i++) {
       const c = this.terrainChunks[i];
@@ -6847,7 +7373,7 @@ export class DioramaScene {
       if (this.biomeParticlesPoints) {
         this.biomeParticlesPoints.visible = !this.state.isCutsceneActive;
       }
-      this.renderer.render(this.scene, this.camera);
+      this.renderOverworldFrame();
       return;
     }
 
@@ -6896,9 +7422,10 @@ export class DioramaScene {
       }
     }
 
+    const hideQaBeacons = typeof document !== 'undefined' && document.body.classList.contains('qa-no-hud');
     for (let i = 0; i < this.poiMarkers.length; i++) {
       const pm = this.poiMarkers[i];
-      pm.beacon.visible = !pm.poi.looted;
+      pm.beacon.visible = !hideQaBeacons && !pm.poi.looted;
       if (pm.beacon.visible) {
         const orb = pm.beacon.children[1];
         if (orb) orb.scale.setScalar(0.92 + Math.sin(nowMs * 0.0045 + i) * 0.14);
@@ -7063,7 +7590,7 @@ export class DioramaScene {
 
     this.updateRoutePreview();
     this.updateCharacterBarks(dt, nowMs);
-    this.renderer.render(this.scene, this.camera);
+    this.renderOverworldFrame();
   };
 
   private isBarkSuppressed(): boolean {
@@ -8185,17 +8712,35 @@ export class DioramaScene {
     }
   }
 
-  private positionCameraImmediate(): void {
+  private applyOverworldCamera(dt: number): { focusX: number; focusZ: number } {
     const focusX = this.clampFocusX(this.state.partyX);
     const focusZ = this.clampFocusZ(this.state.partyZ);
     const y = this.state.map.getWalkableHeight(focusX, focusZ);
-    const pitchRad = (CAMERA_PITCH_DEG * Math.PI) / 180;
-    const offY = Math.sin(pitchRad) * this.zoomDist;
-    const horizDist = Math.cos(pitchRad) * this.zoomDist;
+
+    const pitchDeg = computeOverworldPitchDeg(this.zoomDist);
+    const pitchRad = (pitchDeg * Math.PI) / 180;
+    const fwdOff = this.zoomDist * CARAVAN_FORWARD_LOOK_RATIO;
     const sinY = Math.sin(this.cameraYaw);
     const cosY = Math.cos(this.cameraYaw);
-    this.camera.position.set(focusX + sinY * horizDist, y + offY, focusZ + cosY * horizDist);
-    this.camera.lookAt(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
+
+    this._vB.set(focusX - sinY * fwdOff, y + 0.9, focusZ - cosY * fwdOff);
+    const offY = Math.sin(pitchRad) * this.zoomDist;
+    const horizDist = Math.cos(pitchRad) * this.zoomDist;
+    this._vA.set(this._vB.x + sinY * horizDist, this._vB.y + offY, this._vB.z + cosY * horizDist);
+
+    if (dt > 0) this.camera.position.lerp(this._vA, 1 - Math.exp(-8.5 * dt));
+    else this.camera.position.copy(this._vA);
+    this.camera.lookAt(this._vB);
+    if (dt <= 0) {
+      this.camera.updateMatrixWorld(true);
+    }
+    this.camera.getWorldDirection(this._vD);
+    this.lastComputedPitchDeg = Number((Math.asin(-this._vD.y) * (180 / Math.PI)).toFixed(2));
+    return { focusX, focusZ };
+  }
+
+  private positionCameraImmediate(): void {
+    this.applyOverworldCamera(0);
   }
 
   private updateAtmosphereAndLights(dt: number): number {
@@ -8212,23 +8757,9 @@ export class DioramaScene {
       EventBus.emit('camera:yaw', this.cameraYaw);
     }
 
-    const focusX = this.clampFocusX(this.state.partyX);
-    const focusZ = this.clampFocusZ(this.state.partyZ);
-    const y = this.state.map.getWalkableHeight(focusX, focusZ);
+    this.applyOverworldCamera(dt);
 
-    const pitchRad = (CAMERA_PITCH_DEG * Math.PI) / 180;
-    const offY = Math.sin(pitchRad) * this.zoomDist;
-    const horizDist = Math.cos(pitchRad) * this.zoomDist;
-    const sinY = Math.sin(this.cameraYaw);
-    const cosY = Math.cos(this.cameraYaw);
-
-    this._vA.set(focusX + sinY * horizDist, y + offY, focusZ + cosY * horizDist);
-    if (dt > 0) this.camera.position.lerp(this._vA, 1 - Math.exp(-8.5 * dt));
-    else this.camera.position.copy(this._vA);
-    this._vB.set(focusX - sinY * 1.2, y + 0.9, focusZ - cosY * 1.2);
-    this.camera.lookAt(this._vB);
-
-    const shadowHalf = 34.0;
+    const shadowHalf = 38.0;
     const shadowSize = Math.max(256, this.sunLight.shadow.mapSize.x || 2048);
     const texelM = (shadowHalf * 2) / shadowSize;
     const snapX = Math.round(this._vB.x / texelM) * texelM;
@@ -8254,23 +8785,25 @@ export class DioramaScene {
 
     const bw = this.state.map.getBiomeWeights(this.state.partyX, this.state.partyZ);
     this._cA.setHex(fogHex);
-    this._cB.setHex(0x445a4c);
-    this._cC.setHex(0x463a3a);
-    this._cA.lerp(this._cB, bw.z2 * (0.38 + nightFactor * 0.2));
-    this._cA.lerp(this._cC, bw.z3 * (0.48 + nightFactor * 0.2));
+    this._cB.setHex(0x4b5c4d);
+    this._cC.setHex(0x453b3d);
+    this._cA.lerp(this._cB, bw.z2 * (0.42 + nightFactor * 0.18));
+    this._cA.lerp(this._cC, bw.z3 * (0.50 + nightFactor * 0.18));
 
     this.sceneFog.color.copy(this._cA);
     this.fogCtrl.uniforms.uFogColor.value.copy(this._cA);
     if (this.skyDomeMesh && this.skyDomeMat) {
-      this.skyDomeMesh.position.set(focusX, 0, focusZ);
+      // Full X/Y/Z camera-following dome (prevents hill elevation seams, world-up gradient invariant!)
+      this.skyDomeMesh.position.copy(this.camera.position);
       this.skyDomeMat.uniforms.uHorizonColor.value.copy(this._cA);
       this.skyDomeMat.uniforms.uGroundColor.value.copy(this._cA).multiplyScalar(0.45);
       this._cB.setHex(skyHex).lerp(this._cC.setHex(0x090d16), nightFactor * 0.85);
       this.skyDomeMat.uniforms.uZenithColor.value.copy(this._cB);
     }
 
-    const baseFogDens = BASE_FOG_DENSITY * lp.fogDensityMult * (1 + bw.z2 * 0.22 + bw.z3 * 0.32);
-    const dynFog = baseFogDens * (DEFAULT_ZOOM_DIST / Math.max(DEFAULT_ZOOM_DIST, this.zoomDist));
+    const wSum = Math.max(0.0001, bw.z1 + bw.z2 + bw.z3);
+    const biomeD50 = (160 * bw.z1 + 138 * bw.z2 + 126 * bw.z3) / wSum;
+    const dynFog = computeFogDensityFromD50(biomeD50 / lp.fogDensityMult);
     this.sceneFog.density = dynFog;
     const waterBrightness = Math.max(0.18, 1.0 - nightFactor * 0.78);
     this.waterObj.material.uniforms.uFogDensity.value = dynFog;
@@ -8341,6 +8874,7 @@ export class DioramaScene {
       ? Math.max(2.6, 3.8 + nightFactor * 4.4 + flicker * (0.55 + dreadIntensity * 2.4))
       : 0;
 
+    const maxPracticals = GFX_PROFILES[this.state.gfxQuality].maxPracticalLights;
     if (this.lightAnchors.length > 0) {
       const px = this.state.partyX;
       const pz = this.state.partyZ;
@@ -8356,7 +8890,7 @@ export class DioramaScene {
       ranked.sort((a, b) => a.distSq - b.distSq);
       for (let i = 0; i < this.pooledLights.length; i++) {
         const pl = this.pooledLights[i];
-        const bIdx = ranked[i]?.idx ?? -1;
+        const bIdx = i < maxPracticals ? (ranked[i]?.idx ?? -1) : -1;
         const anc = bIdx >= 0 ? this.lightAnchors[bIdx] : undefined;
         if (anc) {
           pl.position.copy(anc.pos);
@@ -8424,8 +8958,8 @@ export class DioramaScene {
       const lowDelta = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.99))];
       const medianFps = Math.min(60, Math.round(1000 / Math.max(1, medDelta)));
       const low1Fps = Math.min(60, Math.round(1000 / Math.max(1, lowDelta)));
-      const calls = this.renderer.info.render.calls;
-      const triangles = this.renderer.info.render.triangles;
+      const calls = this.lastSceneCalls || this.renderer.info.render.calls;
+      const triangles = this.lastSceneTriangles || this.renderer.info.render.triangles;
       const shadowMapSize = this.sunLight.shadow.mapSize.x;
       const activePointLights =
         (this.partyLight.intensity > 0 ? 1 : 0) +
@@ -8442,6 +8976,9 @@ export class DioramaScene {
         drawCalls: calls,
         triangles,
         gfxQuality: this.state.gfxQuality,
+        actualPitchDeg: this.lastComputedPitchDeg,
+        composerActive: Boolean(this.highComposer),
+        dpr: Number(this.renderer.getPixelRatio().toFixed(2)),
       };
 
       EventBus.emit('perf:fps', {
@@ -8846,6 +9383,7 @@ export class DioramaScene {
     this.unsubs.forEach((fn) => fn());
     this.unsubs = [];
     this.audio.destroy();
+    this.disposeHighPostComposer();
     this.fogCtrl.dispose();
     this.waterObj?.dispose();
     this.swampWaterObj?.dispose();

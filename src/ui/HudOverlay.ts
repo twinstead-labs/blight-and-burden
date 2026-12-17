@@ -526,7 +526,7 @@ export class HudOverlay {
         return;
       }
 
-      if (k === 'p') {
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && k === 'p') {
         if (!this.pauseBackdropEl.classList.contains('hidden')) {
           this.setPauseModalOpen(false);
           return;

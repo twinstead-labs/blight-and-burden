@@ -53,12 +53,12 @@ const NO_SHADOW_NATURE_KEYS = new Set<Gate57NatureKey>([
 export function createCliffRockMaterial(
   cliffDiff: THREE.Texture,
   cliffNor: THREE.Texture,
-  cliffRough: THREE.Texture,
+  _cliffRough: THREE.Texture,
   fogUniforms: FogUniforms,
   variant: CliffRockVariant
 ): THREE.MeshStandardMaterial {
-  // cliff_rock_{diff,nor,rough} are 2:1 aspect (1024x512). Compensate UVs (repeat.x = 0.5 * repeat.y) so strata never stretch.
-  for (const t of [cliffDiff, cliffNor, cliffRough]) {
+  // cliff_rock_{diff,nor} are 2:1 aspect (1024x512). Compensate UVs (repeat.x = 0.5 * repeat.y) so strata never stretch.
+  for (const t of [cliffDiff, cliffNor]) {
     t.wrapS = THREE.RepeatWrapping;
     t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(1.0, 2.0);
@@ -66,18 +66,17 @@ export function createCliffRockMaterial(
   }
   cliffDiff.colorSpace = THREE.SRGBColorSpace;
   cliffNor.colorSpace = THREE.NoColorSpace;
-  cliffRough.colorSpace = THREE.NoColorSpace;
 
   const isVolcanic = variant === 'z2_volcanic';
+  // Matte mineral calibration: omit roughnessMap on dry cliff walls so specular never looks wet/plastic
   const mat = new THREE.MeshStandardMaterial({
     map: cliffDiff,
     normalMap: cliffNor,
-    normalScale: new THREE.Vector2(isVolcanic ? 1.15 : 0.95, isVolcanic ? 1.15 : 0.95),
-    roughnessMap: cliffRough,
-    color: isVolcanic ? 0x524c50 : 0x909483,
-    roughness: isVolcanic ? 0.88 : 0.92,
+    normalScale: new THREE.Vector2(isVolcanic ? 0.62 : 0.55, isVolcanic ? 0.62 : 0.55),
+    color: isVolcanic ? 0x524c50 : 0x868a7a,
+    roughness: isVolcanic ? 0.90 : 0.93,
     metalness: 0.0,
-    envMapIntensity: isVolcanic ? 0.24 : 0.28,
+    envMapIntensity: isVolcanic ? 0.14 : 0.16,
   });
   return applyFogOfWar(mat, fogUniforms);
 }
@@ -106,6 +105,7 @@ export function placeCanyonCliffCluster(params: {
   getHeight: (x: number, z: number) => number;
   modules: readonly CanyonCliffModuleSpec[];
   seedOffset?: number;
+  overrideTalusMaterial?: boolean;
 }): void {
   const {
     targetGroup,
@@ -118,6 +118,7 @@ export function placeCanyonCliffCluster(params: {
     getHeight,
     modules,
     seedOffset = 0,
+    overrideTalusMaterial = false,
   } = params;
 
   for (let i = 0; i < modules.length; i++) {
@@ -146,14 +147,15 @@ export function placeCanyonCliffCluster(params: {
         const tm = talusModels[(i * 2 + ti + seedOffset) % talusModels.length].clone();
         const tx = wx + sideSign * (1.5 + ti * 1.1) + (ti === 0 ? 0.6 : -0.7);
         const tz = wz + (ti === 0 ? -1.4 : 1.5);
-        const ty = getHeight(tx, tz) - 0.34;
+        const ty = getHeight(tx, tz) - 0.42;
         const tScale = 1.05 + ((i + ti) % 3) * 0.28;
         tm.position.set(tx, ty, tz);
         tm.rotation.set(0.08 * (ti === 0 ? 1 : -1), mod.yaw + ti * 1.7, 0.06);
-        tm.scale.set(tScale * 1.18, tScale * 0.88, tScale * 1.08);
+        tm.scale.set(tScale * 1.18, tScale * 0.84, tScale * 1.08);
         tm.traverse((obj) => {
           const msh = obj as THREE.Mesh;
           if (!msh.isMesh) return;
+          if (overrideTalusMaterial) msh.material = cliffMat;
           msh.castShadow = false;
           msh.receiveShadow = true;
         });
@@ -161,6 +163,13 @@ export function placeCanyonCliffCluster(params: {
       }
     }
   }
+}
+
+export interface SpatialEcoMeshEntry {
+  mesh: THREE.InstancedMesh;
+  fullCount: number;
+  lowCount: number;
+  lowVisible: boolean;
 }
 
 export class EcologicalInstanceCollector {
@@ -191,6 +200,89 @@ export class EcologicalInstanceCollector {
     list.push(this.dummy.matrix.clone());
   }
 
+  private prepareNatureParts(
+    key: Gate57NatureKey,
+    src: THREE.Object3D,
+    fogUniforms: FogUniforms,
+    windUniforms: WindUniforms | null,
+    tintOverrideHex?: number
+  ): Array<{
+    geom: THREE.BufferGeometry;
+    mat: THREE.Material | THREE.Material[];
+    castShadow: boolean;
+    receiveShadow: boolean;
+  }> {
+    const isGroundCover = NO_SHADOW_NATURE_KEYS.has(key);
+    const isTinyCover =
+      key.startsWith('grass_') || key === 'fern_01' || key === 'pebble_01' || key === 'fungus_shelf';
+    const isCanopyFoliage =
+      key.startsWith('pine_') ||
+      key.startsWith('common_tree_') ||
+      key.startsWith('twisted_tree_') ||
+      key === 'bush_common' ||
+      key === 'fern_01' ||
+      key.startsWith('grass_');
+
+    const parts: Array<{
+      geom: THREE.BufferGeometry;
+      mat: THREE.Material | THREE.Material[];
+      castShadow: boolean;
+      receiveShadow: boolean;
+    }> = [];
+
+    src.updateWorldMatrix(true, true);
+    src.traverse((child) => {
+      const srcMesh = child as THREE.Mesh;
+      if (!srcMesh.isMesh || !srcMesh.geometry || !srcMesh.material) return;
+
+      const geom = srcMesh.geometry.clone();
+      geom.applyMatrix4(srcMesh.matrixWorld);
+      const origMats = Array.isArray(srcMesh.material) ? srcMesh.material : [srcMesh.material];
+      const clonedMats = origMats.map((om) => {
+        const cloned = om.clone();
+        const mName = (cloned.name || '').toLowerCase();
+        if (cloned instanceof THREE.MeshStandardMaterial) {
+          cloned.roughness = Math.max(cloned.roughness ?? 0.9, 0.9);
+          cloned.metalness = 0.0;
+          cloned.envMapIntensity = key === 'bush_common' ? 0.28 : isGroundCover ? 0.20 : 0.24;
+          if (cloned.map) {
+            cloned.transparent = false;
+            cloned.depthWrite = true;
+            if ((cloned.alphaTest ?? 0) > 0 || isCanopyFoliage) {
+              cloned.alphaTest = Math.max(cloned.alphaTest ?? 0, 0.42);
+            }
+          }
+          if (key.startsWith('common_tree_') && !mName.includes('bark') && !mName.includes('trunk')) {
+            cloned.color.multiplyScalar(0.76);
+            cloned.color.lerp(new THREE.Color(0x8e9870), 0.26);
+          } else if (key === 'bush_common') {
+            cloned.color.lerp(new THREE.Color(0x98a478), 0.36);
+          }
+          if (tintOverrideHex !== undefined) {
+            cloned.color.lerp(new THREE.Color(tintOverrideHex), 0.38);
+          }
+        }
+        applyFogOfWar(cloned, fogUniforms);
+        if (windUniforms && (isCanopyFoliage || mName.includes('leaf') || mName.includes('fern'))) {
+          applyWindSway(
+            cloned,
+            windUniforms,
+            key.startsWith('grass_') || key === 'fern_01' ? 0.09 : 0.06,
+            1.55
+          );
+        }
+        return cloned;
+      });
+      parts.push({
+        geom,
+        mat: clonedMats.length === 1 ? clonedMats[0] : clonedMats,
+        castShadow: !isGroundCover,
+        receiveShadow: !isTinyCover,
+      });
+    });
+    return parts;
+  }
+
   public build(
     speciesMap: Partial<Record<Gate57NatureKey, THREE.Object3D>>,
     fogUniforms: FogUniforms,
@@ -218,66 +310,91 @@ export class EcologicalInstanceCollector {
           : rawMatrices.filter((_, idx) => idx === 0 || (idx * 73) % 100 < Math.round(keepRatio * 100));
       if (filtered.length === 0) continue;
 
-      const isGroundCover = NO_SHADOW_NATURE_KEYS.has(key);
-      const isCanopyFoliage =
-        key.startsWith('pine_') ||
-        key.startsWith('common_tree_') ||
-        key.startsWith('twisted_tree_') ||
-        key === 'bush_common' ||
-        key === 'fern_01' ||
-        key.startsWith('grass_');
+      const parts = this.prepareNatureParts(key, src, fogUniforms, windUniforms);
+      for (const p of parts) {
+        geometries.push(p.geom);
+        if (Array.isArray(p.mat)) materials.push(...p.mat);
+        else materials.push(p.mat);
 
-      src.updateWorldMatrix(true, true);
-      src.traverse((child) => {
-        const srcMesh = child as THREE.Mesh;
-        if (!srcMesh.isMesh || !srcMesh.geometry || !srcMesh.material) return;
-
-        const geom = srcMesh.geometry.clone();
-        geom.applyMatrix4(srcMesh.matrixWorld);
-        geometries.push(geom);
-
-        const origMats = Array.isArray(srcMesh.material) ? srcMesh.material : [srcMesh.material];
-        const clonedMats = origMats.map((om) => {
-          const cloned = om.clone();
-          if (cloned instanceof THREE.MeshStandardMaterial) {
-            cloned.roughness = Math.max(cloned.roughness ?? 0.9, 0.9);
-            cloned.metalness = 0.0;
-            cloned.envMapIntensity = isGroundCover ? 0.22 : 0.26;
-          }
-          const mName = (cloned.name || '').toLowerCase();
-          applyFogOfWar(cloned, fogUniforms);
-          if (windUniforms && (isCanopyFoliage || mName.includes('leaf') || mName.includes('fern'))) {
-            applyWindSway(
-              cloned,
-              windUniforms,
-              key.startsWith('grass_') || key === 'fern_01' ? 0.09 : 0.06,
-              1.55
-            );
-          }
-          materials.push(cloned);
-          return cloned;
-        });
-
-        const inst = new THREE.InstancedMesh(
-          geom,
-          clonedMats.length === 1 ? clonedMats[0] : clonedMats,
-          filtered.length
-        );
+        const inst = new THREE.InstancedMesh(p.geom, p.mat, filtered.length);
         for (let i = 0; i < filtered.length; i++) {
           inst.setMatrixAt(i, filtered[i]);
         }
         inst.instanceMatrix.needsUpdate = true;
         inst.computeBoundingBox();
         inst.computeBoundingSphere();
-        inst.castShadow = !isGroundCover;
-        inst.receiveShadow = true;
+        inst.castShadow = p.castShadow;
+        inst.receiveShadow = p.receiveShadow;
         inst.frustumCulled = true;
         group.add(inst);
         meshes.push(inst);
-      });
+      }
     }
 
     return { group, meshes, materials, geometries };
+  }
+
+  public buildSpatialCells(
+    speciesMap: Partial<Record<Gate57NatureKey, THREE.Object3D>>,
+    fogUniforms: FogUniforms,
+    windUniforms: WindUniforms | null,
+    opts: {
+      cellSize?: number;
+      secondaryKeys?: ReadonlySet<Gate57NatureKey>;
+      lowKeepRatio?: number;
+      tintOverrides?: Partial<Record<Gate57NatureKey, number>>;
+    } = {}
+  ): {
+    group: THREE.Group;
+    entries: SpatialEcoMeshEntry[];
+  } {
+    const cellSize = opts.cellSize ?? 48;
+    const lowKeepRatio = opts.lowKeepRatio ?? 0.30;
+    const group = new THREE.Group();
+    const entries: SpatialEcoMeshEntry[] = [];
+
+    for (const [key, rawMatrices] of this.buckets.entries()) {
+      const src = speciesMap[key];
+      if (!src || rawMatrices.length === 0) continue;
+
+      const parts = this.prepareNatureParts(key, src, fogUniforms, windUniforms, opts.tintOverrides?.[key]);
+      if (parts.length === 0) continue;
+
+      const cells = new Map<string, THREE.Matrix4[]>();
+      for (const mat4 of rawMatrices) {
+        const cx = Math.floor(mat4.elements[12] / cellSize);
+        const cz = Math.floor(mat4.elements[14] / cellSize);
+        const cid = `${cx},${cz}`;
+        let list = cells.get(cid);
+        if (!list) {
+          list = [];
+          cells.set(cid, list);
+        }
+        list.push(mat4);
+      }
+
+      const lowVisible = !(opts.secondaryKeys?.has(key) ?? false);
+      for (const cellMats of cells.values()) {
+        if (cellMats.length === 0) continue;
+        const lowCount = lowVisible ? Math.max(1, Math.round(cellMats.length * lowKeepRatio)) : 0;
+        for (const p of parts) {
+          const inst = new THREE.InstancedMesh(p.geom, p.mat, cellMats.length);
+          for (let i = 0; i < cellMats.length; i++) {
+            inst.setMatrixAt(i, cellMats[i]);
+          }
+          inst.instanceMatrix.needsUpdate = true;
+          inst.computeBoundingBox();
+          inst.computeBoundingSphere();
+          inst.castShadow = p.castShadow;
+          inst.receiveShadow = p.receiveShadow;
+          inst.frustumCulled = true;
+          group.add(inst);
+          entries.push({ mesh: inst, fullCount: cellMats.length, lowCount, lowVisible });
+        }
+      }
+    }
+
+    return { group, entries };
   }
 }
 
@@ -391,7 +508,7 @@ export function createOrganicBlightSinkPool(params: {
   const { x, z, getHeight, fogUniforms, fogDensity, seed = 0.7 } = params;
   const centerY = getHeight(x, z);
   const segs = 36;
-  const halfSpan = 8.4;
+  const halfSpan = 9.2;
   const geom = new THREE.PlaneGeometry(halfSpan * 2, halfSpan * 2, segs, segs);
   geom.rotateX(-Math.PI / 2);
 
@@ -402,21 +519,24 @@ export function createOrganicBlightSinkPool(params: {
   for (let i = 0; i < posAttr.count; i++) {
     const lx = posAttr.getX(i);
     const lz = posAttr.getZ(i);
-    const r = Math.hypot(lx, lz);
-    const ang = Math.atan2(lz, lx);
-    // Multi-lobe irregular wetland sink contour (strictly non-circular)
+    const ax = lx * 0.92 + lz * 0.24;
+    const az = lz * 1.18 - lx * 0.18;
+    const r = Math.hypot(ax, az);
+    const ang = Math.atan2(az, ax);
+    // Asymmetric multi-lobe recessed peat-bog contour (strictly non-circular!)
     const boundaryR =
-      5.15 +
-      1.25 * Math.sin(ang * 3 + seed * 2.1) +
-      0.85 * Math.cos(ang * 5 - seed * 1.4) +
-      0.48 * Math.sin(ang * 7 + seed * 3.3);
-    const normR = r / Math.max(2.4, boundaryR);
-    const fade = Math.max(0, Math.min(1, 1 - Math.max(0, normR - 0.56) / 0.44));
+      4.85 +
+      1.65 * Math.sin(ang * 2 + seed * 1.7) +
+      1.15 * Math.cos(ang * 3 - seed * 2.4) +
+      0.72 * Math.sin(ang * 5 + seed * 3.1) +
+      0.42 * Math.cos(ang * 7 - seed * 0.9);
+    const normR = r / Math.max(2.2, boundaryR);
+    const fade = Math.max(0, Math.min(1, 1 - Math.max(0, normR - 0.50) / 0.50));
     edgeFade[i] = fade;
-    depths[i] = Math.max(0, (1 - Math.min(1, normR)) * 0.85);
-    // Slightly proud liquid surface level across central basin so dark wet reflection never z-fights ground
+    depths[i] = Math.max(0, (1 - Math.min(1, normR)) * 0.92);
+    // Recessed shallow peat sink water hugging basin contour cleanly without bright floating edge
     const groundY = getHeight(x + lx, z + lz);
-    const waterY = Math.max(centerY + 0.14, groundY + (fade > 0.08 ? 0.12 : -0.02));
+    const waterY = Math.max(centerY + 0.08, groundY + (fade > 0.12 ? 0.08 : -0.04));
     posAttr.setY(i, waterY);
     posAttr.setX(i, x + lx);
     posAttr.setZ(i, z + lz);
@@ -502,21 +622,23 @@ export function createOrganicBlightSinkPool(params: {
 
         float tb = clamp(uTimeBrightness, 0.16, 1.0);
         float coreDepth = smoothstep(0.06, 0.62, vDepth);
-        vec3 mudRimCol = vec3(0.052, 0.044, 0.028) * tb;
-        vec3 peatPoolCol = vec3(0.014, 0.024, 0.026) * tb;
-        vec3 blightSheen = vec3(0.088, 0.046, 0.098) * tb;
+        vec3 mudRimCol = vec3(0.036, 0.032, 0.020) * tb;
+        vec3 peatPoolCol = vec3(0.012, 0.020, 0.018) * tb;
+        vec3 blightSheen = vec3(0.062, 0.034, 0.072) * tb;
         vec3 waterCol = mix(mudRimCol, peatPoolCol, coreDepth);
-        waterCol = mix(waterCol, blightSheen, coreDepth * smoothstep(0.42, 0.84, n) * 0.45);
+        waterCol = mix(waterCol, blightSheen, coreDepth * smoothstep(0.46, 0.88, n) * 0.40);
 
-        // Murky sky Fresnel & liquid ripple glint so mire pool reads clearly as stagnant wetland water
-        vec3 ripN = normalize(vec3((n - nx) * 0.85, 1.0, (n - nz) * 0.85));
-        vec3 viewDir = normalize(vViewPos);
-        float fresnel = pow(1.0 - max(dot(viewDir, ripN), 0.0), 3.0);
-        vec3 skyTint = mix(vec3(0.07, 0.09, 0.10), vec3(0.15, 0.18, 0.19), clamp(uDayFactor, 0.0, 1.0)) * tb;
-        waterCol = mix(waterCol, skyTint, clamp(fresnel * 0.65, 0.0, 0.48));
+        // World-space dielectric Fresnel strictly clamped <= 0.12 + dark swamp reflection tint (ZERO bright disk!)
+        vec3 ripN = normalize(vec3((n - nx) * 0.72, 1.0, (n - nz) * 0.72));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndv = max(dot(viewDir, ripN), 0.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+        vec3 swampReflTint = mix(vec3(0.032, 0.044, 0.040), vec3(0.068, 0.084, 0.074), clamp(uDayFactor, 0.0, 1.0)) * tb;
+        float reflWeight = clamp(fresnel * 0.24, 0.0, 0.12);
+        waterCol = mix(waterCol, swampReflTint, reflWeight);
         vec3 halfV = normalize(normalize(vec3(0.45, 0.72, 0.52)) + viewDir);
-        float spec = pow(max(dot(ripN, halfV), 0.0), 40.0) * 0.24 * tb;
-        waterCol += vec3(0.38, 0.36, 0.42) * spec;
+        float spec = pow(max(dot(ripN, halfV), 0.0), 48.0) * 0.09 * tb;
+        waterCol += vec3(0.26, 0.28, 0.24) * spec;
 
         float fogDist = length(vViewPos);
         float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * fogDist * fogDist);

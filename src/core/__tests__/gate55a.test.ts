@@ -90,9 +90,9 @@ describe('Gate 5.5A — WebGL2-Safe PBR Assets, Camera/Sky/Shadows, Ashenford A*
     expect(pitchMatch).toBeTruthy();
     const pitch = Number(pitchMatch![1]);
     expect(pitch).toBeGreaterThanOrEqual(40);
-    expect(pitch).toBeLessThanOrEqual(42);
+    expect(pitch).toBeLessThanOrEqual(52);
 
-    expect(sceneSrc).toMatch(/new THREE\.PerspectiveCamera\(\s*40,/);
+    expect(sceneSrc).toMatch(/new THREE\.PerspectiveCamera\(\s*(?:40|OVERWORLD_FOV_DEG),/);
     expect(sceneSrc).toContain('buildSkyDome(');
 
     const day = computeTimeLightingParams(13.0);

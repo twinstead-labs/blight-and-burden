@@ -136,6 +136,80 @@ export function createCattailClumpGeometry(): THREE.BufferGeometry {
   );
 }
 
+/**
+ * Multi-blade woodland & meadow grass clump (24 tris, 8 varied arching blades per clump):
+ * rich olive/ochre understory fill with zero textures required.
+ */
+export function createWoodlandGrassClumpGeometry(): THREE.BufferGeometry {
+  return buildBladeClusterGeometry([
+    { x0: -0.14, z0: 0.08, yaw: 0.18, width: 0.13, height: 0.42, lean: 0.18, cBase: [0.14, 0.17, 0.09], cMid: [0.24, 0.27, 0.14], cTip: [0.36, 0.35, 0.18] },
+    { x0: 0.13, z0: 0.06, yaw: 1.42, width: 0.13, height: 0.48, lean: 0.20, cBase: [0.13, 0.16, 0.09], cMid: [0.23, 0.26, 0.14], cTip: [0.34, 0.33, 0.18] },
+    { x0: 0.04, z0: -0.13, yaw: 2.68, width: 0.12, height: 0.54, lean: 0.19, cBase: [0.15, 0.18, 0.10], cMid: [0.26, 0.28, 0.15], cTip: [0.39, 0.36, 0.19] },
+    { x0: -0.11, z0: -0.10, yaw: 3.92, width: 0.12, height: 0.39, lean: 0.15, cBase: [0.14, 0.16, 0.09], cMid: [0.22, 0.25, 0.13], cTip: [0.33, 0.32, 0.17] },
+    { x0: -0.04, z0: 0.14, yaw: 0.85, width: 0.11, height: 0.51, lean: 0.22, cBase: [0.14, 0.17, 0.09], cMid: [0.25, 0.27, 0.14], cTip: [0.38, 0.35, 0.19] },
+    { x0: 0.16, z0: -0.05, yaw: 2.05, width: 0.11, height: 0.44, lean: 0.17, cBase: [0.15, 0.17, 0.09], cMid: [0.24, 0.26, 0.14], cTip: [0.35, 0.33, 0.18] },
+    { x0: -0.16, z0: -0.01, yaw: 4.95, width: 0.12, height: 0.46, lean: 0.21, cBase: [0.13, 0.16, 0.08], cMid: [0.22, 0.25, 0.13], cTip: [0.32, 0.31, 0.17] },
+    { x0: 0.02, z0: 0.01, yaw: 5.58, width: 0.10, height: 0.58, lean: 0.16, cBase: [0.15, 0.18, 0.10], cMid: [0.26, 0.28, 0.15], cTip: [0.40, 0.37, 0.20] },
+  ]);
+}
+
+export interface SpatialFoliageCellEntry {
+  mesh: THREE.InstancedMesh;
+  fullCount: number;
+  lowCount: number;
+  lowVisible: boolean;
+}
+
+export function buildSpatialFoliageCells(
+  geom: THREE.BufferGeometry,
+  mat: THREE.Material,
+  matrices: readonly THREE.Matrix4[],
+  opts: {
+    cellSize?: number;
+    lowKeepRatio: number;
+    lowVisible?: boolean;
+  }
+): {
+  group: THREE.Group;
+  entries: SpatialFoliageCellEntry[];
+} {
+  const cellSize = opts.cellSize ?? 48;
+  const lowVisible = opts.lowVisible ?? true;
+  const group = new THREE.Group();
+  const entries: SpatialFoliageCellEntry[] = [];
+  if (matrices.length === 0) return { group, entries };
+
+  const cells = new Map<string, THREE.Matrix4[]>();
+  for (const m4 of matrices) {
+    const cx = Math.floor(m4.elements[12] / cellSize);
+    const cz = Math.floor(m4.elements[14] / cellSize);
+    const key = `${cx},${cz}`;
+    let list = cells.get(key);
+    if (!list) {
+      list = [];
+      cells.set(key, list);
+    }
+    list.push(m4);
+  }
+
+  for (const cellMats of cells.values()) {
+    if (cellMats.length === 0) continue;
+    const im = new THREE.InstancedMesh(geom, mat, cellMats.length);
+    for (let i = 0; i < cellMats.length; i++) im.setMatrixAt(i, cellMats[i]);
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false;
+    im.receiveShadow = false;
+    im.frustumCulled = true;
+    im.computeBoundingBox();
+    im.computeBoundingSphere();
+    const lowCount = lowVisible ? Math.max(1, Math.round(cellMats.length * opts.lowKeepRatio)) : 0;
+    group.add(im);
+    entries.push({ mesh: im, fullCount: cellMats.length, lowCount, lowVisible });
+  }
+
+  return { group, entries };
+}
+
 export function createWetlandFoliageMaterial(
   fogUniforms: FogUniforms,
   windUniforms: WindUniforms,
@@ -148,7 +222,7 @@ export function createWetlandFoliageMaterial(
     roughness: 0.90,
     metalness: 0.0,
     side: THREE.DoubleSide,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.30,
   });
   applyWindSway(mat, windUniforms, windAmp, windFreq);
   applyFogOfWar(mat, fogUniforms);
